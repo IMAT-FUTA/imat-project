@@ -95,6 +95,28 @@ export default function NotificationBell() {
     };
   }, [isOpen]);
 
+  // While the panel is open the page behind must not scroll. Save and
+  // restore the previous inline values — the mobile drawer has its own
+  // body lock, so never assume they were empty. The dashboard <main> is
+  // its own scroll container on desktop, so lock it too.
+  useEffect(() => {
+    if (!isOpen) return;
+    const body = document.body;
+    const root = document.documentElement;
+    const main = document.querySelector("main");
+    const prevBody = body.style.overflow;
+    const prevRoot = root.style.overflow;
+    const prevMain = main ? main.style.overflow : null;
+    body.style.overflow = "hidden";
+    root.style.overflow = "hidden";
+    if (main) main.style.overflow = "hidden";
+    return () => {
+      body.style.overflow = prevBody;
+      root.style.overflow = prevRoot;
+      if (main && prevMain !== null) main.style.overflow = prevMain;
+    };
+  }, [isOpen]);
+
   const unreadCount = notifications.filter((notif) => !notif.is_read).length;
 
   const handleOpen = () => {
@@ -149,7 +171,13 @@ export default function NotificationBell() {
       </button>
 
       {isOpen && (
-        <div className="absolute right-0 top-full z-50 mt-2 flex max-h-[70dvh] w-[min(92vw,22rem)] min-h-0 flex-col overflow-hidden rounded-xl border border-soft bg-bg2 shadow-2xl">
+        <>
+          <div
+            aria-hidden
+            className="fixed inset-0 z-40 bg-black/40"
+            onClick={() => setIsOpen(false)}
+          />
+          <div className="fixed inset-x-3 top-[4.5rem] z-50 flex max-h-[50dvh] min-h-0 flex-col overflow-hidden rounded-xl border border-soft bg-bg2 shadow-2xl md:absolute md:left-auto md:right-0 md:top-full md:mt-2 md:max-h-[70dvh] md:w-[min(92vw,22rem)]">
           <div className="flex items-center justify-between gap-3 border-b border-soft px-4 py-3">
             <div className="flex items-center gap-2">
               <Bell size={16} className="text-primary" />
@@ -169,7 +197,7 @@ export default function NotificationBell() {
             )}
           </div>
 
-          <div className="min-h-0 flex-1 overflow-y-auto">
+          <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
             {notifications.length === 0 ? (
               <div className="flex flex-col items-center justify-center px-4 py-10 text-text3">
                 <Bell size={32} className="mb-2 opacity-50" />
@@ -216,6 +244,7 @@ export default function NotificationBell() {
             )}
           </div>
         </div>
+        </>
       )}
     </div>
   );
