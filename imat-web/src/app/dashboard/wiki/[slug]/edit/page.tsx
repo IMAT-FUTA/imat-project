@@ -9,8 +9,9 @@ import { logActivityEvent } from "@/lib/activity/logEvent";
 import { toast } from "react-hot-toast";
 import { canApproveContent, canEditWiki, canDeleteWiki } from "@/lib/access";
 import ConfirmDialog from "@/components/ui/ConfirmDialog";
-import { sanitizePlainText } from "@/lib/inputSanitizer";
+import { sanitizeMarkdown, sanitizePlainText } from "@/lib/inputSanitizer";
 import { Breadcrumbs } from "@/components/layout/Breadcrumbs";
+import MarkdownEditor from "@/components/content/MarkdownEditor";
 import { approveWikiPage, rejectWikiPage, submitWikiPageForApproval } from "../../actions";
 
 function toSlug(value: string) {
@@ -40,19 +41,6 @@ function extractText(node: unknown): string {
   }
 
   return textParts.join("\n");
-}
-
-function textToTiptap(text: string) {
-  const paragraphs = text
-    .split("\n")
-    .map((line) => line.trim())
-    .filter(Boolean)
-    .map((line) => ({ type: "paragraph", content: [{ type: "text", text: line }] }));
-
-  return {
-    type: "doc",
-    content: paragraphs.length > 0 ? paragraphs : [{ type: "paragraph" }],
-  };
 }
 
 export default function EditWikiPage() {
@@ -105,7 +93,7 @@ export default function EditWikiPage() {
 
       const { data, error } = await supabase
         .from("wiki_pages")
-        .select("id, title, slug, category, content_tiptap_json, status, review_note, author_id")
+        .select("id, title, slug, category, content_markdown, content_tiptap_json, status, review_note, author_id")
         .eq("slug", params.slug)
         .single();
 
@@ -131,7 +119,14 @@ export default function EditWikiPage() {
       setTitle(data.title);
       setSlug(data.slug);
       setCategory(data.category);
-      setContent(extractText(data.content_tiptap_json));
+      // Prefer the Markdown column; fall back to the legacy TipTap JSON
+      // (flattened text) for pages written before the Markdown move.
+      setContent(
+        typeof (data as { content_markdown?: string | null }).content_markdown === "string" &&
+          (data as { content_markdown?: string | null }).content_markdown
+          ? (data as { content_markdown: string }).content_markdown
+          : extractText(data.content_tiptap_json),
+      );
       setLoading(false);
     };
 
@@ -147,7 +142,8 @@ export default function EditWikiPage() {
     const safeTitle = sanitizePlainText(title, 160);
     const safeSlug = sanitizePlainText(slugPreview, 160);
     const safeCategory = sanitizePlainText(category, 80);
-    const safeContent = sanitizePlainText(content, 20000);
+    // Markdown keeps the line breaks (see the create page).
+    const safeContent = sanitizeMarkdown(content, 20000);
 
     setSaving(true);
 
@@ -165,7 +161,7 @@ export default function EditWikiPage() {
         slug: safeSlug,
         category: safeCategory,
         last_edited_by: userId,
-        content_tiptap_json: textToTiptap(safeContent),
+        content_markdown: safeContent,
         ...(flipsToPending ? { status: "pending_approval", submitted_by: userId, review_note: null } : {}),
       })
       .eq("id", pageId);
@@ -313,10 +309,13 @@ export default function EditWikiPage() {
           <p className="mt-2 text-xs text-text3">Final slug: {slugPreview || "-"}</p>
         </div>
 
-        <div>
-          <label className="block text-xs font-mono uppercase tracking-wider text-text3 mb-2">Content</label>
-          <textarea value={content} onChange={(e) => setContent(e.target.value)} className="w-full min-h-[320px] rounded-lg border border-soft bg-bg px-4 py-3 text-textDefault focus:outline-none focus:border-primary" />
-        </div>
+        <MarkdownEditor
+          id="wiki-content"
+          label="Content"
+          value={content}
+          onChange={setContent}
+          hint="Formatting: ## heading, **bold**, *italic*, - list, 1. numbered list, > quote, [text](https://…) link. Use the Image button to add a photo — type its caption right after upload."
+        />
 
         <div className="pt-2 flex flex-col gap-3 sm:flex-row sm:justify-between sm:items-center">
           <div>

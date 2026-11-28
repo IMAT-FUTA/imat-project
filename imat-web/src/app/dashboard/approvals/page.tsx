@@ -50,12 +50,12 @@ export default async function ApprovalsPage() {
       .order("updated_at", { ascending: false }),
     supabase
       .from("wiki_pages")
-      .select("id, title, slug, category, content_tiptap_json, updated_at, author_id")
+      .select("id, title, slug, category, content_markdown, content_tiptap_json, updated_at, author_id")
       .eq("status", "pending_approval")
       .order("updated_at", { ascending: false }),
     supabase
       .from("evidence_gallery")
-      .select("id, title, description, category, before_image_url, after_image_url, defect_id, updated_at, created_by")
+      .select("id, title, description, category, before_image_url, after_image_url, before_caption, after_caption, defect_id, updated_at, created_by")
       .eq("status", "pending_approval")
       .order("updated_at", { ascending: false }),
   ]);
@@ -76,6 +76,7 @@ export default async function ApprovalsPage() {
     title: string;
     slug: string;
     category: string;
+    content_markdown: string | null;
     content_tiptap_json: unknown;
     updated_at: string;
     author_id: string | null;
@@ -87,6 +88,8 @@ export default async function ApprovalsPage() {
     category: string;
     before_image_url: string;
     after_image_url: string | null;
+    before_caption: string | null;
+    after_caption: string | null;
     defect_id: string | null;
     updated_at: string;
     created_by: string | null;
@@ -149,6 +152,7 @@ export default async function ApprovalsPage() {
       authorName: row.author_id ? authorNames.get(row.author_id) ?? "IMAT" : "IMAT",
       updatedAt: row.updated_at,
       managerHref: `/dashboard/wiki/${row.slug}`,
+      markdown: row.content_markdown ?? null,
       contentLines: extractWikiText(row.content_tiptap_json),
     })),
     ...evidenceRows.map((row) => ({
@@ -162,6 +166,8 @@ export default async function ApprovalsPage() {
       managerHref: "/dashboard/evidence",
       beforeImageUrl: row.before_image_url,
       afterImageUrl: row.after_image_url,
+      beforeCaption: row.before_caption ?? null,
+      afterCaption: row.after_caption ?? null,
       defect: row.defect_id
         ? { id: row.defect_id, title: defectTitles.get(row.defect_id) ?? row.defect_id }
         : null,

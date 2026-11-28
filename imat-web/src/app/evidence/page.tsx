@@ -31,7 +31,7 @@ export default function EvidencePage() {
       const supabase = createSupabaseClient();
       const { data } = await supabase
         .from("evidence_gallery")
-        .select("id, title, description, category, before_image_url, after_image_url, sort_order, is_active, defect_id")
+        .select("id, title, description, category, before_image_url, after_image_url, before_caption, after_caption, sort_order, is_active, defect_id")
         .eq("is_active", true)
         .eq("status", "published")
         .order("sort_order", { ascending: true })

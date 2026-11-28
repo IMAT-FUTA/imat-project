@@ -20,6 +20,18 @@ export function sanitizeMarkdown(value: string, maxLength = 20000): string {
     .slice(0, maxLength);
 }
 
+// Plain text that spans lines (defect descriptions, contact messages,
+// volunteer logs, application motivation): same stripping as
+// sanitizePlainText, but \n \r \t survive so the line breaks reach the DB
+// and render again. Markdown fields use sanitizeMarkdown instead.
+export function sanitizeMultilineText(value: string, maxLength = 2000): string {
+  return value
+    .replace(/[^\n\r\t\x20-\uFFFF]/g, "")
+    .replace(ZERO_WIDTH_CHARS, "")
+    .trim()
+    .slice(0, maxLength);
+}
+
 export function sanitizeEmail(value: string): string {
   return sanitizePlainText(value, 254).toLowerCase();
 }

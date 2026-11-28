@@ -23,7 +23,7 @@ async function loadDefect(defectId: string) {
 
   const { data: evidence } = await supabase
     .from("evidence_gallery")
-    .select("id, title, description, before_image_url, after_image_url")
+    .select("id, title, description, before_image_url, after_image_url, before_caption, after_caption")
     .eq("defect_id", defectId)
     .eq("status", "published")
     .eq("is_active", true)

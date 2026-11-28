@@ -645,4 +645,10 @@
   .article-body figure {
     margin: 0 0 1.25rem;
   }
+  .article-body figcaption {
+    margin-top: 0.5rem;
+    font-size: 0.875rem;
+    line-height: 1.5;
+    color: var(--text3);
+  }
 }

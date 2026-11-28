@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
 import { z } from "zod";
 import { enforceRateLimit } from "@/lib/serverRateLimit";
-import { sanitizePlainText, sanitizeUrlList } from "@/lib/inputSanitizer";
+import { sanitizeMultilineText, sanitizePlainText, sanitizeUrlList } from "@/lib/inputSanitizer";
 import { verifyTurnstileToken } from "@/lib/turnstile";
 
 const bodySchema = z.object({
@@ -106,7 +106,7 @@ export async function POST(request: NextRequest) {
       ...payload,
       title: typeof payload.title === "string" ? sanitizePlainText(payload.title, 80) : payload.title,
       defect_type: typeof payload.defect_type === "string" ? sanitizePlainText(payload.defect_type, 80) : payload.defect_type,
-      description: typeof payload.description === "string" ? sanitizePlainText(payload.description, 3000) : payload.description,
+      description: typeof payload.description === "string" ? sanitizeMultilineText(payload.description, 3000) : payload.description,
       photos: Array.isArray(payload.photos) ? sanitizeUrlList(payload.photos, 4) : payload.photos,
       honeypot: typeof payload.honeypot === "string" ? sanitizePlainText(payload.honeypot, 120) : "",
       turnstileToken: typeof payload.turnstileToken === "string" ? payload.turnstileToken : "",

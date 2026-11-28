@@ -27,6 +27,8 @@ export type LinkedEvidence = {
   description: string;
   before_image_url: string;
   after_image_url: string | null;
+  before_caption?: string | null;
+  after_caption?: string | null;
 };
 
 function getStatusBadge(status: string) {
@@ -121,6 +123,9 @@ export default function PublicDefectDetail({
                         <span className="mb-1.5 block text-[10px] font-mono uppercase tracking-wider text-text3">Before</span>
                         {/* eslint-disable-next-line @next/next/no-img-element */}
                         <img src={item.before_image_url} alt={`${item.title} before`} className="aspect-[4/3] w-full rounded-md border border-soft object-cover" />
+                        {item.before_caption ? (
+                          <p className="mt-1.5 text-xs leading-relaxed text-text2">{item.before_caption}</p>
+                        ) : null}
                       </div>
                       <div>
                         <span className="mb-1.5 block text-[10px] font-mono uppercase tracking-wider text-text3">After</span>
@@ -132,9 +137,12 @@ export default function PublicDefectDetail({
                             After photo pending
                           </div>
                         )}
+                        {item.after_caption ? (
+                          <p className="mt-1.5 text-xs leading-relaxed text-text2">{item.after_caption}</p>
+                        ) : null}
                       </div>
                     </div>
-                    <p className="mt-3 text-sm leading-relaxed text-text2">{item.description}</p>
+                    <p className="mt-3 whitespace-pre-wrap text-sm leading-relaxed text-text2">{item.description}</p>
                   </div>
                 ))}
               </div>

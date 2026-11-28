@@ -8,7 +8,7 @@ import { toast } from "react-hot-toast";
 import { UploadCloud, MapPin, X } from "lucide-react";
 import { Breadcrumbs } from "@/components/layout/Breadcrumbs";
 import Image from "next/image";
-import { sanitizePlainText, sanitizeNumericText } from "@/lib/inputSanitizer";
+import { sanitizeMultilineText, sanitizePlainText, sanitizeNumericText } from "@/lib/inputSanitizer";
 
 type Zone = { id: string; name: string };
 
@@ -159,7 +159,7 @@ export default function NewAssessmentPage() {
     }
 
     const safeTitle = sanitizePlainText(title, 120);
-    const safeDescription = sanitizePlainText(description, 4000);
+    const safeDescription = sanitizeMultilineText(description, 4000);
     const safeCategory = sanitizePlainText(category, 20);
     const safeDefectType = sanitizePlainText(defectType, 120);
     const safeAffectedArea = sanitizeNumericText(affectedArea, 16);

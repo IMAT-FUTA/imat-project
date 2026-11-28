@@ -5,6 +5,7 @@ import { BookOpen, User } from "lucide-react";
 import { format } from "date-fns";
 import { Breadcrumbs } from "@/components/layout/Breadcrumbs";
 import { canApproveContent, canEditWiki } from "@/lib/access";
+import ArticleBody from "@/components/news/ArticleBody";
 
 export const dynamic = "force-dynamic";
 
@@ -17,6 +18,7 @@ type WikiPage = {
   status: "draft" | "pending_approval" | "published" | null;
   review_note: string | null;
   author_id: string | null;
+  content_markdown: string | null;
   content_tiptap_json: unknown;
   author: { full_name: string } | null;
 };
@@ -63,7 +65,7 @@ export default async function WikiPageDetail({ params }: { params: Promise<{ slu
 
   const { data, error } = await supabase
     .from("wiki_pages")
-    .select("id, title, slug, category, updated_at, status, review_note, author_id, content_tiptap_json, author:users!wiki_pages_author_id_fkey(full_name)")
+    .select("id, title, slug, category, updated_at, status, review_note, author_id, content_markdown, content_tiptap_json, author:users!wiki_pages_author_id_fkey(full_name)")
     .eq("slug", slug)
     .single();
 
@@ -74,7 +76,9 @@ export default async function WikiPageDetail({ params }: { params: Promise<{ slu
   // Authors may open the editor for their own pages at any status — editing
   // a published page sends it back for approval (see the edit page).
   canEdit = canEdit || isPageAuthor;
-  const contentLines = extractText(page.content_tiptap_json);
+  // Pages written before the Markdown move have no content_markdown; fall
+  // back to the legacy TipTap JSON text (flattened, but readable).
+  const contentLines = page.content_markdown ? null : extractText(page.content_tiptap_json);
 
   return (
     <div className="max-w-4xl mx-auto animate-in fade-in duration-500 pb-20">
@@ -111,13 +115,17 @@ export default async function WikiPageDetail({ params }: { params: Promise<{ slu
           )}
         </div>
 
-        <div className="space-y-4 text-text2 leading-relaxed">
-          {contentLines.length > 0 ? (
-            contentLines.map((line, index) => <p key={index}>{line}</p>)
-          ) : (
-            <p className="italic text-text3">This page does not yet have content.</p>
-          )}
-        </div>
+        {page.content_markdown ? (
+          <ArticleBody markdown={page.content_markdown} />
+        ) : contentLines && contentLines.length > 0 ? (
+          <div className="space-y-4 text-text2 leading-relaxed">
+            {contentLines.map((line, index) => (
+              <p key={index}>{line}</p>
+            ))}
+          </div>
+        ) : (
+          <p className="italic text-text3">This page does not yet have content.</p>
+        )}
       </div>
     </div>
   );

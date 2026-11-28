@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { createSupabaseClient } from "@/lib/supabase/client";
@@ -10,8 +10,10 @@ import { markdownToPlainText } from "@/lib/markdown";
 import { parseVideoUrl } from "@/lib/video";
 import { ANNOUNCEMENT_TOPICS } from "@/lib/announcements";
 import { toast } from "react-hot-toast";
-import { Check, Loader2, Save, Send, Trash2, FileText, Globe, Lock, AlertTriangle, Video, X } from "lucide-react";
+import { Check, Image as ImageIcon, Loader2, Save, Send, Trash2, FileText, Globe, Lock, AlertTriangle, Upload, Video, X } from "lucide-react";
 import { Breadcrumbs } from "@/components/layout/Breadcrumbs";
+import MarkdownEditor from "@/components/content/MarkdownEditor";
+import { uploadImageToCloudinary } from "@/lib/cloudinaryUpload";
 import { approveAnnouncement, rejectAnnouncement, submitAnnouncementForApproval } from "../actions";
 
 type Announcement = {
@@ -58,9 +60,28 @@ export default function AnnouncementEditor({
   const [publishing, setPublishing] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [isDeleteModalOpen, setIsDeleteModalOpen] = useState(false);
+  const [isUploadingCover, setIsUploadingCover] = useState(false);
+  const coverInputRef = useRef<HTMLInputElement | null>(null);
 
   const video = videoUrl.trim() ? parseVideoUrl(videoUrl) : null;
   const videoInvalid = videoUrl.trim().length > 0 && !video;
+
+  const handleCoverSelect = async (file: File | null) => {
+    if (!file) return;
+    setIsUploadingCover(true);
+    try {
+      const uploaded = await uploadImageToCloudinary(
+        file,
+        process.env.NEXT_PUBLIC_CLOUDINARY_UPLOAD_PRESET_ANNOUNCEMENTS,
+      );
+      setImageUrl(uploaded);
+      toast.success("Cover image uploaded.");
+    } catch {
+      toast.error("Cover upload failed. Check the Cloudinary preset or try again.");
+    } finally {
+      setIsUploadingCover(false);
+    }
+  };
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -383,15 +404,47 @@ export default function AnnouncementEditor({
           </div>
         </div>
 
-        <div>
-          <label className="block text-xs font-mono uppercase tracking-wider text-text3 mb-2">Broadcast Body</label>
-          <textarea value={body} onChange={(e) => setBody(e.target.value)} className="w-full min-h-[280px] rounded-lg border border-soft bg-bg px-4 py-3 text-textDefault focus:outline-none focus:border-primary" required />
-          <p className="mt-1.5 text-xs text-text3">Formatting: ## heading, **bold**, *italic*, - list, 1. numbered list, &gt; quote, [text](https://…) link, ![caption](image url) image.</p>
-        </div>
+        <MarkdownEditor
+          id="broadcast-body"
+          label="Broadcast Body"
+          value={body}
+          onChange={setBody}
+          minHeight={280}
+          required
+          hint="Formatting: ## heading, **bold**, *italic*, - list, 1. numbered list, > quote, [text](https://…) link. Use the Image button to add a photo — type its caption right after upload."
+        />
 
         <div>
-          <label className="block text-xs font-mono uppercase tracking-wider text-text3 mb-2">Cover Image URL</label>
-          <input value={imageUrl} onChange={(e) => setImageUrl(e.target.value)} placeholder="https://..." className="w-full rounded-lg border border-soft bg-bg px-4 py-3 text-textDefault focus:outline-none focus:border-primary" />
+          <label className="block text-xs font-mono uppercase tracking-wider text-text3 mb-2">Cover Image</label>
+          <div className="space-y-3">
+            <input value={imageUrl} onChange={(e) => setImageUrl(e.target.value)} placeholder="https://... or upload one below" className="w-full rounded-lg border border-soft bg-bg px-4 py-3 text-textDefault focus:outline-none focus:border-primary" />
+            <div className="flex flex-wrap items-center gap-3">
+              <label className="inline-flex cursor-pointer items-center gap-2 rounded-lg border border-primary/40 bg-primary/10 px-3 py-2 text-xs font-semibold text-primary hover:bg-primary/20 transition-colors">
+                <Upload size={14} /> {isUploadingCover ? "Uploading…" : "Upload cover"}
+                <input
+                  ref={coverInputRef}
+                  type="file"
+                  accept="image/jpeg,image/png,image/webp,image/avif"
+                  className="hidden"
+                  onChange={(e) => {
+                    void handleCoverSelect(e.target.files?.[0] ?? null);
+                    e.target.value = "";
+                  }}
+                />
+              </label>
+              {imageUrl ? (
+                <span className="inline-flex items-center gap-2 text-xs text-text3">
+                  <ImageIcon size={14} /> Cover set
+                </span>
+              ) : null}
+            </div>
+            {imageUrl ? (
+              <div className="overflow-hidden rounded-xl border border-soft bg-bg">
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img src={imageUrl} alt="Cover preview" className="h-auto max-h-[40vh] w-full object-cover" />
+              </div>
+            ) : null}
+          </div>
         </div>
 
         <div>

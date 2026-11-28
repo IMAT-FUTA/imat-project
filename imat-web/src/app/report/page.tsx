@@ -7,7 +7,7 @@ import { toast } from "react-hot-toast";
 import Image from "next/image";
 import { enqueueReportUpload, getQueuedUploadCount, QueuedReportPayload, setTurnstileTokenForNextQueuedUpload } from "@/lib/reportUploadQueue";
 import { Breadcrumbs } from "@/components/layout/Breadcrumbs";
-import { sanitizePlainText } from "@/lib/inputSanitizer";
+import { sanitizeMultilineText, sanitizePlainText } from "@/lib/inputSanitizer";
 import TurnstileWidget from "@/components/security/TurnstileWidget";
 import { TURNSTILE_DEV_BYPASS_TOKEN, isTurnstileDevBypassEnabled } from "@/lib/turnstile";
 
@@ -435,7 +435,7 @@ export default function ReportPage() {
       severity: Number.parseInt(formDataObj.get("severity") as string, 10),
       campus_zone_id: campusZone,
       affected_area_sqm: Number.isNaN(parsedArea as number) ? null : parsedArea,
-      description: sanitizePlainText(formDataObj.get("description") as string, 3000),
+      description: sanitizeMultilineText(formDataObj.get("description") as string, 3000),
       location_lat: draft.location_lat,
       location_lng: draft.location_lng,
     };

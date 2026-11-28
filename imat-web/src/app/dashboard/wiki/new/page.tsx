@@ -7,9 +7,10 @@ import { Loader2, PlusCircle } from "lucide-react";
 import { createSupabaseClient } from "@/lib/supabase/client";
 import { logActivityEvent } from "@/lib/activity/logEvent";
 import { toast } from "react-hot-toast";
-import { sanitizePlainText } from "@/lib/inputSanitizer";
+import { sanitizeMarkdown, sanitizePlainText } from "@/lib/inputSanitizer";
 import { canEditWiki, isMemberAuthor } from "@/lib/access";
 import { Breadcrumbs } from "@/components/layout/Breadcrumbs";
+import MarkdownEditor from "@/components/content/MarkdownEditor";
 
 const CATEGORIES = ["SOPs", "Assessment Guides", "Past Reports", "Decisions", "Operations"];
 
@@ -20,19 +21,6 @@ function toSlug(value: string) {
     .replace(/[^a-z0-9\s-]/g, "")
     .replace(/\s+/g, "-")
     .replace(/-+/g, "-");
-}
-
-function textToTiptap(text: string) {
-  const paragraphs = text
-    .split("\n")
-    .map((line) => line.trim())
-    .filter(Boolean)
-    .map((line) => ({ type: "paragraph", content: [{ type: "text", text: line }] }));
-
-  return {
-    type: "doc",
-    content: paragraphs.length > 0 ? paragraphs : [{ type: "paragraph" }],
-  };
 }
 
 export default function NewWikiPage() {
@@ -92,7 +80,10 @@ export default function NewWikiPage() {
     const safeTitle = sanitizePlainText(title, 160);
     const safeSlug = sanitizePlainText(slugPreview, 160);
     const safeCategory = sanitizePlainText(category, 80);
-    const safeContent = sanitizePlainText(content, 20000);
+    // Markdown, not plain text: sanitizeMarkdown keeps the line breaks, so
+    // headings, lists and paragraphs survive the save (sanitizePlainText
+    // stripped \n and flattened the whole body into one paragraph).
+    const safeContent = sanitizeMarkdown(content, 20000);
 
     if (!safeTitle || !safeSlug) {
       toast.error("Title and slug are required.");
@@ -111,7 +102,7 @@ export default function NewWikiPage() {
         category: safeCategory,
         author_id: userId,
         last_edited_by: userId,
-        content_tiptap_json: textToTiptap(safeContent),
+        content_markdown: safeContent,
         status: mode === "publish" ? "published" : mode === "submit" ? "pending_approval" : "draft",
         submitted_by: mode === "submit" ? userId : null,
       })
@@ -202,15 +193,14 @@ export default function NewWikiPage() {
           <p className="mt-2 text-xs text-text3">Final slug: {slugPreview || "-"}</p>
         </div>
 
-        <div>
-          <label className="block text-xs font-mono uppercase tracking-wider text-text3 mb-2">Content</label>
-          <textarea
-            value={content}
-            onChange={(e) => setContent(e.target.value)}
-            className="w-full min-h-[320px] rounded-lg border border-soft bg-bg px-4 py-3 text-textDefault focus:outline-none focus:border-primary"
-            placeholder="Write the context, decisions, and implementation notes here..."
-          />
-        </div>
+        <MarkdownEditor
+          id="wiki-content"
+          label="Content"
+          value={content}
+          onChange={setContent}
+          placeholder="Write the context, decisions, and implementation notes here..."
+          hint="Formatting: ## heading, **bold**, *italic*, - list, 1. numbered list, > quote, [text](https://…) link. Use the Image button to add a photo — type its caption right after upload."
+        />
 
         <div className="pt-2 flex flex-col sm:flex-row gap-3 sm:justify-end">
           <Link href="/dashboard/wiki" className="px-5 py-3 rounded-lg border border-soft text-text3 hover:text-textDefault hover:border-text3 text-center">Cancel</Link>

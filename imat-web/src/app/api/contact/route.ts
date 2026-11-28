@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
-import { sanitizeEmail, sanitizePlainText } from "@/lib/inputSanitizer";
+import { sanitizeEmail, sanitizeMultilineText, sanitizePlainText } from "@/lib/inputSanitizer";
 import { enforceRateLimit } from "@/lib/serverRateLimit";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 import { contactReceivedEmail, sendEmail } from "@/lib/email";
@@ -73,7 +73,7 @@ export async function POST(request: Request) {
     email: sanitizeEmail(parsed.data.email),
     purpose: sanitizePlainText(parsed.data.purpose, 64),
     subject: sanitizePlainText(parsed.data.subject, 120),
-    message: sanitizePlainText(parsed.data.message, 2000),
+    message: sanitizeMultilineText(parsed.data.message, 2000),
     source: "imat-web-about-contact",
     page: "/about",
     submittedAt: new Date().toISOString(),

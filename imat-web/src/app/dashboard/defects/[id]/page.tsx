@@ -33,7 +33,7 @@ export default function DefectDetailsPage() {
   const params = useParams<{ id: string }>();
   const defectId = params.id;
   const [defect, setDefect] = useState<DetailedDefect | null>(null);
-  const [linkedEvidence, setLinkedEvidence] = useState<Array<{ id: string; title: string; description: string; before_image_url: string; after_image_url: string | null }>>([]);
+  const [linkedEvidence, setLinkedEvidence] = useState<Array<{ id: string; title: string; description: string; before_image_url: string; after_image_url: string | null; before_caption?: string | null; after_caption?: string | null }>>([]);
   const [loading, setLoading] = useState(true);
   const [updating, setUpdating] = useState(false);
 
@@ -60,11 +60,11 @@ export default function DefectDetailsPage() {
         setDefect(data as unknown as DetailedDefect);
         const { data: evidence } = await supabase
           .from("evidence_gallery")
-          .select("id, title, description, before_image_url, after_image_url")
+          .select("id, title, description, before_image_url, after_image_url, before_caption, after_caption")
           .eq("defect_id", defectId)
           .order("sort_order", { ascending: true })
           .order("created_at", { ascending: false });
-        setLinkedEvidence((evidence ?? []) as Array<{ id: string; title: string; description: string; before_image_url: string; after_image_url: string | null }>);
+        setLinkedEvidence((evidence ?? []) as Array<{ id: string; title: string; description: string; before_image_url: string; after_image_url: string | null; before_caption?: string | null; after_caption?: string | null }>);
       } else {
         console.error("Defect details load failed.");
       }
@@ -271,6 +271,9 @@ export default function DefectDetailsPage() {
                              <div className="relative aspect-[4/3] overflow-hidden rounded-md border border-soft bg-black">
                                <Image src={item.before_image_url && item.before_image_url.includes('res.cloudinary.com') ? optimizeCloudinaryUrl(item.before_image_url) : item.before_image_url} alt={`${item.title} before`} fill className="object-cover" />
                              </div>
+                             {item.before_caption ? (
+                               <p className="mt-1.5 text-xs leading-relaxed text-text2">{item.before_caption}</p>
+                             ) : null}
                            </div>
                            <div>
                              <span className="mb-1.5 block text-[10px] font-mono uppercase tracking-wider text-text3">After</span>
@@ -283,9 +286,12 @@ export default function DefectDetailsPage() {
                                  After photo pending
                                </div>
                              )}
+                             {item.after_caption ? (
+                               <p className="mt-1.5 text-xs leading-relaxed text-text2">{item.after_caption}</p>
+                             ) : null}
                            </div>
                          </div>
-                         <p className="mt-3 text-sm leading-relaxed text-text2">{item.description}</p>
+                         <p className="mt-3 whitespace-pre-wrap text-sm leading-relaxed text-text2">{item.description}</p>
                        </div>
                      ))}
                    </div>

@@ -5,7 +5,7 @@ import { createSupabaseClient } from "@/lib/supabase/client";
 import { toast } from "react-hot-toast";
 import { Clock, Loader2 } from "lucide-react";
 import { Breadcrumbs } from "@/components/layout/Breadcrumbs";
-import { sanitizePlainText, sanitizeNumericText } from "@/lib/inputSanitizer";
+import { sanitizeMultilineText, sanitizePlainText, sanitizeNumericText } from "@/lib/inputSanitizer";
 
 type VolunteerLog = {
   id: string;
@@ -83,7 +83,7 @@ export default function VolunteerHoursPage() {
     }
 
     const safeType = sanitizePlainText(activityType, 120);
-    const safeDescription = sanitizePlainText(description, 1000);
+    const safeDescription = sanitizeMultilineText(description, 1000);
     const parsedHours = Number(sanitizeNumericText(hours, 4));
 
     if (!safeType) {

@@ -157,9 +157,12 @@ export function renderMarkdownToHtml(markdown: string): string {
     const standaloneImage = line.match(/^!\[([^\]]*)\]\((https?:[^)\s]+)\)$/);
     if (standaloneImage) {
       flushParagraph();
+      const alt = escapeHtml(standaloneImage[1].trim());
       blocks.push(
         isSafeUrl(standaloneImage[2])
-          ? `<figure><img src="${standaloneImage[2]}" alt="${escapeHtml(standaloneImage[1])}" loading="lazy" /></figure>`
+          ? alt
+            ? `<figure><img src="${standaloneImage[2]}" alt="${alt}" loading="lazy" /><figcaption>${alt}</figcaption></figure>`
+            : `<figure><img src="${standaloneImage[2]}" alt="" loading="lazy" /></figure>`
           : `<p>${renderInline(escapeHtml(standaloneImage[1]))}</p>`
       );
       continue;

@@ -16,6 +16,8 @@ export type BoardItem = {
   date: string;
   beforeImage: string | null;
   afterImage: string | null;
+  beforeCaption?: string | null;
+  afterCaption?: string | null;
   href: string;
   /** Raw defect status, or "resolved" / "assessed" for evidence items. */
   status: string;
@@ -47,12 +49,14 @@ function BoardCard({ item }: { item: BoardItem }) {
             src={item.beforeImage}
             alt={`${item.title} before`}
             placeholder="Before image missing"
+            caption={item.beforeCaption}
           />
           <EvidenceImageSlot
             label="After"
             src={item.afterImage}
             alt={`${item.title} after`}
             placeholder="After image pending"
+            caption={item.afterCaption}
           />
         </div>
       </div>
@@ -68,7 +72,7 @@ function BoardCard({ item }: { item: BoardItem }) {
         <h3 className="line-clamp-2 text-base font-black leading-snug text-textDefault transition-colors group-hover:text-accent">
           {item.title}
         </h3>
-        <p className="mt-2 line-clamp-2 text-sm leading-relaxed text-text2">{item.description}</p>
+        <p className="mt-2 whitespace-pre-wrap line-clamp-2 text-sm leading-relaxed text-text2">{item.description}</p>
 
         {item.linkedDefect && (
           <p className="mt-3 flex items-center gap-1.5 text-xs font-semibold text-primary">

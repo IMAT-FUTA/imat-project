@@ -32,9 +32,14 @@ export type QueueItem = {
   body?: string;
   imageUrl?: string | null;
   videoUrl?: string | null;
+  // Wiki: Markdown when the page was written with the Markdown editor,
+  // contentLines as the fallback for legacy TipTap-JSON rows.
+  markdown?: string | null;
   contentLines?: string[];
   beforeImageUrl?: string | null;
   afterImageUrl?: string | null;
+  beforeCaption?: string | null;
+  afterCaption?: string | null;
   defect?: { id: string; title: string } | null;
 };
 
@@ -116,6 +121,9 @@ function ExpandedContent({ item }: { item: QueueItem }) {
   }
 
   if (item.kind === "wiki") {
+    if (item.markdown) {
+      return <ArticleBody markdown={item.markdown} />;
+    }
     const lines = item.contentLines ?? [];
     return (
       <div className="space-y-3">
@@ -155,6 +163,11 @@ function ExpandedContent({ item }: { item: QueueItem }) {
           </div>
           <figcaption className="text-xs font-semibold uppercase tracking-wider text-text3">
             Before
+            {item.beforeCaption ? (
+              <span className="mt-0.5 block font-normal normal-case tracking-normal text-text2">
+                {item.beforeCaption}
+              </span>
+            ) : null}
           </figcaption>
         </figure>
         <figure className="space-y-2">
@@ -174,6 +187,11 @@ function ExpandedContent({ item }: { item: QueueItem }) {
           </div>
           <figcaption className="text-xs font-semibold uppercase tracking-wider text-text3">
             After
+            {item.afterCaption ? (
+              <span className="mt-0.5 block font-normal normal-case tracking-normal text-text2">
+                {item.afterCaption}
+              </span>
+            ) : null}
           </figcaption>
         </figure>
       </div>

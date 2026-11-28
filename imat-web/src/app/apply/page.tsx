@@ -5,7 +5,7 @@ import { CheckCircle2, RotateCcw, Send } from "lucide-react";
 import Link from "next/link";
 import { toast } from "react-hot-toast";
 import { Breadcrumbs } from "@/components/layout/Breadcrumbs";
-import { sanitizePlainText, sanitizeEmail, sanitizePhoneNumber, sanitizeNumericText } from "@/lib/inputSanitizer";
+import { sanitizeMultilineText, sanitizePlainText, sanitizeEmail, sanitizePhoneNumber, sanitizeNumericText } from "@/lib/inputSanitizer";
 import TurnstileWidget from "@/components/security/TurnstileWidget";
 import { TURNSTILE_DEV_BYPASS_TOKEN, isTurnstileDevBypassEnabled } from "@/lib/turnstile";
 
@@ -169,12 +169,12 @@ export default function ApplyPage() {
       cgpa: sanitizePlainText(getVal("cgpa"), 8),
       graduationYear: sanitizeNumericText(getVal("graduationYear"), 4),
       leadership: sanitizePlainText(getVal("leadership"), 10),
-      leadershipDetail: sanitizePlainText(getVal("leadershipDetailsText"), 1000),
+      leadershipDetail: sanitizeMultilineText(getVal("leadershipDetailsText"), 1000),
       workingGroups: getMultiple("workingGroups"),
       positions: getMultiple("positions"),
       skills: getMultiple("skills"),
       otherSkills: sanitizePlainText(getVal("otherSkills"), 300),
-      motivation: sanitizePlainText(getVal("motivation"), 4000),
+      motivation: sanitizeMultilineText(getVal("motivation"), 4000),
       timeCommitment: sanitizePlainText(getVal("timeCommitment"), 100),
       refereeName: sanitizePlainText(getVal("refereeName"), 120),
       refereeDept: sanitizePlainText(getVal("refereeDept"), 120),

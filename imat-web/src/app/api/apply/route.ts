@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
 import { z } from "zod";
-import { sanitizeEmail, sanitizeNumericText, sanitizePlainText, sanitizePhoneNumber } from "@/lib/inputSanitizer";
+import { sanitizeEmail, sanitizeMultilineText, sanitizeNumericText, sanitizePlainText, sanitizePhoneNumber } from "@/lib/inputSanitizer";
 import { enforceRateLimit } from "@/lib/serverRateLimit";
 import { verifyTurnstileToken } from "@/lib/turnstile";
 import { sendEmail, applicationReceivedEmail } from "@/lib/email";
@@ -94,12 +94,12 @@ export async function POST(request: NextRequest) {
       cgpa: sanitizePlainText(payload.cgpa ?? "", 8),
       graduationYear: sanitizeNumericText(payload.graduationYear ?? "", 4),
       leadership: sanitizePlainText(payload.leadership ?? "", 10),
-      leadershipDetail: sanitizePlainText(payload.leadershipDetail ?? "", 1000),
+      leadershipDetail: sanitizeMultilineText(payload.leadershipDetail ?? "", 1000),
       workingGroups: Array.isArray(payload.workingGroups) ? payload.workingGroups.map((value: string) => sanitizePlainText(value, 120)) : [],
       positions: Array.isArray(payload.positions) ? payload.positions.map((value: string) => sanitizePlainText(value, 120)) : [],
       skills: Array.isArray(payload.skills) ? payload.skills.map((value: string) => sanitizePlainText(value, 120)) : [],
       otherSkills: sanitizePlainText(payload.otherSkills ?? "", 300),
-      motivation: sanitizePlainText(payload.motivation ?? "", 4000),
+      motivation: sanitizeMultilineText(payload.motivation ?? "", 4000),
       timeCommitment: sanitizePlainText(payload.timeCommitment ?? "", 100),
       refereeName: sanitizePlainText(payload.refereeName ?? "", 120),
       refereeDept: sanitizePlainText(payload.refereeDept ?? "", 120),

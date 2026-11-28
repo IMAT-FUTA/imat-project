@@ -91,6 +91,8 @@ type HomeEvidenceItem = {
   category: string;
   before_image_url: string;
   after_image_url: string | null;
+  before_caption?: string | null;
+  after_caption?: string | null;
   sort_order?: number;
   is_active?: boolean;
   created_at: string;
@@ -111,7 +113,7 @@ export default function Home() {
       const supabase = createSupabaseClient();
       const { data } = await supabase
         .from("evidence_gallery")
-        .select("id, title, description, category, before_image_url, after_image_url, sort_order, is_active, created_at, defect_id")
+        .select("id, title, description, category, before_image_url, after_image_url, before_caption, after_caption, sort_order, is_active, created_at, defect_id")
         .eq("is_active", true)
         .eq("status", "published")
         .order("sort_order", { ascending: true })
@@ -193,6 +195,8 @@ export default function Home() {
         date: item.created_at,
         beforeImage: item.before_image_url,
         afterImage: item.after_image_url,
+        beforeCaption: item.before_caption ?? null,
+        afterCaption: item.after_caption ?? null,
         href: item.defect_id ? `/issues/${item.defect_id}` : "/evidence",
         status: item.after_image_url ? "resolved" : "assessed",
         ticketLabel: evidenceTicketLabel(item.category, item.id),

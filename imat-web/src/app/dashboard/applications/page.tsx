@@ -567,7 +567,7 @@ export default function ApplicationsPage() {
                             </div>
                           )}
                           {app.motivation_statement && (
-                            <p className="mt-2 text-sm leading-relaxed text-text2 break-words">
+                            <p className="mt-2 whitespace-pre-wrap text-sm leading-relaxed text-text2 break-words">
                               {app.motivation_statement}
                             </p>
                           )}

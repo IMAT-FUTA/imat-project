@@ -14,6 +14,8 @@ export type EvidenceGalleryItem = {
   category: string;
   before_image_url: string;
   after_image_url: string | null;
+  before_caption?: string | null;
+  after_caption?: string | null;
   sort_order?: number;
   is_active?: boolean;
   defect_id?: string | null;
@@ -32,11 +34,13 @@ export function EvidenceImageSlot({
   src,
   alt,
   placeholder,
+  caption,
 }: {
   label: string;
   src?: string | null;
   alt: string;
   placeholder?: string;
+  caption?: string | null;
 }) {
   return (
     <div className="min-w-0">
@@ -75,6 +79,7 @@ export function EvidenceImageSlot({
           </div>
         )}
       </div>
+      {caption ? <p className="mt-2 text-xs leading-relaxed text-text2">{caption}</p> : null}
     </div>
   );
 }
@@ -212,17 +217,19 @@ export default function EvidenceGalleryGrid({
                       src={item.before_image_url}
                       alt={`${item.title} before`}
                       placeholder="Before image missing"
+                      caption={item.before_caption}
                     />
                     <EvidenceImageSlot
                       label="After"
                       src={item.after_image_url}
                       alt={`${item.title} after`}
                       placeholder="After image pending"
+                      caption={item.after_caption}
                     />
                   </div>
 
                   <div className="mt-4 space-y-3">
-                    <p className={`text-text2 ${compact ? "text-sm line-clamp-2" : "text-sm line-clamp-3"}`}>
+                    <p className={`whitespace-pre-wrap text-text2 ${compact ? "text-sm line-clamp-2" : "text-sm line-clamp-3"}`}>
                       {item.description}
                     </p>
                     {item.defect && (
@@ -310,18 +317,20 @@ export default function EvidenceGalleryGrid({
                   src={selectedItem.before_image_url}
                   alt={`${selectedItem.title} before`}
                   placeholder="Before image missing"
+                  caption={selectedItem.before_caption}
                 />
                 <EvidenceImageSlot
                   label="After"
                   src={selectedItem.after_image_url}
                   alt={`${selectedItem.title} after`}
                   placeholder="After image pending"
+                  caption={selectedItem.after_caption}
                 />
               </div>
 
               <div className="mt-5 rounded-lg border border-borderDark bg-bg2/60 p-4">
                 <h4 className="mb-2 text-sm font-mono uppercase tracking-wider text-text3">Details</h4>
-                <p className="text-sm leading-relaxed text-text2 sm:text-base">{selectedItem.description}</p>
+                <p className="whitespace-pre-wrap text-sm leading-relaxed text-text2 sm:text-base">{selectedItem.description}</p>
                 {selectedItem.defect && (
                   <Link
                     href={`/issues/${selectedItem.defect.id}`}

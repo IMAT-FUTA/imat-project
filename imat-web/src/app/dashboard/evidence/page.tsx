@@ -11,7 +11,7 @@ import Link from "next/link";
 import EvidenceGalleryGrid, { type EvidenceGalleryItem } from "@/components/evidence/EvidenceGalleryGrid";
 import { Breadcrumbs } from "@/components/layout/Breadcrumbs";
 import ConfirmDialog from "@/components/ui/ConfirmDialog";
-import { sanitizePlainText, sanitizeUrl } from "@/lib/inputSanitizer";
+import { sanitizeMarkdown, sanitizePlainText, sanitizeUrl } from "@/lib/inputSanitizer";
 import { approveEvidence, rejectEvidence, submitEvidenceForApproval } from "./actions";
 
 // Manager rows carry the approval fields the public grid does not need.
@@ -19,9 +19,11 @@ type ManagerEvidenceItem = EvidenceGalleryItem & {
   status?: "draft" | "pending_approval" | "published" | null;
   review_note?: string | null;
   created_by?: string | null;
+  before_caption?: string | null;
+  after_caption?: string | null;
 };
 
-const MANAGER_SELECT = "id, title, description, category, before_image_url, after_image_url, sort_order, is_active, status, review_note, created_by, defect_id";
+const MANAGER_SELECT = "id, title, description, category, before_image_url, after_image_url, before_caption, after_caption, sort_order, is_active, status, review_note, created_by, defect_id";
 
 const emptyItem: ManagerEvidenceItem = {
   id: "new-item",
@@ -30,6 +32,8 @@ const emptyItem: ManagerEvidenceItem = {
   category: "Drainage",
   before_image_url: "",
   after_image_url: null,
+  before_caption: null,
+  after_caption: null,
   sort_order: undefined,
   is_active: true,
   status: "published",
@@ -171,9 +175,13 @@ export default function DashboardEvidencePage() {
 
   const saveItem = async (item: ManagerEvidenceItem, isNew = false) => {
     const safeTitle = sanitizePlainText(item.title, 120);
-    const safeDescription = sanitizePlainText(item.description, 4000);
+    // Markdown keeps the line breaks (sanitizePlainText stripped \n and
+    // flattened multi-line descriptions into one line).
+    const safeDescription = sanitizeMarkdown(item.description, 4000);
     const safeBeforeImageUrl = sanitizeUrl(item.before_image_url.trim());
     const safeAfterImageUrl = item.after_image_url ? sanitizeUrl(item.after_image_url.trim()) : null;
+    const safeBeforeCaption = sanitizePlainText(item.before_caption ?? "", 200);
+    const safeAfterCaption = sanitizePlainText(item.after_caption ?? "", 200);
 
     if (!safeTitle || !safeDescription || !safeBeforeImageUrl) {
       toast.error("Title, description, and before image are required.");
@@ -203,6 +211,8 @@ export default function DashboardEvidencePage() {
       category: string;
       before_image_url: string;
       after_image_url: string | null;
+      before_caption: string | null;
+      after_caption: string | null;
       defect_id: string | null;
       sort_order?: number;
       is_active: boolean;
@@ -216,6 +226,8 @@ export default function DashboardEvidencePage() {
       category: item.category.trim() || "Other",
       before_image_url: safeBeforeImageUrl,
       after_image_url: safeAfterImageUrl,
+      before_caption: safeBeforeCaption || null,
+      after_caption: safeAfterCaption || null,
       defect_id: item.defect_id ?? null,
       is_active: Boolean(item.is_active),
       updated_at: new Date().toISOString(),
@@ -420,6 +432,16 @@ export default function DashboardEvidencePage() {
             </div>
           </label>
           <label className="space-y-2">
+            <span className="text-xs font-mono uppercase tracking-wider text-text3">Before photo caption</span>
+            <input
+              value={newItem.before_caption ?? ""}
+              onChange={(event) => setNewItem((current) => ({ ...current, before_caption: event.target.value || null }))}
+              className="w-full rounded-lg border border-soft bg-bg px-3 py-2 text-sm text-textDefault focus:border-primary focus:outline-none"
+              placeholder="e.g. Cracked slabs before the repair"
+              maxLength={200}
+            />
+          </label>
+          <label className="space-y-2">
             <span className="text-xs font-mono uppercase tracking-wider text-text3">After image URL</span>
             <input
               value={newItem.after_image_url ?? ""}
@@ -434,6 +456,16 @@ export default function DashboardEvidencePage() {
               </label>
               {uploading === "new-after" && <span className="text-xs text-text3">Uploading...</span>}
             </div>
+          </label>
+          <label className="space-y-2">
+            <span className="text-xs font-mono uppercase tracking-wider text-text3">After photo caption</span>
+            <input
+              value={newItem.after_caption ?? ""}
+              onChange={(event) => setNewItem((current) => ({ ...current, after_caption: event.target.value || null }))}
+              className="w-full rounded-lg border border-soft bg-bg px-3 py-2 text-sm text-textDefault focus:border-primary focus:outline-none"
+              placeholder="e.g. Slabs replaced and levelled"
+              maxLength={200}
+            />
           </label>
           <label className="space-y-2">
             <span className="text-xs font-mono uppercase tracking-wider text-text3">Sort order (optional)</span>
@@ -621,6 +653,16 @@ export default function DashboardEvidencePage() {
                       </div>
                     </label>
                     <label className="space-y-2 block">
+                      <span className="text-xs font-mono uppercase tracking-wider text-text3">Before photo caption</span>
+                      <input
+                        value={item.before_caption ?? ""}
+                        onChange={(event) => updateItem(item.id, { before_caption: event.target.value || null })}
+                        className="w-full rounded-lg border border-soft bg-bg px-3 py-2 text-sm text-textDefault focus:border-primary focus:outline-none"
+                        placeholder="e.g. Cracked slabs before the repair"
+                        maxLength={200}
+                      />
+                    </label>
+                    <label className="space-y-2 block">
                       <span className="text-xs font-mono uppercase tracking-wider text-text3">After image URL</span>
                       <input
                         value={item.after_image_url ?? ""}
@@ -634,6 +676,16 @@ export default function DashboardEvidencePage() {
                         </label>
                         {uploading === `item-after-${item.id}` && <span className="text-xs text-text3">Uploading...</span>}
                       </div>
+                    </label>
+                    <label className="space-y-2 block">
+                      <span className="text-xs font-mono uppercase tracking-wider text-text3">After photo caption</span>
+                      <input
+                        value={item.after_caption ?? ""}
+                        onChange={(event) => updateItem(item.id, { after_caption: event.target.value || null })}
+                        className="w-full rounded-lg border border-soft bg-bg px-3 py-2 text-sm text-textDefault focus:border-primary focus:outline-none"
+                        placeholder="e.g. Slabs replaced and levelled"
+                        maxLength={200}
+                      />
                     </label>
                     <div className="flex flex-wrap gap-3 pt-2">
                       <button
