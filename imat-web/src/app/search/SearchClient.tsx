@@ -2,12 +2,14 @@
 
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
-import { AlertTriangle, BookOpen, Camera, Megaphone, SearchX, Users } from "lucide-react";
+import { AlertTriangle, BookOpen, Camera, MapPin, Megaphone, SearchX, Users } from "lucide-react";
 import { createSupabaseClient } from "@/lib/supabase/client";
 import { getAnnouncementHref } from "@/lib/news";
 import { STATUS_LABEL } from "@/lib/defects";
 import { markdownToPlainText } from "@/lib/markdown";
+import { CAMPUS_LANDMARKS } from "@/lib/landmarks";
+import { toRoleLabel } from "@/lib/roleHierarchy";
+import { useListUrlState } from "@/lib/useListUrlState";
 import DefectStatusBadge from "@/components/defects/DefectStatusBadge";
 import RoleBadge from "@/components/RoleBadge";
 import { Breadcrumbs } from "@/components/layout/Breadcrumbs";
@@ -65,6 +67,20 @@ type MemberRow = {
 };
 
 const GROUP_LIMIT = 10;
+const GROUP_STEP = 10;
+const RECENT_SEARCHES_KEY = "imat_recent_searches";
+const RECENT_SEARCHES_MAX = 8;
+
+function readRecentSearches(): string[] {
+  try {
+    const raw = window.localStorage.getItem(RECENT_SEARCHES_KEY);
+    if (!raw) return [];
+    const parsed: unknown = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed.filter((entry): entry is string => typeof entry === "string") : [];
+  } catch {
+    return [];
+  }
+}
 
 function queryWords(query: string): string[] {
   return query.trim().toLowerCase().split(/\s+/).filter(Boolean);
@@ -102,9 +118,18 @@ function formatDate(value: string | null): string {
 }
 
 export default function SearchClient({ initialQuery }: { initialQuery: string }) {
-  const router = useRouter();
-  const [query, setQuery] = useState(initialQuery);
-  const [debouncedQuery, setDebouncedQuery] = useState(initialQuery);
+  // The query and the active result type both live in the URL
+  // (?q=&type=) so a filtered search is shareable and survives Back.
+  const [urlFilters, updateUrlFilters] = useListUrlState(
+    { q: initialQuery, type: "all" },
+    {
+      allowed: {
+        type: ["all", "defects", "news", "wiki", "evidence", "members", "landmarks"],
+      },
+    },
+  );
+  const [query, setQuery] = useState(urlFilters.q || initialQuery);
+  const [debouncedQuery, setDebouncedQuery] = useState(urlFilters.q || initialQuery);
   const [loading, setLoading] = useState(true);
   const [isMember, setIsMember] = useState(false);
   const [defects, setDefects] = useState<DefectRow[]>([]);
@@ -113,7 +138,16 @@ export default function SearchClient({ initialQuery }: { initialQuery: string })
   const [evidence, setEvidence] = useState<EvidenceRow[]>([]);
   const [defectTitles, setDefectTitles] = useState<Record<string, string>>({});
   const [members, setMembers] = useState<MemberRow[]>([]);
-  const [activeGroup, setActiveGroup] = useState("all");
+  // Per-group "Show more" state — each group grows by 10 at a time
+  // instead of all groups expanding at once.
+  const [groupLimits, setGroupLimits] = useState<Record<string, number>>({});
+  // Recent searches are remembered on this device so a repeat search is
+  // one tap instead of retyping.
+  const [recentSearches, setRecentSearches] = useState<string[]>([]);
+
+  useEffect(() => {
+    setRecentSearches(readRecentSearches());
+  }, []);
 
   // Debounce the input so a keystroke never fires a re-filter storm.
   useEffect(() => {
@@ -122,10 +156,23 @@ export default function SearchClient({ initialQuery }: { initialQuery: string })
   }, [query]);
 
   // Keep ?q= in sync so a search is shareable and survives a reload.
+  // The finished query also joins the recent-searches list.
   useEffect(() => {
     const next = debouncedQuery.trim();
-    router.replace(next ? `/search?q=${encodeURIComponent(next)}` : "/search", { scroll: false });
-  }, [debouncedQuery, router]);
+    updateUrlFilters({ q: next });
+    if (next) {
+      try {
+        const updated = [next, ...readRecentSearches().filter((entry) => entry.toLowerCase() !== next.toLowerCase())].slice(0, RECENT_SEARCHES_MAX);
+        window.localStorage.setItem(RECENT_SEARCHES_KEY, JSON.stringify(updated));
+        setRecentSearches(updated);
+      } catch {
+        // Storage unavailable — search still works.
+      }
+    }
+    // updateUrlFilters is intentionally not a dependency — the effect
+    // only re-runs when the debounced query changes.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [debouncedQuery]);
 
   useEffect(() => {
     let cancelled = false;
@@ -251,8 +298,21 @@ export default function SearchClient({ initialQuery }: { initialQuery: string })
 
   const memberResults = useMemo(() => {
     if (words.length === 0) return [];
-    return members.filter((item) => matches(`${item.full_name} ${item.role}`, words));
+    // Typing "field officer" (with a space) matches the display label
+    // too, not just the stored field_officer slug.
+    return members.filter((item) =>
+      matches(`${item.full_name} ${item.role} ${toRoleLabel(item.role)}`, words),
+    );
   }, [members, words]);
+
+  // Campus landmarks are indexed too — "SAAT" or "Abiola" now finds the
+  // place and deep-links to it on the map.
+  const landmarkResults = useMemo(() => {
+    if (words.length === 0) return [];
+    return CAMPUS_LANDMARKS.filter((landmark) =>
+      matches(`${landmark.name} ${landmark.kind} ${landmark.zone} ${landmark.blurb}`, words),
+    );
+  }, [words]);
 
   const groups = useMemo(
     () => [
@@ -261,11 +321,14 @@ export default function SearchClient({ initialQuery }: { initialQuery: string })
       ...(isMember ? [{ id: "wiki", label: "Knowledge Base", icon: BookOpen, items: wikiResults }] : []),
       { id: "evidence", label: "Evidence", icon: Camera, items: evidenceResults },
       { id: "members", label: "Members", icon: Users, items: memberResults },
+      { id: "landmarks", label: "Places on campus", icon: MapPin, items: landmarkResults },
     ],
-    [defectResults, newsResults, wikiResults, evidenceResults, memberResults, isMember]
+    [defectResults, newsResults, wikiResults, evidenceResults, memberResults, landmarkResults, isMember]
   );
 
   const total = groups.reduce((sum, group) => sum + group.items.length, 0);
+  const activeGroup = urlFilters.type;
+  const setActiveGroup = (value: string) => updateUrlFilters({ type: value });
   const visibleGroups = activeGroup === "all" ? groups : groups.filter((group) => group.id === activeGroup);
   const hasQuery = words.length > 0;
 
@@ -286,6 +349,40 @@ export default function SearchClient({ initialQuery }: { initialQuery: string })
           className="w-full"
         />
       </div>
+
+      {!hasQuery && recentSearches.length > 0 && (
+        <div className="mb-6">
+          <div className="mb-2 flex items-center justify-between gap-3">
+            <p className="text-xs font-mono uppercase tracking-[0.16em] text-text3">Recent searches</p>
+            <button
+              type="button"
+              onClick={() => {
+                try {
+                  window.localStorage.removeItem(RECENT_SEARCHES_KEY);
+                } catch {
+                  // Ignore.
+                }
+                setRecentSearches([]);
+              }}
+              className="text-xs font-semibold text-text3 hover:text-textDefault"
+            >
+              Clear
+            </button>
+          </div>
+          <div className="flex flex-wrap gap-2">
+            {recentSearches.map((term) => (
+              <button
+                key={term}
+                type="button"
+                onClick={() => setQuery(term)}
+                className="rounded-full border border-soft bg-bg px-3 py-1.5 text-sm text-text2 transition-colors hover:border-primary hover:text-primary"
+              >
+                {term}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
 
       {!hasQuery && (
         <div className="rounded-xl border border-soft bg-bg px-4 py-8 text-center">
@@ -343,8 +440,33 @@ export default function SearchClient({ initialQuery }: { initialQuery: string })
           )}
 
           {visibleGroups.map((group) => {
+            // The member list is public (name and role only) — say so
+            // explicitly when a search matches nothing in members, instead
+            // of leaving the group silently absent as if it were hidden.
+            if (group.id === "members" && group.items.length === 0 && hasQuery && !loading && total > 0) {
+              return (
+                <section key={group.id} className="mb-8">
+                  <div className="mb-3 flex items-center gap-2">
+                    <span className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-soft bg-bg2 text-primary">
+                      <Users size={16} />
+                    </span>
+                    <h2 className="text-base font-bold text-textDefault">Members</h2>
+                  </div>
+                  <p className="rounded-xl border border-soft bg-bg px-4 py-3 text-sm text-text3">
+                    No members matched &ldquo;{debouncedQuery.trim()}&rdquo;. The member list is public —
+                    name and role only —{" "}
+                    <Link href="/members" className="font-semibold text-primary hover:underline">
+                      browse all members
+                    </Link>
+                    .
+                  </p>
+                </section>
+              );
+            }
             if (group.items.length === 0) return null;
             const Icon = group.icon;
+            const limit = groupLimits[group.id] ?? GROUP_LIMIT;
+            const shownItems = group.items.slice(0, limit);
             return (
               <section key={group.id} className="mb-8">
                 <div className="mb-3 flex items-center gap-2">
@@ -358,7 +480,7 @@ export default function SearchClient({ initialQuery }: { initialQuery: string })
                 </div>
 
                 <ul className="divide-y divide-soft overflow-hidden rounded-xl border border-soft bg-bg">
-                  {group.items.slice(0, GROUP_LIMIT).map((item) => {
+                  {shownItems.map((item) => {
                     if (group.id === "defects") {
                       const defect = item as DefectRow;
                       return (
@@ -433,7 +555,7 @@ export default function SearchClient({ initialQuery }: { initialQuery: string })
                       const record = item as EvidenceRow;
                       return (
                         <li key={record.id}>
-                          <Link href="/evidence" className="block px-4 py-3 transition-colors hover:bg-bg2">
+                          <Link href={`/evidence#evidence-${record.id}`} className="block px-4 py-3 transition-colors hover:bg-bg2">
                             <span className="text-sm font-semibold text-textDefault">{record.title}</span>
                             <span className="mt-1 block text-sm text-text3">
                               {snippet(record.description, words, record.category)}
@@ -448,10 +570,27 @@ export default function SearchClient({ initialQuery }: { initialQuery: string })
                         </li>
                       );
                     }
+                    if (group.id === "landmarks") {
+                      const landmark = item as (typeof CAMPUS_LANDMARKS)[number];
+                      return (
+                        <li key={landmark.id}>
+                          <Link href={`/map?place=${landmark.id}`} className="block px-4 py-3 transition-colors hover:bg-bg2">
+                            <span className="flex flex-wrap items-center gap-2">
+                              <span className="text-sm font-semibold text-textDefault">{landmark.name}</span>
+                              <span className="rounded-full border border-soft bg-bg2 px-2 py-0.5 text-[11px] font-bold text-text3">
+                                {landmark.kind}
+                              </span>
+                            </span>
+                            <span className="mt-1 block text-sm text-text3">{landmark.blurb}</span>
+                            <span className="mt-1 block text-xs text-text3">{landmark.zone} · View on the campus map →</span>
+                          </Link>
+                        </li>
+                      );
+                    }
                     const member = item as MemberRow;
                     return (
                       <li key={member.id}>
-                        <Link href="/members" className="block px-4 py-3 transition-colors hover:bg-bg2">
+                        <Link href={`/members?q=${encodeURIComponent(member.full_name)}`} className="block px-4 py-3 transition-colors hover:bg-bg2">
                           <span className="flex flex-wrap items-center gap-2">
                             <span className="text-sm font-semibold text-textDefault">{member.full_name}</span>
                             <RoleBadge role={member.role} />
@@ -464,12 +603,24 @@ export default function SearchClient({ initialQuery }: { initialQuery: string })
                     );
                   })}
                 </ul>
-                {group.items.length > GROUP_LIMIT && (
+                {group.items.length > limit ? (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setGroupLimits((current) => ({
+                        ...current,
+                        [group.id]: limit + GROUP_STEP,
+                      }))
+                    }
+                    className="mt-2 text-sm font-semibold text-primary hover:underline"
+                  >
+                    Show more {group.label.toLowerCase()} ({group.items.length - limit} remaining)
+                  </button>
+                ) : group.items.length > GROUP_LIMIT ? (
                   <p className="mt-2 text-xs text-text3">
-                    Showing {GROUP_LIMIT} of {group.items.length} {group.label.toLowerCase()} results — narrow your
-                    search to see more.
+                    Showing all {group.items.length} {group.label.toLowerCase()} results.
                   </p>
-                )}
+                ) : null}
               </section>
             );
           })}

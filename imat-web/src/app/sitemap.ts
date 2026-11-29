@@ -14,6 +14,7 @@ const STATIC_ROUTES = [
   "/newsroom",
   "/search",
   "/faq",
+  "/portal",
   "/portal/analytics",
   "/privacy",
   "/terms",

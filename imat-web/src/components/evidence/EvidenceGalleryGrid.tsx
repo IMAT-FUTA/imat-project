@@ -140,6 +140,48 @@ export default function EvidenceGalleryGrid({
   const evidenceShareUrl = (id: string) =>
     typeof window !== "undefined" ? `${window.location.origin}/evidence#evidence-${id}` : `/evidence#evidence-${id}`;
 
+  // Opening a card writes #evidence-<id> to the URL, so a shared link
+  // lands on the open modal instead of a closed card — and browser Back
+  // closes the modal instead of leaving the gallery. The Share button
+  // already copies this anchor; arriving on it now opens the modal.
+  const openItem = (item: EvidenceGalleryItem) => {
+    setSelectedItem(item);
+    if (typeof window !== "undefined") {
+      window.history.pushState(null, "", `#evidence-${item.id}`);
+    }
+  };
+  const closeItem = () => {
+    setSelectedItem(null);
+    if (typeof window !== "undefined" && window.location.hash.startsWith("#evidence-")) {
+      window.history.replaceState(null, "", window.location.pathname + window.location.search);
+    }
+  };
+
+  // Arriving on /evidence#evidence-<id> opens that card's modal.
+  useEffect(() => {
+    if (typeof window === "undefined" || items.length === 0) return;
+    const match = window.location.hash.match(/^#evidence-(.+)$/);
+    if (!match) return;
+    const item = items.find((entry) => entry.id === match[1]);
+    if (item) setSelectedItem(item);
+  }, [items]);
+
+  // Back / forward through the hash opens or closes the modal to match.
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const onHashChange = () => {
+      const match = window.location.hash.match(/^#evidence-(.+)$/);
+      if (!match) {
+        setSelectedItem(null);
+        return;
+      }
+      const item = items.find((entry) => entry.id === match[1]);
+      if (item) setSelectedItem(item);
+    };
+    window.addEventListener("hashchange", onHashChange);
+    return () => window.removeEventListener("hashchange", onHashChange);
+  }, [items]);
+
   useEffect(() => {
     if (!mobileHorizontal) return;
 
@@ -169,7 +211,7 @@ export default function EvidenceGalleryGrid({
 
     const handleEscape = (event: KeyboardEvent) => {
       if (event.key === "Escape") {
-        setSelectedItem(null);
+        closeItem();
       }
     };
 
@@ -204,7 +246,7 @@ export default function EvidenceGalleryGrid({
             whileInView={{ opacity: 1, y: 0 }}
             viewport={{ once: true, amount: 0.2 }}
             transition={{ delay: index * 0.06, duration: 0.35 }}
-            onClick={() => setSelectedItem(item)}
+            onClick={() => openItem(item)}
             className={`group ticket-card scroll-mt-24 shrink-0 snap-start rounded-lg p-4 transition-all hover:-translate-y-0.5 hover:border-accent/60 ${
               mobileHorizontal ? "w-[82vw] sm:w-[420px] md:w-auto" : "w-full"
             }`}
@@ -326,7 +368,7 @@ export default function EvidenceGalleryGrid({
           role="dialog"
           aria-modal="true"
           aria-label={`Evidence details for ${selectedItem.title}`}
-          onClick={() => setSelectedItem(null)}
+          onClick={() => closeItem()}
         >
           <motion.div
             initial={{ opacity: 0, y: 20, scale: 0.98 }}
@@ -361,7 +403,7 @@ export default function EvidenceGalleryGrid({
                 <ShareButton url={evidenceShareUrl(selectedItem.id)} title={selectedItem.title} text={selectedItem.description} />
                 <button
                   type="button"
-                  onClick={() => setSelectedItem(null)}
+                  onClick={() => closeItem()}
                   className="rounded-md border border-borderDark bg-bg p-2 text-text3 transition-colors hover:border-primary hover:text-primary"
                   aria-label="Close evidence details"
                 >
@@ -407,7 +449,7 @@ export default function EvidenceGalleryGrid({
               <div className="mt-5 flex justify-end">
                 <button
                   type="button"
-                  onClick={() => setSelectedItem(null)}
+                  onClick={() => closeItem()}
                   className="rounded-lg border border-soft px-4 py-2 text-sm font-semibold text-textDefault hover:border-primary hover:text-primary transition-colors"
                 >
                   Close

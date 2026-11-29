@@ -1,13 +1,16 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { Suspense, useEffect, useMemo, useState } from "react";
 import Image from "next/image";
+import Link from "next/link";
 import optimizeCloudinaryUrl from "@/lib/cloudinary";
 import { createSupabaseClient } from "@/lib/supabase/client";
-import { sortByRoleHierarchy } from "@/lib/roleHierarchy";
+import { sortByRoleHierarchy, toRoleLabel } from "@/lib/roleHierarchy";
 import { Breadcrumbs } from "@/components/layout/Breadcrumbs";
 import RoleBadge from "@/components/RoleBadge";
 import { GooeyInput } from "@/components/ui/gooey-input";
+import FilterChips from "@/components/list/FilterChips";
+import { useListUrlState } from "@/lib/useListUrlState";
 
 type Member = {
   id: string;
@@ -15,12 +18,44 @@ type Member = {
   role: string;
   level: number | null;
   avatar_url: string | null;
+  joined_at: string | null;
 };
 
 export default function MembersPage() {
+  return (
+    <Suspense
+      fallback={
+        <div className="mx-auto min-h-screen max-w-7xl px-4 py-14 sm:px-6 md:py-20">
+          <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3">
+            {Array.from({ length: 6 }).map((_, index) => (
+              <div key={index} className="h-44 animate-pulse rounded-xl border border-borderDark bg-surface" />
+            ))}
+          </div>
+        </div>
+      }
+    >
+      <MembersContent />
+    </Suspense>
+  );
+}
+
+function MembersContent() {
   const [members, setMembers] = useState<Member[]>([]);
-  const [search, setSearch] = useState("");
   const [loading, setLoading] = useState(true);
+  // Search + role live in the URL (?q=&role=) so Back, refresh, and a
+  // shared link restore the list — and so the About org chart can link
+  // straight to a role's members.
+  const [urlFilters, updateUrlFilters] = useListUrlState({ q: "", role: "all" });
+  const search = urlFilters.q;
+  const setSearch = (value: string) => updateUrlFilters({ q: value });
+  const activeRole = urlFilters.role;
+  const setActiveRole = (value: string) => updateUrlFilters({ role: value });
+  // "New this intake" is judged against the latest intake cycle's open
+  // date; with no cycle on record, the last 90 days stand in. The
+  // fallback cutoff is captured when the data loads (an effect), not
+  // during render — Date.now() is impure.
+  const [intakeOpenDate, setIntakeOpenDate] = useState<string | null>(null);
+  const [fallbackCutoff, setFallbackCutoff] = useState<number | null>(null);
 
   useEffect(() => {
     const loadMembers = async () => {
@@ -28,33 +63,62 @@ export default function MembersPage() {
       // NOTE: email is deliberately NOT selected — this is a public page
       // and the Privacy page promises contact details are never shown
       // publicly.
-      const { data } = await supabase
-        .from("users")
-        .select("id, full_name, role, level, avatar_url")
-        .eq("status", "active")
-        .limit(500);
+      const [{ data }, { data: cycles }] = await Promise.all([
+        supabase
+          .from("users")
+          .select("id, full_name, role, level, avatar_url, joined_at")
+          .eq("status", "active")
+          .limit(500),
+        supabase
+          .from("intake_cycles")
+          .select("open_date")
+          .order("open_date", { ascending: false })
+          .limit(1),
+      ]);
 
       setMembers(sortByRoleHierarchy((data ?? []) as Member[]));
+      setIntakeOpenDate((cycles ?? [])[0]?.open_date ?? null);
+      setFallbackCutoff(Date.now() - 90 * 24 * 60 * 60 * 1000);
       setLoading(false);
     };
 
     void loadMembers();
   }, []);
 
+  const roles = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const member of members) counts.set(member.role, (counts.get(member.role) ?? 0) + 1);
+    return [...counts.entries()].sort((a, b) => a[0].localeCompare(b[0]));
+  }, [members]);
+
+  const isNewThisIntake = (joinedAt: string | null) => {
+    if (!joinedAt) return false;
+    const joined = new Date(joinedAt).getTime();
+    if (intakeOpenDate) return joined >= new Date(intakeOpenDate).getTime();
+    return fallbackCutoff !== null && joined >= fallbackCutoff;
+  };
+
   const filtered = useMemo(() => {
     const query = search.trim().toLowerCase();
-    if (!query) return members;
     return sortByRoleHierarchy(
-      members.filter((member) =>
-        member.full_name.toLowerCase().includes(query) ||
-        member.role.toLowerCase().includes(query)
-      )
+      members.filter((member) => {
+        if (activeRole !== "all" && member.role !== activeRole) return false;
+        if (!query) return true;
+        // Typing "field officer" (with a space) used to match nothing,
+        // because roles are stored as field_officer slugs — match the
+        // display label too.
+        return (
+          member.full_name.toLowerCase().includes(query) ||
+          member.role.toLowerCase().includes(query) ||
+          toRoleLabel(member.role).toLowerCase().includes(query)
+        );
+      }),
     );
-  }, [members, search]);
+  }, [members, search, activeRole]);
 
-   return (
-     <div className="mx-auto min-h-screen max-w-7xl px-4 py-14 sm:px-6 md:py-20">
-       <Breadcrumbs className="mb-8" />
+  return (
+    <div className="mx-auto min-h-screen max-w-7xl px-4 py-14 sm:px-6 md:py-20">
+      <Breadcrumbs className="mb-8" />
 
       <h1 className="page-title mb-3">IMAT Members</h1>
       <p className="text-text2 mb-2 max-w-2xl">
@@ -63,11 +127,11 @@ export default function MembersPage() {
       {!loading && (
         <p className="mb-8 text-sm font-semibold text-text3">
           {members.length} member{members.length === 1 ? "" : "s"}
-          {search.trim() ? ` · ${filtered.length} matching your search` : ""}
+          {search.trim() || activeRole !== "all" ? ` · ${filtered.length} matching your filters` : ""}
         </p>
       )}
 
-      <div className="mb-8">
+      <div className="mb-6">
         <GooeyInput
           placeholder="Search by name or role..."
           ariaLabel="Search members by name or role"
@@ -77,6 +141,20 @@ export default function MembersPage() {
         />
       </div>
 
+      {!loading && roles.length > 0 && (
+        <div className="mb-8">
+          <FilterChips
+            chips={[
+              { id: "all", label: "All roles", count: members.length },
+              ...roles.map(([role, count]) => ({ id: role, label: toRoleLabel(role), count })),
+            ]}
+            activeId={roles.some(([role]) => role === activeRole) ? activeRole : "all"}
+            onChange={setActiveRole}
+            ariaLabel="Filter members by role"
+          />
+        </div>
+      )}
+
       {loading ? (
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
           {Array.from({ length: 6 }).map((_, index) => (
@@ -85,16 +163,41 @@ export default function MembersPage() {
         </div>
       ) : filtered.length === 0 ? (
         <div className="rounded-xl border border-borderDark border-dashed bg-surface p-8 text-center text-text3">
-          {members.length === 0
-            ? "No members are listed yet."
-            : "No members matched your search — try a different name or role."}
+          {members.length === 0 ? (
+            <>
+              <p>No members are listed yet.</p>
+              <Link href="/apply" className="mt-4 inline-block text-sm font-semibold text-primary hover:underline">
+                Apply to join →
+              </Link>
+            </>
+          ) : (
+            <>
+              <p>No members matched your search — try a different name or role.</p>
+              <button
+                type="button"
+                onClick={() => updateUrlFilters({ q: "", role: "all" })}
+                className="mt-4 text-sm font-semibold text-primary hover:underline"
+              >
+                Clear search
+              </button>
+            </>
+          )}
         </div>
       ) : (
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
           {filtered.map((member) => {
             const initials = (member.full_name || "M").slice(0, 1).toUpperCase();
+            const isNew = isNewThisIntake(member.joined_at);
+            const joinedLabel = member.joined_at
+              ? new Date(member.joined_at).toLocaleDateString(undefined, { month: "long", year: "numeric" })
+              : null;
             return (
-              <article key={member.id} className="glass-panel rounded-xl p-5 transition-all hover:-translate-y-0.5 hover:border-primary/40">
+              <Link
+                key={member.id}
+                href={`/search?q=${encodeURIComponent(member.full_name)}`}
+                className="glass-panel block rounded-xl p-5 transition-all hover:-translate-y-0.5 hover:border-primary/40"
+                title={`See ${member.full_name} across the site`}
+              >
                 <div className="flex items-center gap-4">
                   <div className="h-16 w-16 rounded-xl border border-borderDark overflow-hidden bg-primary/10 flex items-center justify-center text-xl font-bold text-textDefault">
                     {member.avatar_url ? (
@@ -116,12 +219,16 @@ export default function MembersPage() {
                   </div>
                 </div>
 
-                {member.level != null ? (
-                  <div className="mt-4 border-t border-borderDark pt-3 text-xs text-text3">
-                    <span>Level {member.level}</span>
-                  </div>
-                ) : null}
-              </article>
+                <div className="mt-4 flex flex-wrap items-center gap-x-3 gap-y-1 border-t border-borderDark pt-3 text-xs text-text3">
+                  {member.level != null ? <span>Level {member.level}</span> : null}
+                  {joinedLabel ? <span>Joined {joinedLabel}</span> : null}
+                  {isNew ? (
+                    <span className="rounded-full border border-success/40 bg-success/10 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-success">
+                      New this intake
+                    </span>
+                  ) : null}
+                </div>
+              </Link>
             );
           })}
         </div>

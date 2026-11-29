@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { Suspense } from "react";
 import { buildPageMetadata } from "@/lib/seo";
 import SearchClient from "./SearchClient";
 
@@ -14,5 +15,16 @@ export default async function SearchPage({
   searchParams: Promise<{ q?: string }>;
 }) {
   const { q = "" } = await searchParams;
-  return <SearchClient initialQuery={q} />;
+  // useSearchParams() inside SearchClient needs a Suspense boundary.
+  return (
+    <Suspense
+      fallback={
+        <div className="mx-auto min-h-screen max-w-7xl px-4 py-14 sm:px-6 md:py-20">
+          <div className="h-10 w-64 animate-pulse rounded bg-surface" />
+        </div>
+      }
+    >
+      <SearchClient initialQuery={q} />
+    </Suspense>
+  );
 }

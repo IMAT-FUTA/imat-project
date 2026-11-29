@@ -55,7 +55,41 @@ async function loadDefect(defectId: string) {
         changerName: null,
       }),
     ),
+    // Previous / Next + "More in {zone}" follow the tracker's default
+    // order (newest first): Previous is the newer report, Next the older.
+    ...await loadNeighbours(supabase, defectId, (data as unknown as PublicDefect).campus_zone_id),
   };
+}
+
+type Neighbour = { id: string; title: string };
+
+async function loadNeighbours(
+  supabase: Awaited<ReturnType<typeof createSupabaseClient>>,
+  defectId: string,
+  zoneId: string | null,
+): Promise<{
+  prev: Neighbour | null;
+  next: Neighbour | null;
+  moreInZone: Neighbour[];
+}> {
+  const { data } = await supabase
+    .from("defects")
+    .select("id, title, campus_zone_id")
+    .order("created_at", { ascending: false });
+  const rows = ((data ?? []) as Array<{ id: string; title: string; campus_zone_id: string | null }>);
+  const index = rows.findIndex((row) => row.id === defectId);
+  const prev = index > 0 ? { id: rows[index - 1].id, title: rows[index - 1].title } : null;
+  const next =
+    index >= 0 && index < rows.length - 1
+      ? { id: rows[index + 1].id, title: rows[index + 1].title }
+      : null;
+  const moreInZone = zoneId
+    ? rows
+        .filter((row) => row.campus_zone_id === zoneId && row.id !== defectId)
+        .slice(0, 3)
+        .map((row) => ({ id: row.id, title: row.title }))
+    : [];
+  return { prev, next, moreInZone };
 }
 
 function toDescription(text: string): string {
@@ -90,5 +124,14 @@ export default async function PublicDefectDetailPage({ params }: { params: Promi
   // a generic page — a real issue page always carries its own title.
   if (!loaded) notFound();
 
-  return <PublicDefectDetail defect={loaded.defect} linkedEvidence={loaded.linkedEvidence} history={loaded.history} />;
+  return (
+    <PublicDefectDetail
+      defect={loaded.defect}
+      linkedEvidence={loaded.linkedEvidence}
+      history={loaded.history}
+      prev={loaded.prev}
+      next={loaded.next}
+      moreInZone={loaded.moreInZone}
+    />
+  );
 }

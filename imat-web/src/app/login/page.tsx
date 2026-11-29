@@ -1,6 +1,6 @@
 "use client";
 
-import { Suspense, useEffect, useMemo, useState } from "react";
+import { Suspense, useEffect, useMemo, useState, type ReactNode } from "react";
 import { Lock } from "lucide-react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
@@ -75,10 +75,21 @@ function LoginForm() {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [isLoading, setIsLoading] = useState(false);
-  const [formError, setFormError] = useState("");
+  const [formError, setFormError] = useState<ReactNode>(null);
   const [signedInEmail, setSignedInEmail] = useState<string | null>(null);
   const [checkingSession, setCheckingSession] = useState(true);
   const supabase = useMemo(() => createSupabaseClient(), []);
+
+  // Prefill the last email this device signed in with — members sign in
+  // repeatedly and should not retype their address every time.
+  useEffect(() => {
+    try {
+      const last = window.localStorage.getItem("imat_last_login_email");
+      if (last) setEmail(last);
+    } catch {
+      // Storage unavailable — the form simply starts empty.
+    }
+  }, []);
 
   // A member who is already signed in gets a "you're already signed in"
   // panel instead of a blank sign-in form.
@@ -140,26 +151,59 @@ function LoginForm() {
       // Deactivated, graduated and unconfirmed members cannot sign in.
       // The check runs server-side: the users RLS policy only exposes
       // active rows to the browser client, so the browser could not see
-      // its own status.
+      // its own status. Each error carries the next step as a link —
+      // a dead-end message is the worst place to stop a member.
       const statusRes = await fetch("/api/auth/member-status");
       const statusPayload = await statusRes.json().catch(() => ({}));
       if (statusRes.ok && statusPayload.status === "inactive") {
         await supabase.auth.signOut();
-        throw new Error(
-          "This account has been deactivated. Contact an admin if you think this is a mistake."
+        setFormError(
+          <>
+            This account has been deactivated. If you think this is a mistake,{" "}
+            <Link href="/about#contact" className="font-semibold underline underline-offset-2">
+              contact the team
+            </Link>
+            .
+          </>,
         );
+        toast.error("This account has been deactivated.");
+        return;
       }
       if (statusRes.ok && statusPayload.status === "graduated") {
         await supabase.auth.signOut();
-        throw new Error(
-          "This account was marked as graduated, so it can no longer sign in. Contact an admin if you need access again."
+        setFormError(
+          <>
+            This account was marked as graduated, so it can no longer sign in. If you need access again,{" "}
+            <Link href="/about#contact" className="font-semibold underline underline-offset-2">
+              contact the team
+            </Link>
+            .
+          </>,
         );
+        toast.error("This account was marked as graduated.");
+        return;
       }
       if (statusRes.ok && statusPayload.status === "pending") {
         await supabase.auth.signOut();
-        throw new Error(
-          "Your membership is not confirmed yet. Set your password using your invite link first — if it has expired, request a new one from the resend-invite page."
+        setFormError(
+          <>
+            Your membership is not confirmed yet. Set your password using your invite link first — if it
+            has expired,{" "}
+            <Link href="/auth/resend-invite" className="font-semibold underline underline-offset-2">
+              request a new one
+            </Link>
+            .
+          </>,
         );
+        toast.error("Your membership is not confirmed yet.");
+        return;
+      }
+
+      // Remember this email for next time — the form prefills it.
+      try {
+        window.localStorage.setItem("imat_last_login_email", email);
+      } catch {
+        // Storage unavailable — sign-in still succeeds.
       }
 
       toast.success("Login successful!");

@@ -193,6 +193,8 @@ export function Navbar() {
                   <Link href="/newsroom" className={mobileNavLink("/newsroom")}>Newsroom</Link>
                   <Link href="/members" className={mobileNavLink("/members")}>Members</Link>
                   <Link href="/about" className={mobileNavLink("/about")}>About</Link>
+                  <Link href="/faq" className={mobileNavLink("/faq")}>FAQ</Link>
+                  <Link href="/portal/analytics" className={mobileNavLink("/portal/analytics")}>Campus Analytics</Link>
                 </div>
 
                 <div className="mt-4 grid grid-cols-1 gap-2">

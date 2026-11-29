@@ -10,6 +10,7 @@ import optimizeCloudinaryUrl from "@/lib/cloudinary";
 import { toast } from "react-hot-toast";
 import { OfflineBanner } from "@/components/OfflineBanner";
 import { Navbar } from "@/components/layout/Navbar";
+import { SkipLink } from "@/components/layout/SkipLink";
 import { Footer } from "@/components/layout/Footer";
 import { AnimatePresence, motion } from "framer-motion";
 import { canApproveContent, canManageSocialLinks, canReviewApplications, isAdminOrOwner, isMemberAuthor } from "@/lib/access";
@@ -250,8 +251,9 @@ export default function DashboardShell({
     if (!requireAuth) {
       return (
         <div className="flex min-h-screen flex-col">
+          <SkipLink />
           <Navbar />
-          <div className="flex-grow">
+          <div className="flex-grow" id="main-content">
             <PublicListSkeleton />
           </div>
           <Footer />
@@ -268,8 +270,9 @@ export default function DashboardShell({
   if (!requireAuth && !hasSession) {
     return (
       <div className="flex min-h-screen flex-col">
+        <SkipLink />
         <Navbar />
-        <main className="flex-grow">{children}</main>
+        <main className="flex-grow" id="main-content">{children}</main>
         <Footer />
       </div>
     );

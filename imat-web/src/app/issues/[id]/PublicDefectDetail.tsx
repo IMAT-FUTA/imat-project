@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Camera, Clock, History, ImageOff, MapPin, Ruler, X } from "lucide-react";
+import { Camera, Check, Clock, Copy, History, ImageOff, MapPin, Ruler, X } from "lucide-react";
 import Link from "next/link";
 import { formatDistanceToNow } from "date-fns";
 import { Breadcrumbs } from "@/components/layout/Breadcrumbs";
@@ -48,14 +48,22 @@ function getStatusBadge(status: string) {
   return <DefectStatusBadge status={status} />;
 }
 
+export type Neighbour = { id: string; title: string };
+
 export default function PublicDefectDetail({
   defect,
   linkedEvidence,
   history,
+  prev,
+  next,
+  moreInZone,
 }: {
   defect: PublicDefect;
   linkedEvidence: LinkedEvidence[];
   history: TimelineEntry[];
+  prev: Neighbour | null;
+  next: Neighbour | null;
+  moreInZone: Neighbour[];
 }) {
   const canonicalUrl =
     typeof window !== "undefined" ? `${window.location.origin}/issues/${defect.id}` : `/issues/${defect.id}`;
@@ -66,6 +74,17 @@ export default function PublicDefectDetail({
   // different status shows the banner until dismissed, which records
   // the new status so it does not reappear.
   const [statusChange, setStatusChange] = useState<{ from: string; to: string } | null>(null);
+  // One tap on the DEF-ID copies it, instead of selecting mono text.
+  const [copiedId, setCopiedId] = useState(false);
+  const copyDefectId = async () => {
+    try {
+      await navigator.clipboard.writeText(defect.id);
+      setCopiedId(true);
+      window.setTimeout(() => setCopiedId(false), 2000);
+    } catch {
+      // Clipboard unavailable — the ID is still visible text to copy by hand.
+    }
+  };
   useEffect(() => {
     const tracked = readTrackedReport();
     if (!tracked || tracked.id !== defect.id) return;
@@ -117,6 +136,15 @@ export default function PublicDefectDetail({
             <span className="rounded border border-soft bg-bg px-2 py-1 font-mono text-[10px] font-bold uppercase tracking-wider text-text3">
               {defect.id}
             </span>
+            <button
+              type="button"
+              onClick={copyDefectId}
+              className="inline-flex items-center gap-1 rounded border border-soft bg-bg px-2 py-1 text-[10px] font-bold text-text2 transition-colors hover:border-primary hover:text-primary"
+              aria-label="Copy issue ID"
+            >
+              {copiedId ? <Check size={12} /> : <Copy size={12} />}
+              {copiedId ? "Copied" : "Copy ID"}
+            </button>
             {getStatusBadge(defect.status)}
             <span className="rounded border border-soft bg-bg px-2 py-1 text-[10px] font-bold uppercase tracking-wider text-text2">
               {defect.category}
@@ -264,6 +292,57 @@ export default function PublicDefectDetail({
           </div>
         </div>
       </div>
+
+      {/* Previous / Next in the tracker's default order (newest first),
+          then more from the same zone — the page used to end at
+          "View all issues" with nowhere else to go. */}
+      {(prev || next) && (
+        <nav aria-label="Browse issues" className="mt-6 flex flex-col gap-3 sm:flex-row sm:justify-between">
+          {prev ? (
+            <Link
+              href={`/issues/${prev.id}`}
+              className="rounded-lg border border-soft bg-bg2 px-4 py-3 text-sm font-semibold text-textDefault transition-colors hover:border-primary hover:text-primary"
+            >
+              ← Previous issue
+              <span className="mt-0.5 block truncate text-xs font-normal text-text3">{prev.title}</span>
+            </Link>
+          ) : (
+            <span />
+          )}
+          {next ? (
+            <Link
+              href={`/issues/${next.id}`}
+              className="rounded-lg border border-soft bg-bg2 px-4 py-3 text-sm font-semibold text-textDefault transition-colors hover:border-primary hover:text-primary sm:text-right"
+            >
+              Next issue →
+              <span className="mt-0.5 block truncate text-xs font-normal text-text3">{next.title}</span>
+            </Link>
+          ) : (
+            <span />
+          )}
+        </nav>
+      )}
+
+      {moreInZone.length > 0 && (
+        <section aria-label={`More issues in ${defect.campus_zones?.name ?? "this zone"}`} className="mt-8">
+          <h2 className="mb-3 text-xs font-mono uppercase tracking-wider text-text3">
+            More in {defect.campus_zones?.name ?? "this zone"}
+          </h2>
+          <ul className="space-y-3">
+            {moreInZone.map((item) => (
+              <li key={item.id}>
+                <Link
+                  href={`/issues/${item.id}`}
+                  className="block rounded-lg border border-soft bg-bg2 px-4 py-3 text-sm font-semibold text-textDefault transition-colors hover:border-primary hover:text-primary"
+                >
+                  {item.title}
+                  <span className="mt-0.5 block font-mono text-xs font-normal text-text3">{item.id}</span>
+                </Link>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
     </div>
   );
 }

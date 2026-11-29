@@ -30,6 +30,7 @@ import {
 } from "@/lib/announcements";
 import BoardGrid, { evidenceTicketLabel, type BoardItem } from "@/components/home/BoardGrid";
 import YourReportStrip from "@/components/home/YourReportStrip";
+import NotificationsHistoryPanel from "@/app/newsroom/NotificationsHistoryPanel";
 import FilterChips from "@/components/list/FilterChips";
 import { BOARD_CHIPS, boardCategory, type BoardChip } from "@/lib/defects";
 import { getAnnouncementHref } from "@/lib/news";
@@ -105,13 +106,34 @@ type HomeEvidenceItem = {
 };
 
 export default function Home() {
-  const [filter, setFilter] = useState<BoardChip>("All");
+  // The Evidence Board filter is remembered on this device instead of
+  // resetting to "All" on every visit (retention audit batch 7).
+  const [filter, setFilter] = useState<BoardChip>(() => {
+    if (typeof window === "undefined") return "All";
+    try {
+      const saved = window.localStorage.getItem("imat_home_evidence_filter");
+      return saved && (BOARD_CHIPS as readonly string[]).includes(saved) ? (saved as BoardChip) : "All";
+    } catch {
+      return "All";
+    }
+  });
+  // "Show more" grows the board past the first 3 instead of forcing a
+  // trip to /evidence for anything beyond them.
+  const [visibleCount, setVisibleCount] = useState(3);
   const [evidenceItems, setEvidenceItems] = useState<HomeEvidenceItem[]>([]);
   const [linkedDefects, setLinkedDefects] = useState<Map<string, { id: string; title: string }>>(new Map());
   const [boardLoading, setBoardLoading] = useState(true);
   const [announcements, setAnnouncements] = useState<HomeAnnouncement[]>([]);
   const [newsLoading, setNewsLoading] = useState(true);
   const { stats, loading } = useSiteStats(60000);
+
+  useEffect(() => {
+    try {
+      window.localStorage.setItem("imat_home_evidence_filter", filter);
+    } catch {
+      // Storage unavailable — the filter still works, it just is not remembered.
+    }
+  }, [filter]);
 
   useEffect(() => {
     const loadBoard = async () => {
@@ -128,7 +150,9 @@ export default function Home() {
         .eq("defects.status", "resolved")
         .order("sort_order", { ascending: true })
         .order("created_at", { ascending: false })
-        .limit(3);
+        // The board shows 3 at a time with "Show more" — fetch enough
+        // for a few taps instead of only the first page.
+        .limit(12);
 
       const evidence = (data ?? []) as HomeEvidenceItem[];
       setEvidenceItems(evidence);
@@ -227,14 +251,16 @@ export default function Home() {
     () => (filter === "All" ? boardItems : boardItems.filter((item) => item.chip === filter)),
     [boardItems, filter]
   );
-  const visibleBoard = useMemo(() => filteredBoard.slice(0, 3), [filteredBoard]);
+  const visibleBoard = useMemo(() => filteredBoard.slice(0, visibleCount), [filteredBoard, visibleCount]);
 
+  // The four Operations Board stat tiles are links: each one opens the
+  // list it counts, so a tile is a way in, not a dead number.
   const cards = useMemo(
     () => [
-      { label: "Defects Reported", value: stats.reported, icon: AlertTriangle, tone: "var(--danger)" as const },
-      { label: "Under Assessment", value: stats.underAssessment, icon: Clock, tone: "var(--warning)" as const },
-      { label: "Issues Resolved", value: stats.resolved, icon: ShieldCheck, tone: "var(--success)" as const },
-      { label: "Active Members", value: stats.activeMembers, icon: Users, tone: "var(--primary)" as const },
+      { label: "Defects Reported", value: stats.reported, icon: AlertTriangle, tone: "var(--danger)" as const, href: "/issues" },
+      { label: "Under Assessment", value: stats.underAssessment, icon: Clock, tone: "var(--warning)" as const, href: "/issues?status=under_assessment" },
+      { label: "Issues Resolved", value: stats.resolved, icon: ShieldCheck, tone: "var(--success)" as const, href: "/issues?status=resolved" },
+      { label: "Active Members", value: stats.activeMembers, icon: Users, tone: "var(--primary)" as const, href: "/members" },
     ],
     [stats]
   );
@@ -296,9 +322,10 @@ export default function Home() {
 
             <div className="grid grid-cols-2 gap-3">
               {cards.map((stat) => (
-                <div
+                <Link
                   key={stat.label}
-                  className="rounded-md border border-borderDark bg-bg2 p-4"
+                  href={stat.href}
+                  className="rounded-md border border-borderDark bg-bg2 p-4 transition-colors hover:border-primary/50"
                   style={{ borderColor: `color-mix(in oklab, ${stat.tone} 28%, transparent)` }}
                 >
                   <div className="mb-4 flex items-center justify-between">
@@ -312,7 +339,7 @@ export default function Home() {
                   <p className="font-mono text-4xl font-black tabular-nums text-textDefault">{loading ? <span className="skeleton-shimmer inline-block h-9 w-14 rounded" /> : stat.value}</p>
                   {/* Counts are all-time totals. */}
                   <p className="mt-2 text-[11px] font-bold uppercase tracking-[0.15em] text-text3">{stat.label} · all time</p>
-                </div>
+                </Link>
               ))}
             </div>
 
@@ -343,6 +370,10 @@ export default function Home() {
 
       {/* "Your report DEF-X is now …" — only for the visitor's own remembered report. */}
       <YourReportStrip />
+
+      {/* The newsroom History button lives here too, so a visitor on the
+          homepage can see what's new or unread without going to /newsroom. */}
+      <NotificationsHistoryPanel />
 
       <motion.section
         variants={sectionReveal}
@@ -412,6 +443,15 @@ export default function Home() {
                   Showing {visibleBoard.length} of {filteredBoard.length} record{filteredBoard.length === 1 ? "" : "s"}
                   {filter !== "All" ? ` in ${filter}` : ""}
                 </p>
+                {visibleBoard.length < filteredBoard.length && (
+                  <button
+                    type="button"
+                    onClick={() => setVisibleCount((count) => count + 3)}
+                    className="btn-outline btn-sm"
+                  >
+                    Show more
+                  </button>
+                )}
               </div>
             </>
           )}

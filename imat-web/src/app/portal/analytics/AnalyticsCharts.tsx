@@ -16,6 +16,7 @@ import { PDFDownloadLink } from "@react-pdf/renderer";
 import { AnalyticsDocument } from "@/components/pdf/AnalyticsDocument";
 import { severityFilterLabel, severityLabel } from "@/lib/severity";
 import { STATUS_LABEL } from "@/lib/defects";
+import { useListUrlState } from "@/lib/useListUrlState";
 import {
   average,
   daysOverdue,
@@ -122,7 +123,10 @@ export default function AnalyticsCharts() {
   const [officers, setOfficers] = useState<Officer[]>([]);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState(false);
-  const [months, setMonths] = useState(12);
+  // The period lives in ?months= so a shared link re-opens the same
+  // window, and Back returns to the period you were looking at.
+  const [urlFilters, updateUrlFilters] = useListUrlState({ months: "12" });
+  const months = [3, 6, 12].includes(Number(urlFilters.months)) ? Number(urlFilters.months) : 12;
 
   useEffect(() => {
     const fetch = async () => {
@@ -171,6 +175,15 @@ export default function AnalyticsCharts() {
   const categoryData = Object.entries(categoryMap).map(([name, value]) => ({ name, value }));
 
   // ── Chart 3: Defects by zone (horizontal bar) ────────────────────────────────
+  // Zone ids ride along with the names so bars and SHR cards can link
+  // straight to the filtered tracker.
+  const zoneIdByName = new Map<string, string>();
+  defects.forEach((d) => {
+    const zoneName = Array.isArray(d.campus_zones)
+      ? d.campus_zones[0]?.name
+      : (d.campus_zones as { name: string } | null)?.name;
+    if (zoneName && d.campus_zone_id) zoneIdByName.set(zoneName, d.campus_zone_id);
+  });
   const zoneMap: Record<string, number> = {};
   defects.forEach(d => {
     const zoneName = Array.isArray(d.campus_zones)
@@ -179,7 +192,7 @@ export default function AnalyticsCharts() {
     if (zoneName) zoneMap[zoneName] = (zoneMap[zoneName] ?? 0) + 1;
   });
   const zoneBarData = Object.entries(zoneMap)
-    .map(([zone, count]) => ({ zone, defects: count }))
+    .map(([zone, count]) => ({ zone, defects: count, zoneId: zoneIdByName.get(zone) }))
     .sort((a, b) => b.defects - a.defects);
 
   // ── Chart 4: Severity distribution per month ────────────────────────────────
@@ -206,6 +219,7 @@ export default function AnalyticsCharts() {
   });
   const shrData = Object.entries(zoneScores).map(([zone, { score, factor, count }]) => ({
     zone,
+    zoneId: zoneIdByName.get(zone),
     shr: Math.max(0, Math.round(100 - (score / factor))),
     count,
   })).sort((a, b) => b.shr - a.shr);
@@ -378,7 +392,7 @@ export default function AnalyticsCharts() {
             Period
             <select
               value={months}
-              onChange={(e) => setMonths(Number(e.target.value))}
+              onChange={(e) => updateUrlFilters({ months: e.target.value })}
               aria-label="Analytics period in months"
               className="rounded-lg border border-borderDark bg-bg px-2 py-1.5 text-sm text-textDefault focus:border-primary focus:outline-none"
             >
@@ -437,12 +451,15 @@ export default function AnalyticsCharts() {
       </div>
 
       {/* Summary Stats — members open the matching dashboard list;
-          visitors go to the public tracker (it has no deep-link filters). */}
+          visitors land on the public tracker with the same filter
+          applied (the tracker supports ?status=under_assessment and
+          ?status=resolved; there is no public severity filter, so
+          Critical stays on the plain tracker). */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
         <StatCard icon={Activity} label="Total Logged" value={total} color="bg-primary/10 text-primary" href={isMember ? "/dashboard/defects" : "/issues"} />
         <StatCard icon={AlertTriangle} label="Critical / Emergency" value={critical} color="bg-danger/10 text-danger" href={isMember ? "/dashboard/defects?minSeverity=4" : "/issues"} />
-        <StatCard icon={TrendingUp} label="Under Assessment" value={assessed} color="bg-warning/10 text-warning" href={isMember ? "/dashboard/defects?status=assessed" : "/issues"} />
-        <StatCard icon={CheckCircle} label="Resolved" value={resolved} color="bg-success/10 text-success" href={isMember ? "/dashboard/defects?status=resolved" : "/issues"} />
+        <StatCard icon={TrendingUp} label="Under Assessment" value={assessed} color="bg-warning/10 text-warning" href={isMember ? "/dashboard/defects?status=assessed" : "/issues?status=under_assessment"} />
+        <StatCard icon={CheckCircle} label="Resolved" value={resolved} color="bg-success/10 text-success" href={isMember ? "/dashboard/defects?status=resolved" : "/issues?status=resolved"} />
       </div>
 
       {/* SLA Stats — the third card spans the full row on phones so the
@@ -577,8 +594,18 @@ export default function AnalyticsCharts() {
                   radius={[0, 4, 4, 0]}
                   cursor="pointer"
                   onClick={(entry) => {
-                    const zone = (entry as unknown as { zone?: string }).zone;
-                    if (zone) router.push(isMember ? `/dashboard/defects?search=${encodeURIComponent(zone)}` : "/issues");
+                    const zone = (entry as unknown as { zone?: string; zoneId?: string }).zone;
+                    const zoneId = (entry as unknown as { zoneId?: string }).zoneId;
+                    if (!zone) return;
+                    // Visitors land on the tracker filtered to that zone;
+                    // members get the dashboard list searched by zone name.
+                    router.push(
+                      isMember
+                        ? `/dashboard/defects?search=${encodeURIComponent(zone)}`
+                        : zoneId
+                          ? `/issues?zone=${zoneId}`
+                          : "/issues",
+                    );
                   }}
                 >
                   <LabelList dataKey="defects" position="right" fill={labelText} fontSize={12} fontWeight={700} />
@@ -625,10 +652,22 @@ export default function AnalyticsCharts() {
           </div>
         ) : (
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 mt-2">
-            {shrData.map(({ zone, shr, count }) => {
+            {shrData.map(({ zone, zoneId, shr, count }) => {
               const color = shr >= 75 ? palette.green : shr >= 50 ? palette.amber : shr >= 25 ? palette.orange : palette.red;
+              // Each zone card is a link: visitors get the tracker
+              // filtered to the zone, members the dashboard search.
+              const href = isMember
+                ? `/dashboard/defects?search=${encodeURIComponent(zone)}`
+                : zoneId
+                  ? `/issues?zone=${zoneId}`
+                  : "/issues";
               return (
-                <div key={zone} className="bg-bg border border-borderDark rounded-lg p-4 text-center">
+                <Link
+                  key={zone}
+                  href={href}
+                  className="block bg-bg border border-borderDark rounded-lg p-4 text-center transition-colors hover:border-primary"
+                  title={`See ${zone}'s defects`}
+                >
                   <div className="text-xs font-mono text-text3 uppercase tracking-wider mb-3 flex items-center justify-center gap-1 text-center break-words">
                     <MapPin size={11} className="shrink-0" /> {zone}
                   </div>
@@ -648,7 +687,7 @@ export default function AnalyticsCharts() {
                   <div className="mt-2 text-[10px] font-mono" style={{ color }}>
                     {shr >= 75 ? "HEALTHY" : shr >= 50 ? "MODERATE" : shr >= 25 ? "DEGRADED" : "CRITICAL"}
                   </div>
-                </div>
+                </Link>
               );
             })}
           </div>

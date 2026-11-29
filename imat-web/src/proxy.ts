@@ -12,15 +12,16 @@ export async function proxy(request: NextRequest) {
     .some((cookie) => /^sb-.*-auth-token(?:\.\d+)?$/i.test(cookie.name))
 
   const isDashboardRoute = request.nextUrl.pathname.startsWith('/dashboard')
-  // /portal/analytics is public (campus stats are the project's proof of
-  // work) — carved out of the portal gate below. Every other /portal
-  // route, including the /portal landing page, stays login-gated exactly
-  // as before, as does /dashboard/*.
-  const isPortalAnalyticsRoute =
+  // /portal is public (the landing only links to public views, and its
+  // counts are public stats), as is /portal/analytics (campus stats are
+  // the project's proof of work). Any other /portal route stays
+  // login-gated exactly as before, as does /dashboard/*.
+  const isPortalPublicRoute =
+    request.nextUrl.pathname === '/portal' ||
     request.nextUrl.pathname === '/portal/analytics' ||
     request.nextUrl.pathname.startsWith('/portal/analytics/')
   const isPortalRoute =
-    request.nextUrl.pathname.startsWith('/portal') && !isPortalAnalyticsRoute
+    request.nextUrl.pathname.startsWith('/portal') && !isPortalPublicRoute
 
   if (!isDashboardRoute && !isPortalRoute) {
     return response

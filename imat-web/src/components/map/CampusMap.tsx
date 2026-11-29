@@ -212,7 +212,10 @@ export default function CampusMap({
           `<div style="font-weight:700;font-size:14px;line-height:1.3;margin-bottom:4px">${escapeHtml(landmark.name)}</div>` +
           `<div style="font-size:12px;color:#525252;margin-bottom:2px">${escapeHtml(landmark.kind)} · ${escapeHtml(landmark.zone)}</div>` +
           `<div style="font-size:12px;color:#525252;margin-bottom:8px">${escapeHtml(landmark.blurb)}</div>` +
+          `<div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center">` +
           directionsButtons(landmark.lat, landmark.lng, landmark.name) +
+          `<a href="/report?lat=${landmark.lat}&lng=${landmark.lng}&landmark=${encodeURIComponent(landmark.name)}" style="font-size:13px;font-weight:700;color:#0f766e">Report an issue here →</a>` +
+          `</div>` +
           `</div>`,
       );
       marker.addTo(layer);

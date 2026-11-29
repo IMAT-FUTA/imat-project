@@ -247,6 +247,46 @@ export default async function NewsPostPage({ params }: { params: Promise<{ id: s
     .order("published_at", { ascending: false })
     .limit(3);
   const relatedPosts = (relatedRows ?? []) as Array<{ id: string; slug: string | null; title: string; published_at: string }>;
+  // "More broadcasts" only shows same-topic items and vanishes when the
+  // topic has no others — fill the gap with the latest broadcasts, so
+  // the reader never hits a dead end after the article.
+  if (relatedPosts.length < 3) {
+    const seenIds = new Set([post.id, ...relatedPosts.map((row) => row.id)]);
+    const { data: latestRows } = await contentSupabase
+      .from("announcements")
+      .select("id, slug, title, published_at")
+      .eq("status", "published")
+      .eq("visibility", "public")
+      .order("published_at", { ascending: false })
+      .limit(3);
+    for (const row of (latestRows ?? []) as Array<{ id: string; slug: string | null; title: string; published_at: string }>) {
+      if (relatedPosts.length >= 3) break;
+      if (!seenIds.has(row.id)) relatedPosts.push(row);
+    }
+  }
+
+  // Newer / Older in published order (public broadcasts only, so a
+  // members-only title never leaks into a guest's navigation).
+  const [{ data: newerRows }, { data: olderRows }] = await Promise.all([
+    contentSupabase
+      .from("announcements")
+      .select("id, slug, title, published_at")
+      .eq("status", "published")
+      .eq("visibility", "public")
+      .gt("published_at", post.published_at)
+      .order("published_at", { ascending: true })
+      .limit(1),
+    contentSupabase
+      .from("announcements")
+      .select("id, slug, title, published_at")
+      .eq("status", "published")
+      .eq("visibility", "public")
+      .lt("published_at", post.published_at)
+      .order("published_at", { ascending: false })
+      .limit(1),
+  ]);
+  const newerPost = (newerRows ?? [])[0] as { id: string; slug: string | null; title: string; published_at: string } | undefined;
+  const olderPost = (olderRows ?? [])[0] as { id: string; slug: string | null; title: string; published_at: string } | undefined;
 
   return (
     <div className="min-h-screen bg-bg">
@@ -377,6 +417,33 @@ export default async function NewsPostPage({ params }: { params: Promise<{ id: s
         )}
 
         <BackLink href="/newsroom" label="the newsroom" className="mt-10" />
+
+        {(newerPost || olderPost) && (
+          <nav aria-label="Browse broadcasts" className="mt-6 flex flex-col gap-3 sm:flex-row sm:justify-between">
+            {newerPost ? (
+              <Link
+                href={getAnnouncementHref(newerPost.slug ?? newerPost.id)}
+                className="rounded-lg border border-soft bg-bg2 px-4 py-3 text-sm font-semibold text-textDefault transition-colors hover:border-primary hover:text-primary"
+              >
+                ← Newer
+                <span className="mt-0.5 block truncate text-xs font-normal text-text3">{newerPost.title}</span>
+              </Link>
+            ) : (
+              <span />
+            )}
+            {olderPost ? (
+              <Link
+                href={getAnnouncementHref(olderPost.slug ?? olderPost.id)}
+                className="rounded-lg border border-soft bg-bg2 px-4 py-3 text-sm font-semibold text-textDefault transition-colors hover:border-primary hover:text-primary sm:text-right"
+              >
+                Older →
+                <span className="mt-0.5 block truncate text-xs font-normal text-text3">{olderPost.title}</span>
+              </Link>
+            ) : (
+              <span />
+            )}
+          </nav>
+        )}
       </div>
     </div>
   );

@@ -20,6 +20,8 @@ type EvidenceFilterBarProps = {
   options: EvidenceFilterOptions;
   resultCount: number;
   totalCount: number;
+  /** Counts per category, shown in the dropdown as "Drainage (4)". */
+  categoryCounts?: Record<string, number>;
 };
 
 const selectClassName =
@@ -31,6 +33,7 @@ export default function EvidenceFilterBar({
   options,
   resultCount,
   totalCount,
+  categoryCounts,
 }: EvidenceFilterBarProps) {
   const isDefault = isDefaultEvidenceFilters(filters);
   const set = <K extends keyof EvidenceFilterState>(key: K, value: EvidenceFilterState[K]) =>
@@ -58,7 +61,11 @@ export default function EvidenceFilterBar({
       >
         {options.categories.map((category) => (
           <option key={category} value={category}>
-            {category === "All" ? "All categories" : category}
+            {category === "All"
+              ? `All categories${categoryCounts ? ` (${totalCount})` : ""}`
+              : categoryCounts?.[category] !== undefined
+                ? `${category} (${categoryCounts[category]})`
+                : category}
           </option>
         ))}
       </select>

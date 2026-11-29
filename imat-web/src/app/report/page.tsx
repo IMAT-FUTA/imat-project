@@ -15,6 +15,8 @@ import { findSimilarDefects, type SimilarCandidate, type SimilarMatch } from "@/
 import TurnstileWidget from "@/components/security/TurnstileWidget";
 import { useTheme } from "@/components/ThemeProvider";
 import ConfirmDialog from "@/components/ui/ConfirmDialog";
+import DraftResumeBanner from "@/components/ui/DraftResumeBanner";
+import { formatDraftTime } from "@/lib/drafts";
 import { TURNSTILE_DEV_BYPASS_TOKEN, isTurnstileDevBypassEnabled } from "@/lib/turnstile";
 import type { PickedLocation } from "@/components/map/LocationPicker";
 
@@ -94,10 +96,22 @@ export default function ReportPage() {
   const [turnstileToken, setTurnstileToken] = useState("");
   const [honeypot, setHoneypot] = useState("");
   const prefillApplied = useRef(false);
+  // The autosave must not run before the mount restore has decided what
+  // to do with a stored draft — otherwise it would overwrite a stale
+  // draft with the empty form before the visitor can resume it.
+  const draftRestoreDoneRef = useRef(false);
   // Set on a successful online submit — the panel below shows the report
   // ID so the visitor can track it. It survives the form being cleared.
   const [submittedDefectId, setSubmittedDefectId] = useState<string | null>(null);
   const [copiedId, setCopiedId] = useState(false);
+  // Category + zone of the just-submitted report, so "Report another
+  // issue" reopens the form with them kept.
+  const [lastCategoryZone, setLastCategoryZone] = useState<{ category: string; campus_zone_id: string } | null>(null);
+  // Draft restore notice: a saved draft is offered back, never applied
+  // silently when it is stale — and photos are never in the draft, so a
+  // restored draft always warns they must be re-attached.
+  const [draftNotice, setDraftNotice] = useState<{ savedAt: number; expired: boolean } | null>(null);
+  const [pendingDraft, setPendingDraft] = useState<ReportDraft | null>(null);
 
   const copyTrackingId = async () => {
     if (!submittedDefectId) return;
@@ -218,27 +232,85 @@ export default function ReportPage() {
     void refreshQueuedReportCount();
   }, [refreshQueuedReportCount]);
 
+  // Drafts are saved with a timestamp so a stale one can be offered
+  // instead of silently restored (retention audit batch 7). The stored
+  // shape is { savedAt, data }; a pre-batch draft (bare form values)
+  // is read as a fresh draft with an unknown save time.
+  const parseStoredDraft = (raw: string): { savedAt: number | null; data: Partial<ReportDraft> } | null => {
+    try {
+      const parsed = JSON.parse(raw) as unknown;
+      if (parsed && typeof parsed === "object" && "data" in parsed) {
+        const wrapped = parsed as { savedAt?: number; data?: Partial<ReportDraft> };
+        if (!wrapped.data || typeof wrapped.data !== "object") return null;
+        return { savedAt: typeof wrapped.savedAt === "number" ? wrapped.savedAt : null, data: wrapped.data };
+      }
+      if (parsed && typeof parsed === "object") {
+        return { savedAt: null, data: parsed as Partial<ReportDraft> };
+      }
+      return null;
+    } catch {
+      return null;
+    }
+  };
+
+  const applyStoredDraft = (data: Partial<ReportDraft>) => {
+    setDraft((prev) => ({
+      ...prev,
+      ...data,
+    }));
+  };
+
   useEffect(() => {
     if (typeof window === "undefined") return;
 
     try {
       const savedDraft = window.localStorage.getItem(REPORT_DRAFT_KEY);
-      if (!savedDraft) return;
+      if (!savedDraft) {
+        draftRestoreDoneRef.current = true;
+        return;
+      }
 
-      const parsed = JSON.parse(savedDraft) as Partial<ReportDraft>;
-      setDraft((prev) => ({
-        ...prev,
-        ...parsed,
-      }));
+      const stored = parseStoredDraft(savedDraft);
+      if (!stored) {
+        window.localStorage.removeItem(REPORT_DRAFT_KEY);
+        draftRestoreDoneRef.current = true;
+        return;
+      }
+      // A draft is only a draft if it holds more than the defaults.
+      const hasContent = Object.entries(stored.data).some(
+        ([key, value]) => value !== "" && value !== null && value !== DEFAULT_DRAFT[key as keyof ReportDraft],
+      );
+      if (!hasContent) {
+        draftRestoreDoneRef.current = true;
+        return;
+      }
+
+      const DRAFT_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000;
+      const expired = stored.savedAt !== null && Date.now() - stored.savedAt > DRAFT_MAX_AGE_MS;
+      if (expired) {
+        // Stale draft: offer it, do not apply it silently.
+        setPendingDraft({ ...DEFAULT_DRAFT, ...stored.data });
+        setDraftNotice({ savedAt: stored.savedAt ?? Date.now(), expired: true });
+        draftRestoreDoneRef.current = true;
+        return;
+      }
+      applyStoredDraft(stored.data);
+      setDraftNotice({ savedAt: stored.savedAt ?? Date.now(), expired: false });
       toast("Restored your saved draft.");
     } catch {
       console.error("Failed to restore report draft.");
     }
+    draftRestoreDoneRef.current = true;
+    // Runs once on mount; applyStoredDraft is a stable setState wrapper.
   }, []);
 
   useEffect(() => {
     if (typeof window === "undefined") return;
-    window.localStorage.setItem(REPORT_DRAFT_KEY, JSON.stringify(draft));
+    if (!draftRestoreDoneRef.current) return;
+    window.localStorage.setItem(
+      REPORT_DRAFT_KEY,
+      JSON.stringify({ savedAt: Date.now(), data: draft }),
+    );
   }, [draft]);
 
   useEffect(() => {
@@ -248,8 +320,9 @@ export default function ReportPage() {
   }, [photoPreviews]);
 
   // "Report a similar issue" from an issue page pre-fills the form via
-  // ?category=&zone=&title=. It runs once the zones have loaded so the zone
-  // id can be validated, and it wins over a restored draft.
+  // ?category=&zone=&title=, and a map landmark popup via
+  // ?lat=&lng=&landmark=. They run once the zones have loaded so the zone
+  // id can be validated, and they win over a restored draft.
   useEffect(() => {
     if (prefillApplied.current || typeof window === "undefined") return;
     if (zones.length === 0 && !zonesError) return;
@@ -257,7 +330,10 @@ export default function ReportPage() {
     const preCategory = params.get("category") ?? "";
     const preZone = params.get("zone") ?? "";
     const preTitle = params.get("title") ?? "";
-    if (!preCategory && !preZone && !preTitle) {
+    const preLat = Number(params.get("lat"));
+    const preLng = Number(params.get("lng"));
+    const preLandmark = params.get("landmark") ?? "";
+    if (!preCategory && !preZone && !preTitle && !preLandmark && !Number.isFinite(preLat)) {
       prefillApplied.current = true;
       return;
     }
@@ -267,6 +343,12 @@ export default function ReportPage() {
       ...(preCategory && DEFECT_TYPES[preCategory] ? { category: preCategory } : {}),
       ...(preZone && zones.some((z) => z.id === preZone) ? { campus_zone_id: preZone } : {}),
       ...(preTitle ? { title: preTitle.slice(0, 80) } : {}),
+      ...(Number.isFinite(preLat) && Number.isFinite(preLng) && preLat >= -90 && preLat <= 90 && preLng >= -180 && preLng <= 180
+        ? { location_lat: preLat, location_lng: preLng, location_source: "map_pick" as const }
+        : {}),
+      ...(preLandmark && !prev.description.trim()
+        ? { description: `Near ${preLandmark}. ` }
+        : {}),
     }));
     toast("Prefilled from the issue you were viewing — edit anything that differs.");
   }, [zones, zonesError]);
@@ -583,6 +665,9 @@ export default function ReportPage() {
 
       const defectId = await submitReportImmediately(dataPayload, selectedPhotos, turnstileValue, honeypotValue);
       setSubmittedDefectId(defectId);
+      // Keep the category + zone so "Report another issue" reopens the
+      // form with them already filled in.
+      setLastCategoryZone({ category: dataPayload.category, campus_zone_id: dataPayload.campus_zone_id ?? "" });
       // Remember the report on this device so the tracker prefills, the
       // homepage shows "Your report", and the detail page can flag status
       // changes (retention audit TOP 5 #4).
@@ -656,6 +741,47 @@ export default function ReportPage() {
         </div>
       </div>
 
+      {draftNotice && draftNotice.expired && pendingDraft ? (
+        <div className="mb-8">
+          <DraftResumeBanner
+            savedAt={draftNotice.savedAt}
+            onResume={() => {
+              applyStoredDraft(pendingDraft);
+              setPendingDraft(null);
+              setDraftNotice({ savedAt: draftNotice.savedAt, expired: false });
+              toast("Draft from " + formatDraftTime(draftNotice.savedAt) + " restored — photos were not saved, please re-attach them.");
+            }}
+            onDiscard={() => {
+              setPendingDraft(null);
+              setDraftNotice(null);
+              if (typeof window !== "undefined") window.localStorage.removeItem(REPORT_DRAFT_KEY);
+            }}
+          />
+          <p className="mt-2 text-xs text-text3">
+            Drafts older than 7 days are not restored automatically — resume it above, or start fresh.
+          </p>
+        </div>
+      ) : null}
+
+      {draftNotice && !draftNotice.expired ? (
+        <div role="status" className="mb-8 flex items-start justify-between gap-3 rounded-lg border border-warning/40 bg-warning/10 p-4 text-sm text-textDefault">
+          <p>
+            <strong>Draft restored from {formatDraftTime(draftNotice.savedAt)}.</strong>{" "}
+            <span className="text-text2">
+              Your text is back — but photos are not saved in drafts, so please re-attach any photos you had selected.
+            </span>
+          </p>
+          <button
+            type="button"
+            onClick={() => setDraftNotice(null)}
+            className="shrink-0 rounded-md p-1 text-text3 transition-colors hover:text-textDefault"
+            aria-label="Dismiss draft notice"
+          >
+            <X size={16} />
+          </button>
+        </div>
+      ) : null}
+
       {pendingQueuedReports > 0 && (
         <div className="mb-8 rounded-lg border border-primary/25 bg-primary/10 p-4 text-sm text-textDefault">
           <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
@@ -708,6 +834,22 @@ export default function ReportPage() {
                 <Link href="/issues" className="text-sm font-bold text-text2 hover:text-primary hover:underline">
                   Track a report
                 </Link>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setDraft((prev) => ({
+                      ...DEFAULT_DRAFT,
+                      category: lastCategoryZone?.category ?? prev.category,
+                      campus_zone_id: lastCategoryZone?.campus_zone_id ?? prev.campus_zone_id,
+                    }));
+                    setSubmittedDefectId(null);
+                    setCopiedId(false);
+                    window.scrollTo({ top: 0, behavior: "smooth" });
+                  }}
+                  className="text-sm font-bold text-text2 hover:text-primary hover:underline"
+                >
+                  Report another issue
+                </button>
               </div>
             </div>
             <button
@@ -864,7 +1006,7 @@ export default function ReportPage() {
             <ul className="mt-3 space-y-2">
               {similar.map((d) => (
                 <li key={d.id}>
-                  <Link href={`/issues/${d.id}`} className="text-sm font-semibold text-primary hover:underline">
+                  <Link href={`/issues/${d.id}`} target="_blank" rel="noreferrer" className="text-sm font-semibold text-primary hover:underline">
                     {d.title}
                   </Link>
                   <span className="ml-2 text-xs text-text3">

@@ -125,6 +125,14 @@ export default function ApplyPage() {
   const [reference, setReference] = useState("");
   const [confirmResetOpen, setConfirmResetOpen] = useState(false);
   const [turnstileKey, setTurnstileKey] = useState(0);
+  // Draft restore + progress (retention audit batch 7): a restored draft
+  // gets a visible banner with its save time and a "Start fresh" action;
+  // the form shows "Section N of 6" as the applicant scrolls, and a
+  // "Draft saved HH:MM" line so they trust the draft is safe.
+  const [draftRestoredAt, setDraftRestoredAt] = useState<number | null>(null);
+  const [draftSavedAt, setDraftSavedAt] = useState<number | null>(null);
+  const [currentSection, setCurrentSection] = useState(1);
+  const [motivationLength, setMotivationLength] = useState(0);
   // The Turnstile widget's own "auto" theme follows the OS, not the site's
   // theme toggle — pass the site's resolved theme so the widget goes dark
   // when the site does (and switches live with the toggle).
@@ -172,7 +180,12 @@ export default function ApplyPage() {
     }
 
     const draftPayload = buildDraftPayload(new FormData(form));
+    // The save time rides along as a plain string value — parseDraft
+    // keeps it, the restore loop ignores it (no field is named _savedAt),
+    // and the next persist overwrites it.
+    draftPayload._savedAt = String(Date.now());
     window.localStorage.setItem(APPLY_DRAFT_STORAGE_KEY, JSON.stringify(draftPayload));
+    setDraftSavedAt(Date.now());
   };
 
   const clearDraft = () => {
@@ -184,7 +197,7 @@ export default function ApplyPage() {
   };
 
   useEffect(() => {
-    if (typeof window === "undefined" || !formRef.current) {
+    if (typeof window === "undefined" || !formRef.current || !sessionChecked) {
       return;
     }
 
@@ -256,8 +269,39 @@ export default function ApplyPage() {
       if (!restoredVisible.has(el.value)) el.checked = false;
     });
 
+    const savedAtRaw = draft._savedAt;
+    const savedAt = typeof savedAtRaw === "string" ? Number(savedAtRaw) : NaN;
+    setDraftRestoredAt(Number.isFinite(savedAt) && savedAt > 0 ? savedAt : Date.now());
+    const motivationEl = form.querySelector<HTMLTextAreaElement>('textarea[name="motivation"]');
+    if (motivationEl) setMotivationLength(motivationEl.value.length);
+
     toast("Restored your saved application draft.");
-  }, []);
+    // Runs when the form mounts (after the session check renders it) —
+    // the old [] deps ran before the form existed, so the restore never
+    // fired for a signed-out visitor.
+  }, [sessionChecked]);
+
+  // Section progress: watch which of the six sections the applicant is
+  // in, so the header can say "Section N of 6".
+  useEffect(() => {
+    const form = formRef.current;
+    if (!form || sessionChecked === false) return;
+    const sections = Array.from(form.querySelectorAll<HTMLElement>("section[data-section]"));
+    if (sections.length === 0) return;
+    const observer = new IntersectionObserver(
+      (entries) => {
+        for (const entry of entries) {
+          if (entry.isIntersecting) {
+            const index = Number((entry.target as HTMLElement).dataset.section ?? "1");
+            if (Number.isFinite(index) && index >= 1) setCurrentSection(index);
+          }
+        }
+      },
+      { rootMargin: "-15% 0px -70% 0px" },
+    );
+    sections.forEach((section) => observer.observe(section));
+    return () => observer.disconnect();
+  }, [sessionChecked, memberEmail, submitSuccess]);
 
   const handleSubmit = async (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
@@ -406,6 +450,57 @@ export default function ApplyPage() {
 
       <ApplicationStatusLookup />
 
+      {draftRestoredAt !== null && (
+        <div role="status" className="mb-8 flex flex-wrap items-center gap-3 rounded-xl border border-warning/40 bg-warning/10 px-4 py-3 text-sm">
+          <p className="min-w-0 flex-1 text-textDefault">
+            <span className="font-semibold">
+              Draft restored from {new Date(draftRestoredAt).toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" })}
+              {new Date(draftRestoredAt).toDateString() === new Date().toDateString()
+                ? ""
+                : ` on ${new Date(draftRestoredAt).toLocaleDateString(undefined, { day: "numeric", month: "short" })}`}
+              .
+            </span>{" "}
+            <span className="text-text2">Your answers are back — keep going, or start fresh.</span>
+          </p>
+          <button
+            type="button"
+            onClick={() => {
+              clearDraft();
+              setDraftRestoredAt(null);
+              formRef.current?.reset();
+              setSelectedLevel("");
+              setHasLeadership("");
+              setSelectedWorkingGroups([]);
+              setMotivationLength(0);
+            }}
+            className="shrink-0 rounded-lg border border-soft bg-bg px-3 py-1.5 text-xs font-semibold text-text3 transition-colors hover:text-textDefault"
+          >
+            Start fresh
+          </button>
+        </div>
+      )}
+
+      {/* Section progress + draft-saved time, so a six-section form never
+          feels like a tunnel with no sense of position. */}
+      <div className="mb-8">
+        <div className="flex items-baseline justify-between gap-3 text-xs font-semibold text-text3">
+          <span>
+            Section {currentSection} of 6
+          </span>
+          {draftSavedAt !== null ? (
+            <span>Draft saved {new Date(draftSavedAt).toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" })}</span>
+          ) : (
+            <span>Your answers save automatically as you type</span>
+          )}
+        </div>
+        <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-bg3" aria-hidden>
+          <div
+            className="h-full rounded-full bg-primary transition-all duration-300"
+            style={{ width: `${(currentSection / 6) * 100}%` }}
+          />
+        </div>
+      </div>
+
       <div className="mb-8 rounded border-l-4 border-warning bg-warningDim p-4 text-sm text-textDefault">
         <strong>INSTRUCTIONS:</strong> Please fill out this form completely. All fields marked with <span className="text-danger">*</span> are mandatory.
       </div>
@@ -453,6 +548,9 @@ export default function ApplyPage() {
           setTurnstileToken("");
           setTurnstileKey((k) => k + 1);
           setHoneypot("");
+          setDraftRestoredAt(null);
+          setDraftSavedAt(null);
+          setMotivationLength(0);
         }}
         className="glass-panel space-y-12 overflow-hidden rounded-xl p-6 md:p-10"
       >
@@ -467,7 +565,7 @@ export default function ApplyPage() {
           aria-hidden="true"
         />
         {/* SECTION A */}
-        <section>
+        <section data-section="1">
           <h2 className="rounded-lg border border-primary/25 bg-primary/10 px-4 py-2.5 text-base font-black uppercase tracking-wide text-primary mb-6">Section A: Personal Information</h2>
           <div className="space-y-6">
             <div>
@@ -516,7 +614,7 @@ export default function ApplyPage() {
         </section>
 
         {/* SECTION B */}
-        <section>
+        <section data-section="2">
           <h2 className="rounded-lg border border-primary/25 bg-primary/10 px-4 py-2.5 text-base font-black uppercase tracking-wide text-primary mb-6">Section B: Academic Information</h2>
           <div className="space-y-6">
             <div>
@@ -549,7 +647,7 @@ export default function ApplyPage() {
         </section>
 
         {/* SECTION C */}
-        <section>
+        <section data-section="3">
           <h2 className="rounded-lg border border-primary/25 bg-primary/10 px-4 py-2.5 text-base font-black uppercase tracking-wide text-primary mb-6">Section C: Areas of Interest & Skills</h2>
           <p className="text-sm text-text3 -mt-3 mb-6">Optional — pick the groups, positions and skills that fit you. You can leave any of these blank.</p>
           <div className="space-y-8">
@@ -641,12 +739,26 @@ export default function ApplyPage() {
         </section>
 
         {/* SECTION D */}
-        <section>
+        <section data-section="4">
           <h2 className="rounded-lg border border-primary/25 bg-primary/10 px-4 py-2.5 text-base font-black uppercase tracking-wide text-primary mb-6">Section D: Motivation & Commitment</h2>
           <div className="space-y-6">
             <div>
-              <label htmlFor="apply-motivation" className="block font-bold text-textDefault mb-2">Why do you want to join IMAT? <span className="text-danger">*</span></label>
-              <textarea id="apply-motivation" name="motivation" rows={4} placeholder="Explain your motivation for joining IMAT..." required className="field"></textarea>
+              <div className="mb-2 flex items-baseline justify-between gap-2">
+                <label htmlFor="apply-motivation" className="block font-bold text-textDefault">Why do you want to join IMAT? <span className="text-danger">*</span></label>
+                <span className="text-[11px] text-text3" aria-live="polite">
+                  {motivationLength}/4000
+                </span>
+              </div>
+              <textarea
+                id="apply-motivation"
+                name="motivation"
+                rows={4}
+                placeholder="Explain your motivation for joining IMAT..."
+                required
+                maxLength={4000}
+                onChange={(event) => setMotivationLength(event.target.value.length)}
+                className="field"
+              ></textarea>
             </div>
             <div>
               <label className="block font-bold text-textDefault mb-2">How much time can you commit per week? <span className="text-danger">*</span></label>
@@ -662,7 +774,7 @@ export default function ApplyPage() {
         </section>
 
         {/* SECTION E */}
-        <section>
+        <section data-section="5">
           <h2 className="rounded-lg border border-primary/25 bg-primary/10 px-4 py-2.5 text-base font-black uppercase tracking-wide text-primary mb-6">Section E: References</h2>
           <p className="italic text-text2 mb-6">Optional — one academic reference (Lecturer / Course Advisor):</p>
           <div className="space-y-6">
@@ -690,7 +802,7 @@ export default function ApplyPage() {
         </section>
 
         {/* SECTION F */}
-        <section>
+        <section data-section="6">
           <h2 className="rounded-lg border border-primary/25 bg-primary/10 px-4 py-2.5 text-base font-black uppercase tracking-wide text-primary mb-6">Section F: Declaration</h2>
           <div className="bg-bg border border-borderDark p-6 rounded-lg mb-6">
              <p className="font-bold text-textDefault mb-4">I hereby declare that:</p>

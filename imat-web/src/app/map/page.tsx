@@ -68,9 +68,10 @@ function CampusMapContent() {
   // so Back, refresh, and a shared link restore the map. The search box is a
   // fly-to action, not a filter, so it stays out of the URL. ?defect= is a
   // one-shot deep link (retention audit TOP 5 #4): it flies to that
-  // defect's pin and opens its popup.
+  // defect's pin and opens its popup. ?place=<landmark-id> does the same
+  // for a named place (linked from /search landmark results).
   const [urlFilters, updateUrlFilters] = useListUrlState(
-    { status: "all", category: "all", view: "map", landmarks: "1", defect: "" },
+    { status: "all", category: "all", view: "map", landmarks: "1", defect: "", place: "" },
     {
       allowed: {
         status: ["all", "reported", "under_assessment", "escalated", "acknowledged_by_works", "resolved"],
@@ -90,6 +91,8 @@ function CampusMapContent() {
   const setLandmarksVisible = (value: boolean) => updateUrlFilters({ landmarks: value ? "1" : "0" });
   const deepLinkDefect = urlFilters.defect.trim().toUpperCase();
   const deepLinkAppliedRef = useRef<string | null>(null);
+  const deepLinkPlace = urlFilters.place.trim().toLowerCase();
+  const deepLinkPlaceAppliedRef = useRef<string | null>(null);
   const [searchQuery, setSearchQuery] = useState("");
   const [searchOpen, setSearchOpen] = useState(false);
   const [focus, setFocus] = useState<MapFocus | null>(null);
@@ -202,6 +205,26 @@ function CampusMapContent() {
     // deepLinkAppliedRef, so re-runs are no-ops.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [loading, deepLinkDefect, pinned]);
+
+  // ?place=<landmark-id> deep link (from /search landmark results):
+  // fly to the named place and open its popup. Runs once per place id.
+  useEffect(() => {
+    if (loading || !deepLinkPlace) return;
+    if (deepLinkPlaceAppliedRef.current === deepLinkPlace) return;
+    const landmark = CAMPUS_LANDMARKS.find((l) => l.id === deepLinkPlace);
+    if (!landmark) return;
+    deepLinkPlaceAppliedRef.current = deepLinkPlace;
+    updateUrlFilters({ view: "map", landmarks: "1" });
+    setFocus({
+      lat: landmark.lat,
+      lng: landmark.lng,
+      zoom: 18,
+      targetId: `landmark:${landmark.id}`,
+      nonce: Date.now(),
+    });
+    // Guarded by deepLinkPlaceAppliedRef, so re-runs are no-ops.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [loading, deepLinkPlace]);
 
   const searchResults = useMemo<SearchResult[]>(() => {
     const query = searchQuery.trim().toLowerCase();
@@ -376,6 +399,11 @@ function CampusMapContent() {
             />
             Show landmarks
           </label>
+          {/* The only /report link used to be inside the zero-pins empty
+              state, so it vanished exactly when the map was useful. */}
+          <Link href="/report" className="btn-accent btn-sm ml-auto">
+            Report an issue
+          </Link>
         </div>
       </div>
 
@@ -471,6 +499,36 @@ function CampusMapContent() {
       <p className="mt-2 text-xs text-text3">
         GPS pins mark the exact spot the reporter stood on; hand-placed pins are approximate.
       </p>
+
+      {/* "Issues in view" — on a phone the pins are the only list, and
+          there is nothing to browse or tap. This mirrors the filtered
+          pins as links, so the map is usable without pin-hunting. */}
+      {!loading && visible.length > 0 && (
+        <section aria-label="Issues in view" className="mt-6">
+          <h2 className="mb-3 text-xs font-mono uppercase tracking-wider text-text3">
+            Issues in view ({visible.length})
+          </h2>
+          <ul className="space-y-2">
+            {visible.map((d) => (
+              <li key={d.id}>
+                <Link
+                  href={`/issues/${d.id}`}
+                  className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-lg border border-soft bg-bg2 px-4 py-3 text-sm transition-colors hover:border-primary"
+                >
+                  <span
+                    className="inline-block h-3 w-3 shrink-0 rounded-full border border-white"
+                    style={{ background: STATUS_PIN_COLOR[d.status] ?? "#525252", boxShadow: "0 0 0 1px rgba(0,0,0,0.15)" }}
+                    aria-hidden
+                  />
+                  <span className="min-w-0 flex-1 font-semibold text-textDefault">{d.title}</span>
+                  <span className="font-mono text-xs text-text3">{d.id}</span>
+                  <span className="text-xs text-text2">{MAP_STATUS_LABEL[d.status] ?? d.status}</span>
+                </Link>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
 
       {!loading && pinned.length === 0 && (
         <div className="mt-6">

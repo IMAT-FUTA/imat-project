@@ -1,7 +1,7 @@
 "use client";
 
 import { Suspense, useEffect, useMemo, useState } from "react";
-import { BarChart2, ImageOff, MapPin, SearchX } from "lucide-react";
+import { BarChart2, ImageOff, MapPin, Plus, SearchX } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { createSupabaseClient } from "@/lib/supabase/client";
@@ -16,6 +16,7 @@ import { markdownToPlainText } from "@/lib/markdown";
 import { Breadcrumbs } from "@/components/layout/Breadcrumbs";
 import { useListUrlState } from "@/lib/useListUrlState";
 import { readTrackedReport } from "@/lib/trackedReport";
+import NotificationsHistoryPanel from "@/app/newsroom/NotificationsHistoryPanel";
 import { motion } from "framer-motion";
 import { PublicListSkeleton, SkListRows } from "@/components/ui/skeleton";
 import { sectionReveal } from "@/lib/animations";
@@ -27,6 +28,7 @@ type Defect = {
   category: string;
   status: string;
   created_at: string;
+  updated_at: string | null;
   photos: string[] | null;
   campus_zone_id: string | null;
   campus_zones: { name: string } | null;
@@ -44,14 +46,16 @@ function IssuesTrackerContent() {
   const router = useRouter();
   const [defects, setDefects] = useState<Defect[]>([]);
   const [loading, setLoading] = useState(true);
-  // Search + status + category + zone live in the URL (?q=&status=&category=&zone=)
-  // so Back, refresh, and a shared link restore the list.
+  // Search + status + category + zone + sort live in the URL
+  // (?q=&status=&category=&zone=&sort=) so Back, refresh, and a shared
+  // link restore the list.
   const [urlFilters, updateUrlFilters, resetUrlFilters] = useListUrlState(
-    { q: "", status: "all", category: "all", zone: "all" },
+    { q: "", status: "all", category: "all", zone: "all", sort: "newest" },
     {
       allowed: {
         status: ["all", "reported", "under_assessment", "escalated", "acknowledged_by_works", "resolved"],
         category: ["all", "drainage", "road", "walkway", "structure", "other"],
+        sort: ["newest", "updated"],
       },
     },
   );
@@ -63,6 +67,8 @@ function IssuesTrackerContent() {
   const setFilterCategory = (value: string) => updateUrlFilters({ category: value });
   const filterZone = urlFilters.zone;
   const setFilterZone = (value: string) => updateUrlFilters({ zone: value });
+  const sort = urlFilters.sort;
+  const setSort = (value: string) => updateUrlFilters({ sort: value });
   const [zones, setZones] = useState<Array<{ id: string; name: string }>>([]);
   // "Track your report" — a visitor types the DEF id from their
   // confirmation and jumps straight to that issue. No sign-in needed.
@@ -99,6 +105,7 @@ function IssuesTrackerContent() {
           category,
           status,
           created_at,
+          updated_at,
           photos,
           campus_zone_id,
           campus_zones(name)
@@ -151,17 +158,28 @@ function IssuesTrackerContent() {
 
   const filteredDefects = useMemo(
     () =>
-      searchedDefects.filter((d) => {
-        if (activeStatus !== "all" && publicStatusGroup(d.status) !== activeStatus) return false;
-        if (filterCategory !== "all" && d.category !== filterCategory) return false;
-        if (filterZone !== "all" && d.campus_zone_id !== filterZone) return false;
-        return true;
-      }),
-    [searchedDefects, activeStatus, filterCategory, filterZone],
+      searchedDefects
+        .filter((d) => {
+          if (activeStatus !== "all" && publicStatusGroup(d.status) !== activeStatus) return false;
+          if (filterCategory !== "all" && d.category !== filterCategory) return false;
+          if (filterZone !== "all" && d.campus_zone_id !== filterZone) return false;
+          return true;
+        })
+        // "Recently updated" surfaces what's moving instead of only
+        // what's newest — updated_at falls back to created_at.
+        .sort((a, b) => {
+          const aKey = sort === "updated" ? (a.updated_at ?? a.created_at) : a.created_at;
+          const bKey = sort === "updated" ? (b.updated_at ?? b.created_at) : b.created_at;
+          return +new Date(bKey) - +new Date(aKey);
+        }),
+    [searchedDefects, activeStatus, filterCategory, filterZone, sort],
   );
 
   return (
     <div className="mx-auto flex min-h-screen max-w-6xl flex-col px-4 py-12 sm:px-6 sm:py-16">
+      {/* The newsroom History button lives here too, so a visitor on the
+          tracker can see what's new or unread without going to /newsroom. */}
+      <NotificationsHistoryPanel />
       <Breadcrumbs className="mb-8" />
 
       <motion.div
@@ -250,10 +268,22 @@ function IssuesTrackerContent() {
             <Link href="/portal/analytics" className="btn-outline btn-sm shrink-0">
               <BarChart2 size={15} /> Campus analytics
             </Link>
+            <Link href="/report" className="btn-accent btn-sm shrink-0">
+              <Plus size={15} /> Report an issue
+            </Link>
           </div>
         </div>
 
         <div className="mb-8 flex flex-col gap-3 sm:flex-row">
+          <select
+            value={sort}
+            onChange={(e) => setSort(e.target.value)}
+            aria-label="Sort issues"
+            className="rounded-lg border border-soft bg-surfaceStrong px-4 py-2 text-sm text-textDefault focus:border-primary focus:outline-none"
+          >
+            <option value="newest">Newest first</option>
+            <option value="updated">Recently updated</option>
+          </select>
           <select
             value={filterCategory}
             onChange={(e) => setFilterCategory(e.target.value)}
@@ -278,10 +308,10 @@ function IssuesTrackerContent() {
               <option key={z.id} value={z.id}>{z.name}</option>
             ))}
           </select>
-          {(filterCategory !== "all" || filterZone !== "all") && (
+          {(filterCategory !== "all" || filterZone !== "all" || sort !== "newest") && (
             <button
               type="button"
-              onClick={() => updateUrlFilters({ category: "all", zone: "all" })}
+              onClick={() => updateUrlFilters({ category: "all", zone: "all", sort: "newest" })}
               className="text-left text-sm font-semibold text-primary hover:underline sm:self-center"
             >
               Clear filters

@@ -5,6 +5,7 @@ import { motion, useReducedMotion } from "framer-motion";
 import type { Transition } from "framer-motion";
 import { Navbar } from "@/components/layout/Navbar";
 import { Footer } from "@/components/layout/Footer";
+import { SkipLink } from "@/components/layout/SkipLink";
 import BrowserNewsNotifier from "@/components/notifications/BrowserNewsNotifier";
 import { NavigationTracker } from "@/components/layout/NavigationTracker";
 
@@ -41,9 +42,11 @@ export function SiteShell({ children }: { children: React.ReactNode }) {
     <>
       <BrowserNewsNotifier />
       <NavigationTracker />
+      <SkipLink />
       {!hideChrome && <Navbar />}
       <motion.main
         key={pathname}
+        id="main-content"
         className="relative flex-grow"
         initial={mainInitial}
         animate={mainAnimate}

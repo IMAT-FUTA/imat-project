@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import Link from "next/link";
 import { Breadcrumbs } from "@/components/layout/Breadcrumbs";
 import AboutContactForm from "./AboutContactForm";
 import { buildPageMetadata } from "@/lib/seo";
@@ -82,30 +83,42 @@ export default function AboutPage() {
         {/* Indented hierarchy: each level sits further in than the one
             above it, joined by a thin line on the left. */}
         <div className="space-y-4">
-          <div className="w-full max-w-sm p-3 sm:p-4 border border-primary/35 bg-primary/10 rounded-lg sm:text-center">
+          {/* Every org-chart tile links to the members list filtered to
+              that role — the chart is a way in, not a dead end. */}
+          <Link
+            href="/members?role=faculty_advisor"
+            className="block w-full max-w-sm p-3 sm:p-4 border border-primary/35 bg-primary/10 rounded-lg sm:text-center transition-colors hover:border-primary"
+          >
             <h3 className="font-bold text-textDefault text-sm sm:text-base">Faculty Advisor</h3>
             <p className="text-xs text-text2 mt-1">Academic and strategic oversight</p>
-          </div>
+          </Link>
           <div className="ml-4 sm:ml-8 border-l-2 border-primary/30 pl-4">
-            <div className="w-full max-w-sm p-3 sm:p-4 border border-soft bg-bg rounded-lg sm:text-center">
+            <Link
+              href="/members?role=president"
+              className="block w-full max-w-sm p-3 sm:p-4 border border-soft bg-bg rounded-lg sm:text-center transition-colors hover:border-primary"
+            >
               <h3 className="font-bold text-textDefault text-sm sm:text-base">President & Vice President</h3>
               <p className="text-xs text-text2 mt-1">Executive leadership and coordination</p>
-            </div>
+            </Link>
           </div>
           <div className="ml-8 sm:ml-16 border-l-2 border-primary/30 pl-4">
             <div className="grid grid-cols-2 lg:grid-cols-3 gap-3 w-full">
               {[
-                { role: "Documentation Officer", what: "Keeps the wiki, records and evidence library in order" },
-                { role: "Field Officer", what: "Reports and verifies defects on the ground" },
-                { role: "Advocacy Officer", what: "Runs campaigns and speaks for students on infrastructure" },
-                { role: "Technical Officer", what: "Assesses defects and reviews the engineering detail" },
-                { role: "Works Dept Liaison", what: "Carries verified reports to the Works Department" },
-                { role: "Admin", what: "Manages members, content and the platform day to day" },
-              ].map(({ role, what }) => (
-                <div key={role} className="p-3 border border-soft rounded-lg transition-colors bg-surfaceStrong sm:text-center sm:p-4">
+                { role: "Documentation Officer", key: "documentation_officer", what: "Keeps the wiki, records and evidence library in order" },
+                { role: "Field Officer", key: "field_officer", what: "Reports and verifies defects on the ground" },
+                { role: "Advocacy Officer", key: "advocacy_officer", what: "Runs campaigns and speaks for students on infrastructure" },
+                { role: "Technical Officer", key: "technical_officer", what: "Assesses defects and reviews the engineering detail" },
+                { role: "Works Dept Liaison", key: "works_dept", what: "Carries verified reports to the Works Department" },
+                { role: "Admin", key: "admin", what: "Manages members, content and the platform day to day" },
+              ].map(({ role, key, what }) => (
+                <Link
+                  key={role}
+                  href={`/members?role=${key}`}
+                  className="block p-3 border border-soft rounded-lg transition-colors bg-surfaceStrong hover:border-primary sm:text-center sm:p-4"
+                >
                   <h4 className="font-semibold text-textDefault text-xs sm:text-sm">{role}</h4>
                   <p className="mt-1 text-[11px] leading-relaxed text-text3">{what}</p>
-                </div>
+                </Link>
               ))}
             </div>
           </div>

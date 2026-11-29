@@ -106,6 +106,11 @@ function EvidenceContent() {
   }, []);
 
   const categories = useMemo(() => ["All", ...Array.from(new Set(items.map((item) => item.category)))], [items]);
+  const categoryCounts = useMemo(() => {
+    const counts: Record<string, number> = {};
+    for (const item of items) counts[item.category] = (counts[item.category] ?? 0) + 1;
+    return counts;
+  }, [items]);
   const defectOptions = useMemo(() => {
     const byId = new Map<string, { id: string; title: string }>();
     for (const item of items) {
@@ -142,14 +147,22 @@ function EvidenceContent() {
         </p>
       </div>
 
-      <div className="mb-8">
-        <EvidenceFilterBar
-          filters={filters}
-          onChange={setFilters}
-          options={{ categories, defects: defectOptions, zones: zoneOptions }}
-          resultCount={filteredItems.length}
-          totalCount={items.length}
-        />
+      <div className="mb-8 flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+        <div className="min-w-0 flex-1">
+          <EvidenceFilterBar
+            filters={filters}
+            onChange={setFilters}
+            options={{ categories, defects: defectOptions, zones: zoneOptions }}
+            resultCount={filteredItems.length}
+            totalCount={items.length}
+            categoryCounts={categoryCounts}
+          />
+        </div>
+        {/* The only report link used to be in the zero-items empty state,
+            so it vanished exactly when the gallery was useful. */}
+        <Link href="/report" className="btn-accent btn-sm shrink-0">
+          Report an issue
+        </Link>
       </div>
 
       {loading ? (

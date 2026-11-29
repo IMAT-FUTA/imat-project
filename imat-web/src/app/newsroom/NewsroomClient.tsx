@@ -23,6 +23,31 @@ import NewBadge from "@/components/lastVisit/NewBadge";
 import { markdownToPlainText } from "@/lib/markdown";
 import { useListUrlState } from "@/lib/useListUrlState";
 
+// Same store the History panel keeps for guests — a card the visitor
+// has opened reads as read here too, so read and unread cards look
+// different instead of identical.
+const SEEN_NEWS_STORAGE_KEY = "imat_news_seen_public_ids";
+
+function loadSeenNewsIds(): Set<string> {
+  if (typeof window === "undefined") return new Set();
+  try {
+    const raw = window.localStorage.getItem(SEEN_NEWS_STORAGE_KEY);
+    if (!raw) return new Set();
+    return new Set(JSON.parse(raw) as string[]);
+  } catch {
+    return new Set();
+  }
+}
+
+function saveSeenNewsIds(ids: Set<string>) {
+  if (typeof window === "undefined") return;
+  try {
+    window.localStorage.setItem(SEEN_NEWS_STORAGE_KEY, JSON.stringify(Array.from(ids).slice(-100)));
+  } catch {
+    // Storage unavailable — read state just does not persist.
+  }
+}
+
 type Announcement = {
   id: string;
   slug: string | null;
@@ -61,6 +86,21 @@ export default function NewsroomClient() {
   const setQuery = (value: string) => updateUrlFilters({ q: value });
   const activeTopic = urlFilters.topic;
   const setActiveTopic = (value: string) => updateUrlFilters({ topic: value });
+  // Read state for the grid cards, from the same seen-IDs store the
+  // History panel keeps.
+  const [seenIds, setSeenIds] = useState<Set<string>>(new Set());
+  useEffect(() => {
+    setSeenIds(loadSeenNewsIds());
+  }, []);
+  const markSeen = (id: string) => {
+    setSeenIds((prev) => {
+      if (prev.has(id)) return prev;
+      const next = new Set(prev);
+      next.add(id);
+      saveSeenNewsIds(next);
+      return next;
+    });
+  };
 
   useEffect(() => {
     let cancelled = false;
@@ -262,11 +302,15 @@ export default function NewsroomClient() {
           <div className="grid grid-cols-1 gap-8 md:grid-cols-2 lg:grid-cols-3">
             {visibleItems.map((item) => {
               const authorName = item.author?.full_name ?? "IMAT Official";
+              const isRead = seenIds.has(item.id);
               return (
                 <Link
                   key={item.id}
                   href={`/newsroom/${item.slug ?? item.id}`}
-                  className="group glass-panel flex flex-col overflow-hidden rounded-xl transition-all duration-300 hover:border-primary hover:shadow-primary/5"
+                  onClick={() => markSeen(item.id)}
+                  className={`group glass-panel flex flex-col overflow-hidden rounded-xl transition-all duration-300 hover:border-primary hover:shadow-primary/5 ${
+                    isRead ? "opacity-70" : ""
+                  }`}
                 >
                   <div className="relative aspect-[16/9] overflow-hidden bg-bg3">
                     {item.image_url ? (
@@ -297,6 +341,11 @@ export default function NewsroomClient() {
 
                     <div className="mb-4 flex flex-wrap items-center gap-2">
                       <NewBadge createdAt={item.published_at} />
+                      {isRead && (
+                        <span className="inline-flex w-fit items-center rounded-full border border-soft bg-bg2 px-2.5 py-1 font-mono text-[10px] uppercase tracking-wider text-text3">
+                          Read
+                        </span>
+                      )}
                       {item.topic && (
                         <span className="inline-flex w-fit items-center rounded-full border border-accent/40 bg-accent/10 px-2.5 py-1 font-mono text-[10px] uppercase tracking-wider text-accent">
                           {item.topic}

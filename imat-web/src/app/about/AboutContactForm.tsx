@@ -1,8 +1,11 @@
 "use client";
 
-import { FormEvent, useState } from "react";
+import { FormEvent, useEffect, useMemo, useState } from "react";
 import toast from "react-hot-toast";
 import { ChevronDown } from "lucide-react";
+import { createSupabaseClient } from "@/lib/supabase/client";
+import DraftResumeBanner from "@/components/ui/DraftResumeBanner";
+import { useFormDraft } from "@/lib/drafts";
 
 type ContactPayload = {
   name: string;
@@ -22,9 +25,57 @@ const INITIAL_FORM: ContactPayload = {
   website: "",
 };
 
+const CONTACT_DRAFT_KEY = "imat_draft_contact_v1";
+
 export default function AboutContactForm() {
   const [form, setForm] = useState<ContactPayload>(INITIAL_FORM);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  // After sending, the form is replaced by an inline panel with what was
+  // sent, instead of a transient toast and a wiped form.
+  const [sent, setSent] = useState<ContactPayload | null>(null);
+
+  // Prefill name + email from the signed-in profile (still editable) —
+  // members should not have to retype details the site already holds.
+  useEffect(() => {
+    let cancelled = false;
+    const prefill = async () => {
+      const supabase = createSupabaseClient();
+      const {
+        data: { session },
+      } = await supabase.auth.getSession();
+      if (!session || cancelled) return;
+      const { data: profile } = await supabase
+        .from("users")
+        .select("full_name, email")
+        .eq("id", session.user.id)
+        .maybeSingle();
+      if (cancelled || !profile) return;
+      setForm((prev) => ({
+        ...prev,
+        name: prev.name || (profile.full_name ?? ""),
+        email: prev.email || (profile.email ?? session.user.email ?? ""),
+      }));
+    };
+    void prefill();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  // Autosave the message like the apply draft — navigating away
+  // mid-message no longer loses it. The draft is only ever offered
+  // back, never applied silently.
+  const formValue = useMemo(() => form, [form]);
+  const { pendingDraft, resumeDraft, discardDraft, clearDraft } = useFormDraft(
+    CONTACT_DRAFT_KEY,
+    formValue,
+    (value) =>
+      value.name.trim() !== "" ||
+      value.email.trim() !== "" ||
+      value.purpose !== "" ||
+      value.subject.trim() !== "" ||
+      value.message.trim() !== "",
+  );
 
   const onSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -49,6 +100,8 @@ export default function AboutContactForm() {
       }
 
       setForm(INITIAL_FORM);
+      clearDraft();
+      setSent(form);
       toast.success("Message sent successfully. We will get back to you soon.");
     } catch (error) {
       const message = error instanceof Error ? error.message : "Failed to send your message.";
@@ -59,7 +112,7 @@ export default function AboutContactForm() {
   };
 
   return (
-    <section className="mt-16 rounded-xl border border-primary/20 bg-bg2 p-6 shadow-sm ring-1 ring-borderDark sm:p-8">
+    <section id="contact" className="mt-16 scroll-mt-24 rounded-xl border border-primary/20 bg-bg2 p-6 shadow-sm ring-1 ring-borderDark sm:p-8">
       <div className="mb-6">
         <p className="mb-2 inline-flex rounded-full border border-success/35 bg-success/10 px-3 py-1 text-[11px] font-mono uppercase tracking-[0.16em] text-success">
           Contact IMAT
@@ -70,6 +123,42 @@ export default function AboutContactForm() {
         </p>
       </div>
 
+      {pendingDraft && (
+        <div className="mb-6">
+          <DraftResumeBanner
+            savedAt={pendingDraft.savedAt}
+            onResume={() => {
+              const data = resumeDraft();
+              if (data) setForm(data);
+            }}
+            onDiscard={discardDraft}
+          />
+        </div>
+      )}
+
+      {sent ? (
+        <div role="status" className="rounded-xl border border-success/40 bg-success/10 p-5">
+          <p className="font-black text-textDefault">Message sent — we&apos;ll reply to {sent.email}</p>
+          <dl className="mt-3 space-y-2 text-sm text-text2">
+            <div>
+              <dt className="text-xs font-mono uppercase tracking-wider text-text3">Subject</dt>
+              <dd className="font-semibold text-textDefault">{sent.subject}</dd>
+            </div>
+            <div>
+              <dt className="text-xs font-mono uppercase tracking-wider text-text3">Message</dt>
+              <dd className="whitespace-pre-wrap">{sent.message}</dd>
+            </div>
+          </dl>
+          <button
+            type="button"
+            onClick={() => setSent(null)}
+            className="mt-4 rounded-lg border border-soft bg-bg px-4 py-2 text-sm font-semibold text-textDefault transition-colors hover:border-primary hover:text-primary"
+          >
+            Send another message
+          </button>
+        </div>
+      ) : (
+      <>
       {/* Native browser validation is on (no noValidate): an empty or
           too-short field is flagged inline on that field and focused,
           instead of failing server-side with one generic toast. */}
@@ -195,6 +284,8 @@ export default function AboutContactForm() {
           </button>
         </div>
       </form>
+      </>
+      )}
     </section>
   );
 }
