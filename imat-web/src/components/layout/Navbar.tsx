@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { AlertTriangle, ArrowUpRight, Gauge, Menu, X } from "lucide-react";
+import { AlertTriangle, ArrowUpRight, Gauge, Menu, Search, X } from "lucide-react";
 import { useState, useEffect } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import { usePathname } from "next/navigation";
@@ -83,6 +83,13 @@ export function Navbar() {
         </div>
 
         <div className="hidden items-center justify-end gap-2 lg:flex">
+          <Link
+            href="/search"
+            className="rounded-md border border-borderDark bg-surface px-2 py-2 text-textDefault transition-colors hover:bg-bg3"
+            aria-label="Search the site"
+          >
+            <Search size={18} />
+          </Link>
           <ThemeToggle compact />
 
           {isLoggedIn ? (
@@ -108,6 +115,13 @@ export function Navbar() {
         </div>
 
         <div className="flex items-center justify-end gap-2 lg:hidden">
+          <Link
+            href="/search"
+            className="rounded-md border border-borderDark bg-surface px-2 py-2 text-textDefault transition-colors hover:bg-bg3"
+            aria-label="Search the site"
+          >
+            <Search size={18} />
+          </Link>
           <ThemeToggle compact />
 
           <button
@@ -154,6 +168,7 @@ export function Navbar() {
                   <Link href="/newsroom" className={mobileNavLink("/newsroom")}>Newsroom</Link>
                   <Link href="/members" className={mobileNavLink("/members")}>Members</Link>
                   <Link href="/about" className={mobileNavLink("/about")}>About</Link>
+                  <Link href="/search" className={mobileNavLink("/search")}>Search</Link>
                 </div>
 
                 <div className="mt-4 grid grid-cols-1 gap-2">
