@@ -1,7 +1,8 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useState, useSyncExternalStore } from "react";
 import { createSupabaseClient } from "@/lib/supabase/client";
+import { hasSupabaseAuthCookie, subscribeToAuthCookieChange } from "@/lib/supabase/authCookie";
 import { useTheme } from "@/components/ThemeProvider";
 import {
   BarChart, Bar, AreaChart, Area, PieChart, Pie, Cell, LabelList,
@@ -86,6 +87,11 @@ const UNKNOWN_CATEGORY_COLOR = "#94a3b8";
 
 export default function AnalyticsCharts() {
   const router = useRouter();
+  // The page is public, but exports and dashboard links are members-only:
+  // signed-in members see them, visitors get the public tracker instead.
+  // Same cookie snapshot the shell uses — correct on first paint and
+  // follows sign-in / sign-out live.
+  const isMember = useSyncExternalStore(subscribeToAuthCookieChange, hasSupabaseAuthCookie);
   // Use the RESOLVED theme (system choice resolved against the OS): the old
   // code read `theme`, which is "system" when the user follows the OS, so
   // chart text fell back to the light colours even in dark mode.
@@ -381,61 +387,68 @@ export default function AnalyticsCharts() {
               <option value={12}>Last 12 months</option>
             </select>
           </label>
-          <a href="/api/analytics/export" className={exportChip} title="Download the analytics summary as a CSV">
-            Analytics CSV
-          </a>
-          <a href="/api/defects/export" className={exportChip} title="Download every defect as a CSV">
-            Defects CSV
-          </a>
-          <PDFDownloadLink
-            document={
-              <AnalyticsDocument
-                generatedDate={format(new Date(), "MMM d, yyyy")}
-                total={total}
-                resolved={resolved}
-                open={total - resolved}
-                overdue={overdueCount}
-                avgResolution={formatDurationDays(avgResolution)}
-                withinSla={`${withinSla} of ${resolved}`}
-                slaTargets={slaTargets}
-                resolutionBySeverity={resolutionBySeverity}
-                workload={workload.map((w) => ({ label: w.name, open: w.open, overdue: w.overdue, resolved: w.resolved }))}
-                overdueList={overdueList.map((d) => ({
-                  id: d.id,
-                  title: d.title,
-                  severity: d.severity,
-                  dueDate: formatDateShort(defectDueDate(d.created_at, targetDaysFor(d.severity, criteria)).toISOString()),
-                  daysOverdue: daysOverdue(d, criteria, now),
-                }))}
-              />
-            }
-            fileName={`IMAT_Analytics_${today}.pdf`}
-            className={exportChip}
-          >
-            {({ loading: pdfLoading }) => (
-              <span className="inline-flex items-center gap-1.5">
-                <Download size={13} /> {pdfLoading ? "Preparing PDF…" : "PDF"}
-              </span>
-            )}
-          </PDFDownloadLink>
+          {/* Exports are owner/admin-only at the API (401/403 for anyone
+              else), so visitors never see buttons that would just fail. */}
+          {isMember && (
+            <>
+              <a href="/api/analytics/export" className={exportChip} title="Download the analytics summary as a CSV">
+                Analytics CSV
+              </a>
+              <a href="/api/defects/export" className={exportChip} title="Download every defect as a CSV">
+                Defects CSV
+              </a>
+              <PDFDownloadLink
+                document={
+                  <AnalyticsDocument
+                    generatedDate={format(new Date(), "MMM d, yyyy")}
+                    total={total}
+                    resolved={resolved}
+                    open={total - resolved}
+                    overdue={overdueCount}
+                    avgResolution={formatDurationDays(avgResolution)}
+                    withinSla={`${withinSla} of ${resolved}`}
+                    slaTargets={slaTargets}
+                    resolutionBySeverity={resolutionBySeverity}
+                    workload={workload.map((w) => ({ label: w.name, open: w.open, overdue: w.overdue, resolved: w.resolved }))}
+                    overdueList={overdueList.map((d) => ({
+                      id: d.id,
+                      title: d.title,
+                      severity: d.severity,
+                      dueDate: formatDateShort(defectDueDate(d.created_at, targetDaysFor(d.severity, criteria)).toISOString()),
+                      daysOverdue: daysOverdue(d, criteria, now),
+                    }))}
+                  />
+                }
+                fileName={`IMAT_Analytics_${today}.pdf`}
+                className={exportChip}
+              >
+                {({ loading: pdfLoading }) => (
+                  <span className="inline-flex items-center gap-1.5">
+                    <Download size={13} /> {pdfLoading ? "Preparing PDF…" : "PDF"}
+                  </span>
+                )}
+              </PDFDownloadLink>
+            </>
+          )}
           <div className="text-xs font-mono text-text3 bg-bg border border-borderDark rounded px-3 py-1.5 shrink-0">
             {total} total defects
           </div>
         </div>
       </div>
 
-      {/* Summary Stats */}
+      {/* Summary Stats — members open the matching dashboard list;
+          visitors go to the public tracker (it has no deep-link filters). */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-        <StatCard icon={Activity} label="Total Logged" value={total} color="bg-primary/10 text-primary" href="/dashboard/defects" />
-        <StatCard icon={AlertTriangle} label="Critical / Emergency" value={critical} color="bg-danger/10 text-danger" href="/dashboard/defects?minSeverity=4" />
-        <StatCard icon={TrendingUp} label="Under Assessment" value={assessed} color="bg-warning/10 text-warning" href="/dashboard/defects?status=assessed" />
-        <StatCard icon={CheckCircle} label="Resolved" value={resolved} color="bg-success/10 text-success" href="/dashboard/defects?status=resolved" />
+        <StatCard icon={Activity} label="Total Logged" value={total} color="bg-primary/10 text-primary" href={isMember ? "/dashboard/defects" : "/issues"} />
+        <StatCard icon={AlertTriangle} label="Critical / Emergency" value={critical} color="bg-danger/10 text-danger" href={isMember ? "/dashboard/defects?minSeverity=4" : "/issues"} />
+        <StatCard icon={TrendingUp} label="Under Assessment" value={assessed} color="bg-warning/10 text-warning" href={isMember ? "/dashboard/defects?status=assessed" : "/issues"} />
+        <StatCard icon={CheckCircle} label="Resolved" value={resolved} color="bg-success/10 text-success" href={isMember ? "/dashboard/defects?status=resolved" : "/issues"} />
       </div>
 
       {/* SLA Stats — the third card spans the full row on phones so the
           2-column grid never leaves a gap. */}
       <div className="grid grid-cols-2 lg:grid-cols-3 gap-4">
-        <StatCard icon={Clock} label="Overdue (past SLA)" value={overdueCount} color="bg-danger/10 text-danger" href="/dashboard/defects?overdue=1" />
+        <StatCard icon={Clock} label="Overdue (past SLA)" value={overdueCount} color="bg-danger/10 text-danger" href={isMember ? "/dashboard/defects?overdue=1" : "/issues"} />
         <StatCard icon={Timer} label="Avg resolution time" value={formatDurationDays(avgResolution)} color="bg-primary/10 text-primary" />
         <div className="col-span-2 lg:col-span-1">
           <StatCard icon={ShieldCheck} label="Resolved within SLA" value={`${withinSla} of ${resolved}`} color="bg-success/10 text-success" />
@@ -565,7 +578,7 @@ export default function AnalyticsCharts() {
                   cursor="pointer"
                   onClick={(entry) => {
                     const zone = (entry as unknown as { zone?: string }).zone;
-                    if (zone) router.push(`/dashboard/defects?search=${encodeURIComponent(zone)}`);
+                    if (zone) router.push(isMember ? `/dashboard/defects?search=${encodeURIComponent(zone)}` : "/issues");
                   }}
                 >
                   <LabelList dataKey="defects" position="right" fill={labelText} fontSize={12} fontWeight={700} />
@@ -668,7 +681,7 @@ export default function AnalyticsCharts() {
                     <tr key={d.id} className="hover:bg-bg/50">
                       <td className="py-2 pr-2 font-mono text-xs text-text3">{d.id}</td>
                       <td className="py-2 pr-2">
-                        <Link href={`/dashboard/defects/${d.id}`} className="font-medium hover:text-primary hover:underline">
+                        <Link href={isMember ? `/dashboard/defects/${d.id}` : `/issues/${d.id}`} className="font-medium hover:text-primary hover:underline">
                           {d.title}
                         </Link>
                         <div className="text-xs text-text3">{severityLabel(d.severity)} · {STATUS_LABEL[d.status] ?? d.status}</div>

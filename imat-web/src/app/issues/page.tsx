@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { ImageOff, MapPin, SearchX } from "lucide-react";
+import { BarChart2, ImageOff, MapPin, SearchX } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { createSupabaseClient } from "@/lib/supabase/client";
@@ -195,6 +195,9 @@ export default function IssuesTrackerPage() {
             />
             <Link href="/map" className="btn-outline btn-sm shrink-0">
               <MapPin size={15} /> View map
+            </Link>
+            <Link href="/portal/analytics" className="btn-outline btn-sm shrink-0">
+              <BarChart2 size={15} /> Campus analytics
             </Link>
           </div>
         </div>

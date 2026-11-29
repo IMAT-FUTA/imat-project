@@ -329,6 +329,13 @@ export default function Home() {
                 Verified closure
               </div>
             </div>
+
+            <Link
+              href="/portal/analytics"
+              className="mt-4 inline-flex items-center gap-1.5 text-xs font-semibold text-text2 transition-colors hover:text-accent"
+            >
+              View campus analytics <ArrowRight size={13} />
+            </Link>
           </motion.div>
         </div>
       </section>

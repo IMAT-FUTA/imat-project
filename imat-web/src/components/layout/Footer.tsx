@@ -123,6 +123,8 @@ export function Footer() {
           <ul className="space-y-2.5 text-sm">
             <li><Link href="/evidence" className="text-text2 transition-all hover:text-accent">Evidence Gallery</Link></li>
             <li><Link href="/issues" className="text-text2 transition-all hover:text-accent">Public Issue Tracker</Link></li>
+            <li><Link href="/portal/analytics" className="text-text2 transition-all hover:text-accent">Campus Analytics</Link></li>
+            <li><Link href="/map" className="text-text2 transition-all hover:text-accent">Campus Map</Link></li>
             <li><Link href="/report" className="text-text2 transition-all hover:text-accent">Quick Report</Link></li>
             <li><Link href="/faq" className="text-text2 transition-all hover:text-accent">FAQ</Link></li>
             <li><Link href="/dashboard" className="text-text2 transition-all hover:text-accent">Member Portal</Link></li>
@@ -151,7 +153,7 @@ export function Footer() {
 
       <div className="mx-auto mt-8 flex max-w-6xl flex-col items-center justify-between gap-2 border-t border-borderDark px-4 pt-8 text-center text-xs text-text3 sm:px-6 md:flex-row md:text-left">
         <p suppressHydrationWarning>&copy;{" "}{new Date().getFullYear()} IMAT FUTA. All rights reserved.</p>
-        <p>Built by <a href="https://codeflowx.dev" target="_blank" rel="noreferrer" className="transition-all hover:text-accent hover:underline">Balogun Kamarudeen</a></p>
+        <p>Built by <a href="https://codeflowx.dev" target="_blank" rel="noreferrer" className="font-semibold text-accent underline decoration-accent/60 underline-offset-2 transition-all hover:text-accent hover:decoration-accent">Balogun Kamarudeen</a></p>
       </div>
     </footer>
   );
