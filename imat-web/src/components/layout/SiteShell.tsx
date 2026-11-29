@@ -8,6 +8,7 @@ import { Footer } from "@/components/layout/Footer";
 import { SkipLink } from "@/components/layout/SkipLink";
 import BrowserNewsNotifier from "@/components/notifications/BrowserNewsNotifier";
 import { NavigationTracker } from "@/components/layout/NavigationTracker";
+import { Chatbot } from "@/components/chatbot/Chatbot";
 
 // Sidebar-linked public pages: they live outside /dashboard, but a signed-in
 // member sees them inside the dashboard shell (DashboardShell), so the
@@ -55,6 +56,10 @@ export function SiteShell({ children }: { children: React.ReactNode }) {
         {children}
       </motion.main>
       {!hideChrome && <Footer />}
+      {/* Help chatbot: mounted here (not inside the page main) so it survives
+          client navigation and shows on public pages, portal routes and the
+          dashboard alike. */}
+      <Chatbot />
     </>
   );
 }
