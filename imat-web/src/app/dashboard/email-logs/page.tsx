@@ -2,6 +2,7 @@ import { redirect } from "next/navigation";
 import Link from "next/link";
 import { createSupabaseClient } from "@/lib/supabase/server";
 import { Breadcrumbs } from "@/components/layout/Breadcrumbs";
+import { checkRetryable } from "@/lib/emailRetry";
 import EmailLogList, { type EmailLogRow } from "./EmailLogList";
 
 export const dynamic = "force-dynamic";
@@ -42,7 +43,7 @@ export default async function DashboardEmailLogsPage() {
 
   const { data, error } = await supabase
     .from("email_logs")
-    .select("id, type, recipient, subject, status, resend_id, error, created_at")
+    .select("id, type, recipient, subject, status, resend_id, error, created_at, body_html, body_text")
     .order("created_at", { ascending: false })
     .limit(500);
 
@@ -50,7 +51,28 @@ export default async function DashboardEmailLogsPage() {
     console.warn("Failed to load email logs.", error);
   }
 
-  const logs = (data ?? []) as unknown as EmailLogRow[];
+  // Failed rows get a retryable flag (checked server-side so the body
+  // never leaves the server). Sent rows never need one.
+  const logs: EmailLogRow[] = [];
+  for (const row of (data ?? []) as unknown as (EmailLogRow & {
+    body_html: string | null;
+    body_text: string | null;
+  })[]) {
+    const { body_html, body_text, ...log } = row;
+    if (row.status === "failed") {
+      const check = await checkRetryable({
+        id: row.id,
+        type: row.type,
+        recipient: row.recipient,
+        subject: row.subject,
+        body_html,
+        body_text,
+      });
+      logs.push({ ...log, retryable: check.retryable, retryReason: check.reason ?? null });
+    } else {
+      logs.push(log);
+    }
+  }
 
   return (
     <div className="mx-auto max-w-6xl animate-in fade-in duration-500 px-4 pb-16 pt-6 sm:px-6">

@@ -698,6 +698,12 @@ CREATE TABLE IF NOT EXISTS contact_messages (
   subject TEXT NOT NULL,
   message TEXT NOT NULL,
   is_read BOOLEAN NOT NULL DEFAULT false,
+  reply_text TEXT,
+  replied_at TIMESTAMPTZ,
+  replied_by UUID REFERENCES users(id) ON DELETE SET NULL,
+  is_resolved BOOLEAN NOT NULL DEFAULT false,
+  resolved_at TIMESTAMPTZ,
+  resolved_by UUID REFERENCES users(id) ON DELETE SET NULL,
   created_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
@@ -710,6 +716,8 @@ CREATE TABLE IF NOT EXISTS email_logs (
   status TEXT NOT NULL DEFAULT 'sent' CHECK (status IN ('sent', 'failed')),
   resend_id TEXT,
   error TEXT,
+  body_html TEXT,
+  body_text TEXT,
   created_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 

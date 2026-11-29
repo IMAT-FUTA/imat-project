@@ -14,6 +14,11 @@ export type SendEmailInput = {
   text?: string;
   /** Log category for the Mail Log (e.g. "acceptance", "announcement"). Defaults to "general". */
   type?: string;
+  /**
+   * Skip writing a new Mail Log row. Used by the mail-log retry action,
+   * which updates the original failed row instead of logging a duplicate.
+   */
+  skipLog?: boolean;
 };
 
 export type SendEmailResult = { ok: boolean; error?: string; id?: string };
@@ -65,6 +70,8 @@ async function logEmailSend(entry: {
   status: "sent" | "failed";
   resendId?: string;
   error?: string;
+  bodyHtml?: string;
+  bodyText?: string;
 }): Promise<void> {
   try {
     const { createSupabaseAdminClient } = await import("@/lib/supabase/admin");
@@ -76,6 +83,8 @@ async function logEmailSend(entry: {
       status: entry.status,
       resend_id: entry.resendId ?? null,
       error: entry.error ?? null,
+      body_html: entry.bodyHtml ?? null,
+      body_text: entry.bodyText ?? null,
     });
     if (error) {
       console.warn("Failed to write email log.", error);
@@ -91,12 +100,14 @@ async function logEmailSend(entry: {
  * surface the failure without crashing the request. Every outcome is
  * recorded in the Mail Log (best-effort; logging never fails the send).
  */
-export async function sendEmail({ to, subject, html, text, type }: SendEmailInput): Promise<SendEmailResult> {
+export async function sendEmail({ to, subject, html, text, type, skipLog }: SendEmailInput): Promise<SendEmailResult> {
   const logType = type || "general";
   const apiKey = process.env.RESEND_API_KEY;
   if (!apiKey) {
     const error = "RESEND_API_KEY not configured";
-    await logEmailSend({ type: logType, recipient: to, subject, status: "failed", error });
+    if (!skipLog) {
+      await logEmailSend({ type: logType, recipient: to, subject, status: "failed", error, bodyHtml: html, bodyText: text });
+    }
     return { ok: false, error };
   }
 
@@ -115,17 +126,23 @@ export async function sendEmail({ to, subject, html, text, type }: SendEmailInpu
     if (!res.ok) {
       const detail = await res.text().catch(() => "");
       const error = `Resend request failed (${res.status})${detail ? `: ${detail}` : ""}`;
-      await logEmailSend({ type: logType, recipient: to, subject, status: "failed", error });
+      if (!skipLog) {
+        await logEmailSend({ type: logType, recipient: to, subject, status: "failed", error, bodyHtml: html, bodyText: text });
+      }
       return { ok: false, error };
     }
 
     const data = await res.json().catch(() => ({}));
     const resendId = typeof data?.id === "string" ? data.id : undefined;
-    await logEmailSend({ type: logType, recipient: to, subject, status: "sent", resendId });
+    if (!skipLog) {
+      await logEmailSend({ type: logType, recipient: to, subject, status: "sent", resendId, bodyHtml: html, bodyText: text });
+    }
     return { ok: true, id: resendId };
   } catch (err) {
     const error = err instanceof Error ? err.message : "Unknown email send error";
-    await logEmailSend({ type: logType, recipient: to, subject, status: "failed", error });
+    if (!skipLog) {
+      await logEmailSend({ type: logType, recipient: to, subject, status: "failed", error, bodyHtml: html, bodyText: text });
+    }
     return { ok: false, error };
   }
 }
@@ -218,6 +235,20 @@ export function contactReceivedEmail(name: string, subject: string): EmailTempla
 <p>Best regards,<br />IMAT Team</p>`
   );
   const text = `Hi ${name},\n\nThank you for contacting IMAT (Infrastructure Maintenance Awareness Team), FUTA.\n\nWe have received your message about "${subject}". Our team will read it and get back to you at this email address.\n\nBest regards,\nIMAT Team`;
+  return { subject: emailSubject, html, text };
+}
+
+export function contactReplyEmail(name: string, subject: string, reply: string): EmailTemplate {
+  const emailSubject = `Re: ${subject}`;
+  const html = wrapEmail(
+    "Reply from IMAT",
+    `<p>Hi ${escapeHtml(name)},</p>
+<p>Thank you for contacting IMAT (Infrastructure Maintenance Awareness Team), FUTA. Here is our reply to your message about “${escapeHtml(subject)}”:</p>
+<blockquote style="border-left: 3px solid #0f5132; margin: 16px 0; padding: 8px 16px; background: #f6f6f6; white-space: pre-wrap;">${escapeHtml(reply)}</blockquote>
+<p>If you have anything else to add, just reply to this email or send a new message through the contact form on our website.</p>
+<p>Best regards,<br />IMAT Team</p>`
+  );
+  const text = `Hi ${name},\n\nThank you for contacting IMAT (Infrastructure Maintenance Awareness Team), FUTA. Here is our reply to your message about "${subject}":\n\n${reply}\n\nIf you have anything else to add, just reply to this email or send a new message through the contact form on our website.\n\nBest regards,\nIMAT Team`;
   return { subject: emailSubject, html, text };
 }
 

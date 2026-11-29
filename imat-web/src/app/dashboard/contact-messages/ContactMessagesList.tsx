@@ -1,9 +1,28 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { ChevronDown, Mail, MailOpen, Reply, Search, Trash2 } from "lucide-react";
+import { useRouter } from "next/navigation";
+import {
+  CheckCircle2,
+  ChevronDown,
+  Mail,
+  MailOpen,
+  Reply,
+  Search,
+  Send,
+  Trash2,
+  Undo2,
+} from "lucide-react";
+import { toast } from "react-hot-toast";
 import { format } from "date-fns";
-import { deleteMessage, markMessageAsRead, markMessageAsUnread } from "./actions";
+import {
+  deleteMessage,
+  markMessageAsRead,
+  markMessageAsResolved,
+  markMessageAsUnread,
+  markMessageAsUnresolved,
+  sendContactReply,
+} from "./actions";
 import FilterChips from "@/components/list/FilterChips";
 import ConfirmDialog from "@/components/ui/ConfirmDialog";
 import EmptyState from "@/components/ui/EmptyState";
@@ -16,6 +35,14 @@ export type ContactMessageRow = {
   subject: string;
   message: string;
   is_read: boolean;
+  is_resolved: boolean;
+  reply_text: string | null;
+  replied_at: string | null;
+  replied_by: string | null;
+  replied_by_name: string | null;
+  resolved_at: string | null;
+  resolved_by: string | null;
+  resolved_by_name: string | null;
   created_at: string;
 };
 
@@ -31,12 +58,70 @@ function formatPurpose(purpose: string) {
   return PURPOSE_LABELS[purpose] ?? purpose.replaceAll("_", " ");
 }
 
+/** In-app reply composer (owner/admin only). Sends via Resend and stores
+ * the reply on the message; the sent reply then shows on the card. */
+function ReplyComposer({ message }: { message: ContactMessageRow }) {
+  const router = useRouter();
+  const [text, setText] = useState("");
+  const [sending, setSending] = useState(false);
+
+  async function onSend() {
+    if (text.trim().length < 2 || sending) return;
+    setSending(true);
+    const formData = new FormData();
+    formData.set("message_id", message.id);
+    formData.set("reply", text);
+    const result = await sendContactReply(formData);
+    setSending(false);
+    if (result.ok) {
+      toast.success("Reply sent.");
+      setText("");
+      router.refresh();
+    } else {
+      toast.error(result.error ?? "The reply could not be sent.");
+    }
+  }
+
+  return (
+    <div className="mt-5 border-t border-soft pt-4">
+      <label
+        htmlFor={`reply-${message.id}`}
+        className="mb-2 block text-xs font-semibold uppercase tracking-wider text-text3"
+      >
+        {message.reply_text ? "Send another reply" : "Reply"}
+      </label>
+      <textarea
+        id={`reply-${message.id}`}
+        value={text}
+        onChange={(event) => setText(event.target.value)}
+        rows={4}
+        maxLength={2000}
+        placeholder={`Write a reply to ${message.name}…`}
+        className="w-full rounded-lg border border-soft bg-bg p-3 text-sm text-textDefault placeholder-text3 focus:border-primary focus:outline-none"
+      />
+      <div className="mt-2 flex items-center gap-3">
+        <button
+          type="button"
+          onClick={onSend}
+          disabled={text.trim().length < 2 || sending}
+          className="btn btn-primary btn-sm inline-flex items-center gap-1.5 disabled:cursor-not-allowed disabled:opacity-50"
+        >
+          <Send size={14} /> {sending ? "Sending…" : "Send reply"}
+        </button>
+        <span className="text-xs text-text3">Sent from noreply@imat.codeflowx.dev</span>
+      </div>
+    </div>
+  );
+}
+
 export default function ContactMessagesList({
   messages,
   isOwner,
+  canReply,
 }: {
   messages: ContactMessageRow[];
   isOwner: boolean;
+  canReply: boolean;
 }) {
   // Cards start collapsed so a long inbox is easy to scan — same pattern
   // as the applications page.
@@ -65,10 +150,12 @@ export default function ContactMessagesList({
   );
 
   const counts = useMemo(() => {
-    const result: Record<string, number> = { all: searched.length, unread: 0 };
+    const result: Record<string, number> = { all: searched.length, unread: 0, open: 0, resolved: 0 };
     for (const message of searched) {
       result[message.purpose] = (result[message.purpose] ?? 0) + 1;
       if (!message.is_read) result.unread += 1;
+      if (message.is_resolved) result.resolved += 1;
+      else result.open += 1;
     }
     return result;
   }, [searched]);
@@ -76,6 +163,8 @@ export default function ContactMessagesList({
   const visibleMessages = useMemo(() => {
     if (activeFilter === "all") return searched;
     if (activeFilter === "unread") return searched.filter((message) => !message.is_read);
+    if (activeFilter === "open") return searched.filter((message) => !message.is_resolved);
+    if (activeFilter === "resolved") return searched.filter((message) => message.is_resolved);
     return searched.filter((message) => message.purpose === activeFilter);
   }, [searched, activeFilter]);
 
@@ -116,6 +205,8 @@ export default function ContactMessagesList({
           chips={[
             { id: "all", label: "All", count: counts.all },
             { id: "unread", label: "Unread", count: counts.unread },
+            { id: "open", label: "Open", count: counts.open },
+            { id: "resolved", label: "Resolved", count: counts.resolved },
             ...purposes.map((purpose) => ({
               id: purpose,
               label: formatPurpose(purpose),
@@ -195,6 +286,16 @@ export default function ContactMessagesList({
                         New
                       </span>
                     )}
+                    {message.is_resolved && (
+                      <span className="inline-flex items-center gap-1 rounded-full border border-success/30 bg-success/10 px-2.5 py-1 text-[10px] font-mono uppercase tracking-wider text-success">
+                        <CheckCircle2 size={10} /> Resolved
+                      </span>
+                    )}
+                    {message.reply_text && !message.is_resolved && (
+                      <span className="inline-flex items-center rounded-full border border-soft bg-bg px-2.5 py-1 text-[10px] font-mono uppercase tracking-wider text-text3">
+                        Replied
+                      </span>
+                    )}
                   </span>
                   <span className="mt-1.5 block font-bold text-textDefault break-words">{message.subject}</span>
                   <span className="mt-0.5 flex flex-wrap gap-x-4 gap-y-0.5 text-xs text-text2">
@@ -221,6 +322,33 @@ export default function ContactMessagesList({
                     {message.message}
                   </p>
 
+                  {message.reply_text && (
+                    <div className="mt-4 rounded-lg border border-primary/20 bg-primary/5 px-4 py-3">
+                      <p className="text-xs font-semibold text-textDefault">
+                        Reply sent{" "}
+                        {message.replied_at
+                          ? format(new Date(message.replied_at), "MMM d, yyyy 'at' h:mm a")
+                          : ""}
+                        {message.replied_by_name ? ` by ${message.replied_by_name}` : ""}
+                      </p>
+                      <p className="mt-2 whitespace-pre-wrap break-words text-sm text-text2">
+                        {message.reply_text}
+                      </p>
+                    </div>
+                  )}
+
+                  {message.is_resolved && (
+                    <p className="mt-3 text-xs text-text3">
+                      Resolved{" "}
+                      {message.resolved_at
+                        ? format(new Date(message.resolved_at), "MMM d, yyyy 'at' h:mm a")
+                        : ""}
+                      {message.resolved_by_name ? ` by ${message.resolved_by_name}` : ""}
+                    </p>
+                  )}
+
+                  {canReply && <ReplyComposer message={message} />}
+
                   <div className="mt-4 flex flex-wrap gap-2">
                     <a
                       href={`mailto:${message.email}?subject=${encodeURIComponent(`Re: ${message.subject}`)}`}
@@ -246,6 +374,27 @@ export default function ContactMessagesList({
                           className="inline-flex items-center gap-1.5 rounded-lg border border-soft px-3 py-1.5 text-xs font-semibold text-text3 transition-colors hover:border-primary/40 hover:text-primary"
                         >
                           <MailOpen size={14} /> Mark read
+                        </button>
+                      </form>
+                    )}
+                    {message.is_resolved ? (
+                      <form action={markMessageAsUnresolved}>
+                        <input type="hidden" name="message_id" value={message.id} />
+                        <button
+                          type="submit"
+                          className="inline-flex items-center gap-1.5 rounded-lg border border-soft px-3 py-1.5 text-xs font-semibold text-text3 transition-colors hover:border-primary/40 hover:text-primary"
+                        >
+                          <Undo2 size={14} /> Reopen
+                        </button>
+                      </form>
+                    ) : (
+                      <form action={markMessageAsResolved}>
+                        <input type="hidden" name="message_id" value={message.id} />
+                        <button
+                          type="submit"
+                          className="inline-flex items-center gap-1.5 rounded-lg border border-soft px-3 py-1.5 text-xs font-semibold text-text3 transition-colors hover:border-primary/40 hover:text-primary"
+                        >
+                          <CheckCircle2 size={14} /> Mark resolved
                         </button>
                       </form>
                     )}

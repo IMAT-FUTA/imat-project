@@ -28,10 +28,13 @@ export default async function DashboardContactMessagesPage() {
   }
 
   const isOwner = profile.role === "owner";
+  const canReply = profile.role === "owner" || profile.role === "admin";
 
   const { data, error } = await supabase
     .from("contact_messages")
-    .select("id, name, email, purpose, subject, message, is_read, created_at")
+    .select(
+      "id, name, email, purpose, subject, message, is_read, is_resolved, reply_text, replied_at, replied_by, resolved_at, resolved_by, created_at",
+    )
     .order("created_at", { ascending: false });
 
   if (error) {
@@ -39,6 +42,32 @@ export default async function DashboardContactMessagesPage() {
   }
 
   const messages = (data ?? []) as unknown as ContactMessageRow[];
+
+  // Resolve the names of whoever replied / resolved each message.
+  const peopleIds = [
+    ...new Set(
+      messages
+        .flatMap((message) => [message.replied_by, message.resolved_by])
+        .filter((id): id is string => Boolean(id)),
+    ),
+  ];
+  const peopleNames: Record<string, string> = {};
+  if (peopleIds.length > 0) {
+    const { data: people } = await supabase
+      .from("users")
+      .select("id, full_name")
+      .in("id", peopleIds);
+    for (const person of (people ?? []) as { id: string; full_name: string }[]) {
+      peopleNames[person.id] = person.full_name;
+    }
+  }
+  for (const message of messages) {
+    message.replied_by_name = message.replied_by ? (peopleNames[message.replied_by] ?? null) : null;
+    message.resolved_by_name = message.resolved_by
+      ? (peopleNames[message.resolved_by] ?? null)
+      : null;
+  }
+
   const unreadCount = messages.filter((message) => !message.is_read).length;
 
   return (
@@ -63,7 +92,7 @@ export default async function DashboardContactMessagesPage() {
           Could not load contact messages. Please try again later.
         </div>
       ) : (
-        <ContactMessagesList messages={messages} isOwner={isOwner} />
+        <ContactMessagesList messages={messages} isOwner={isOwner} canReply={canReply} />
       )}
     </div>
   );

@@ -5,6 +5,7 @@ import { ChevronDown, Search } from "lucide-react";
 import { toast } from "react-hot-toast";
 import { format } from "date-fns";
 import FilterChips from "@/components/list/FilterChips";
+import { retryEmailLog } from "./actions";
 
 export type EmailLogRow = {
   id: string;
@@ -15,6 +16,9 @@ export type EmailLogRow = {
   resend_id: string | null;
   error: string | null;
   created_at: string;
+  /** Set for failed rows only: whether the send can be retried. */
+  retryable?: boolean;
+  retryReason?: string | null;
 };
 
 const TYPE_LABELS: Record<string, string> = {
@@ -25,6 +29,7 @@ const TYPE_LABELS: Record<string, string> = {
   password_reset: "Password reset",
   announcement: "Announcement",
   contact_received: "Contact confirmation",
+  contact_reply: "Contact reply",
   general: "General",
 };
 
@@ -372,6 +377,26 @@ export default function EmailLogList({ logs }: { logs: EmailLogRow[] }) {
                             {row.status === "failed" && row.error && (
                               <span className="mt-1 block break-words text-xs text-danger">
                                 {row.error}
+                              </span>
+                            )}
+                            {row.status === "failed" && (
+                              <span className="mt-2 block">
+                                {row.retryable ? (
+                                  <form action={retryEmailLog} className="inline">
+                                    <input type="hidden" name="log_id" value={row.id} />
+                                    <button
+                                      type="submit"
+                                      className="inline-flex items-center gap-1.5 rounded-lg border border-primary/40 bg-primary/10 px-3 py-1.5 text-xs font-semibold text-primary transition-colors hover:bg-primary/20"
+                                    >
+                                      Retry send
+                                    </button>
+                                  </form>
+                                ) : (
+                                  <span className="text-xs text-text3">
+                                    {row.retryReason ??
+                                      "This email cannot be retried."}
+                                  </span>
+                                )}
                               </span>
                             )}
                           </li>
