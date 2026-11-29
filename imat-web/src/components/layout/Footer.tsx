@@ -93,8 +93,8 @@ export function Footer() {
   return (
     <footer className="relative mt-10 border-t border-borderDark bg-surfaceStrong py-14 text-textDefault md:mt-12">
       <div aria-hidden="true" className="absolute inset-x-0 top-0 h-0.5 bg-primary" />
-      <div className="mx-auto grid max-w-6xl grid-cols-1 gap-10 px-4 sm:px-6 md:grid-cols-4">
-        <div className="col-span-1 md:col-span-2">
+      <div className="mx-auto grid max-w-6xl grid-cols-2 gap-x-4 gap-y-10 px-4 sm:px-6 md:grid-cols-4 md:gap-10">
+        <div className="col-span-2 md:col-span-2">
           <p className="mb-3 inline-flex rounded border border-accent/40 bg-accent/10 px-3 py-1 text-[10px] font-mono font-semibold uppercase tracking-[0.16em] text-accent">
             Infrastructure Maintenance Awareness Team
           </p>
@@ -107,8 +107,8 @@ export function Footer() {
         </div>
 
         <div>
-          <h4 className="mb-4 font-mono text-xs font-semibold uppercase tracking-wider text-accent">Quick Links</h4>
-            <ul className="space-y-2.5 text-sm">
+          <h4 className="mb-3 font-mono text-xs font-semibold uppercase tracking-wider text-accent md:mb-4">Quick Links</h4>
+            <ul className="space-y-2 text-[13px] leading-snug md:space-y-2.5 md:text-sm">
             <li><Link href="/" className="text-text2 transition-all hover:text-accent">Home</Link></li>
             <li><Link href="/about" className="text-text2 transition-all hover:text-accent">About Us</Link></li>
             <li><Link href="/newsroom" className="text-text2 transition-all hover:text-accent">Newsroom</Link></li>
@@ -119,12 +119,13 @@ export function Footer() {
         </div>
 
         <div>
-          <h4 className="mb-4 font-mono text-xs font-semibold uppercase tracking-wider text-accent">Resources</h4>
-          <ul className="space-y-2.5 text-sm">
+          <h4 className="mb-3 font-mono text-xs font-semibold uppercase tracking-wider text-accent md:mb-4">Resources</h4>
+          <ul className="space-y-2 text-[13px] leading-snug md:space-y-2.5 md:text-sm">
             <li><Link href="/evidence" className="text-text2 transition-all hover:text-accent">Evidence Gallery</Link></li>
             <li><Link href="/issues" className="text-text2 transition-all hover:text-accent">Public Issue Tracker</Link></li>
             <li><Link href="/portal/analytics" className="text-text2 transition-all hover:text-accent">Campus Analytics</Link></li>
             <li><Link href="/map" className="text-text2 transition-all hover:text-accent">Campus Map</Link></li>
+            <li><Link href="/search" className="text-text2 transition-all hover:text-accent">Search</Link></li>
             <li><Link href="/report" className="text-text2 transition-all hover:text-accent">Quick Report</Link></li>
             <li><Link href="/faq" className="text-text2 transition-all hover:text-accent">FAQ</Link></li>
             <li><Link href="/dashboard" className="text-text2 transition-all hover:text-accent">Member Portal</Link></li>

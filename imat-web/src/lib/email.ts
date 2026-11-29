@@ -212,6 +212,44 @@ ${buttonHtml("View in IMAT", opts.url)}
   return { subject, html, text };
 }
 
+/**
+ * Status update for a public reporter: the address they left on the report
+ * gets a short note when the defect's status changes, with "fixed" wording
+ * on resolution. Short and plain — the reporter is a member of the public,
+ * not a member of the team.
+ */
+export function defectStatusEmail(opts: {
+  defectId: string;
+  title: string;
+  statusLabel: string;
+  resolved: boolean;
+  url: string;
+  name?: string;
+}): EmailTemplate {
+  const subject = opts.resolved
+    ? `Good news — your report ${opts.defectId} has been fixed`
+    : `Update on your report ${opts.defectId}: ${opts.statusLabel}`;
+  const greeting = opts.name ? `<p>Hi ${escapeHtml(opts.name)},</p>` : "";
+  const greetingText = opts.name ? `Hi ${opts.name},\n\n` : "";
+  const newsHtml = opts.resolved
+    ? `<p>Good news — the issue you reported has been fixed.</p>`
+    : `<p>There is an update on the issue you reported.</p>`;
+  const newsText = opts.resolved
+    ? "Good news — the issue you reported has been fixed."
+    : "There is an update on the issue you reported.";
+  const html = wrapEmail(
+    opts.resolved ? "Your report has been fixed" : "Update on your report",
+    `${greeting}${newsHtml}
+<p><strong>${escapeHtml(opts.title)}</strong><br />Tracking ID: ${escapeHtml(opts.defectId)}<br />Status: ${escapeHtml(opts.statusLabel)}</p>
+${buttonHtml("View your report", opts.url)}
+<p style="color: #666; font-size: 13px;">If the button does not work, copy and paste this link into your browser:<br /><a href="${escapeHtml(opts.url)}">${escapeHtml(opts.url)}</a></p>
+<p>Thank you for helping keep FUTA's campus in good shape.</p>
+<p>Best regards,<br />IMAT Team</p>`
+  );
+  const text = `${greetingText}${newsText}\n\n${opts.title}\nTracking ID: ${opts.defectId}\nStatus: ${opts.statusLabel}\n\nView your report: ${opts.url}\n\nThank you for helping keep FUTA's campus in good shape.\n\nBest regards,\nIMAT Team`;
+  return { subject, html, text };
+}
+
 export function applicationReceivedEmail(name: string): EmailTemplate {
   const subject = "IMAT application received";
   const html = wrapEmail(

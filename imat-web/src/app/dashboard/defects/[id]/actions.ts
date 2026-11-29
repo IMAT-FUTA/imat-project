@@ -17,6 +17,7 @@ import {
 import { DEFECT_STATUSES, DEFECT_TYPES } from "@/lib/defectOptions";
 import { sanitizeMultilineText, sanitizeNumericText, sanitizePlainText } from "@/lib/inputSanitizer";
 import { deliverNotification } from "@/lib/notifications/deliver";
+import { defectStatusEmail, sendEmail } from "@/lib/email";
 import { STATUS_LABEL } from "@/lib/defects";
 
 /**
@@ -129,7 +130,7 @@ export async function updateDefectStatus(
   const admin = createSupabaseAdminClient();
   const { data: defect } = await admin
     .from("defects")
-    .select("id, title, status")
+    .select("id, title, status, reporter_email, reporter_name")
     .eq("id", defectId)
     .maybeSingle();
   if (!defect) return { ok: false, error: "Defect not found." };
@@ -201,6 +202,22 @@ export async function updateDefectStatus(
         tag: `defect-${defectId}-escalated`,
       });
     }
+  }
+
+  // Public reporters hear nothing today when their issue moves — email the
+  // address they left on the report, but only when one was left. sendEmail
+  // never throws, so a failed send can never fail the status change itself.
+  if (defect.reporter_email) {
+    const siteUrl = process.env.NEXT_PUBLIC_SITE_URL || "https://imat-futa.vercel.app";
+    const template = defectStatusEmail({
+      defectId,
+      title: defect.title,
+      statusLabel,
+      resolved: newStatus === "resolved",
+      url: `${siteUrl}/issues/${defectId}`,
+      name: defect.reporter_name ?? undefined,
+    });
+    await sendEmail({ to: defect.reporter_email, ...template, type: "defect_update" });
   }
 
   revalidateDefect(defectId);
