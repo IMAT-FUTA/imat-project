@@ -29,6 +29,7 @@ import {
   normalizeAnnouncementAuthor,
 } from "@/lib/announcements";
 import BoardGrid, { evidenceTicketLabel, type BoardItem } from "@/components/home/BoardGrid";
+import YourReportStrip from "@/components/home/YourReportStrip";
 import FilterChips from "@/components/list/FilterChips";
 import { BOARD_CHIPS, boardCategory, type BoardChip } from "@/lib/defects";
 import { getAnnouncementHref } from "@/lib/news";
@@ -339,6 +340,9 @@ export default function Home() {
           </motion.div>
         </div>
       </section>
+
+      {/* "Your report DEF-X is now …" — only for the visitor's own remembered report. */}
+      <YourReportStrip />
 
       <motion.section
         variants={sectionReveal}

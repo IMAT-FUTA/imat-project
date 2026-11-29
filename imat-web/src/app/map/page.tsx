@@ -66,9 +66,11 @@ function CampusMapContent() {
   const [loading, setLoading] = useState(true);
   // Status + category + view + landmarks live in the URL (?status=&category=&view=&landmarks=)
   // so Back, refresh, and a shared link restore the map. The search box is a
-  // fly-to action, not a filter, so it stays out of the URL (?defect= lands in batch 4).
+  // fly-to action, not a filter, so it stays out of the URL. ?defect= is a
+  // one-shot deep link (retention audit TOP 5 #4): it flies to that
+  // defect's pin and opens its popup.
   const [urlFilters, updateUrlFilters] = useListUrlState(
-    { status: "all", category: "all", view: "map", landmarks: "1" },
+    { status: "all", category: "all", view: "map", landmarks: "1", defect: "" },
     {
       allowed: {
         status: ["all", "reported", "under_assessment", "escalated", "acknowledged_by_works", "resolved"],
@@ -86,6 +88,8 @@ function CampusMapContent() {
   const setView = (value: "map" | "3d") => updateUrlFilters({ view: value });
   const landmarksVisible = urlFilters.landmarks === "1";
   const setLandmarksVisible = (value: boolean) => updateUrlFilters({ landmarks: value ? "1" : "0" });
+  const deepLinkDefect = urlFilters.defect.trim().toUpperCase();
+  const deepLinkAppliedRef = useRef<string | null>(null);
   const [searchQuery, setSearchQuery] = useState("");
   const [searchOpen, setSearchOpen] = useState(false);
   const [focus, setFocus] = useState<MapFocus | null>(null);
@@ -155,6 +159,9 @@ function CampusMapContent() {
 
   const visible = useMemo(() => {
     const rows = pinned.filter((d) => {
+      // A ?defect= deep link always shows its pin, even when the current
+      // status/category filters would hide it — the link is the point.
+      if (deepLinkDefect && d.id === deepLinkDefect) return true;
       if (activeStatus !== "all" && publicStatusGroup(d.status) !== activeStatus) return false;
       if (filterCategory !== "all" && d.category !== filterCategory) return false;
       return true;
@@ -171,7 +178,30 @@ function CampusMapContent() {
         zoneName: d.campus_zones?.name ?? null,
       }),
     );
-  }, [pinned, activeStatus, filterCategory]);
+  }, [pinned, activeStatus, filterCategory, deepLinkDefect]);
+
+  // ?defect=DEF-X deep link: once the pins are loaded, fly to that
+  // defect and open its popup (same focus mechanism as the map search).
+  // Runs once per defect id; the pin is forced visible above.
+  useEffect(() => {
+    if (loading || !deepLinkDefect) return;
+    if (deepLinkAppliedRef.current === deepLinkDefect) return;
+    const target = pinned.find((d) => d.id === deepLinkDefect);
+    if (!target) return;
+    deepLinkAppliedRef.current = deepLinkDefect;
+    updateUrlFilters({ view: "map" });
+    setFocus({
+      lat: target.location_lat,
+      lng: target.location_lng,
+      zoom: 18,
+      targetId: `defect:${target.id}`,
+      nonce: Date.now(),
+    });
+    // updateUrlFilters is the URL-state setter from useListUrlState; its
+    // identity changes per render, but this effect is guarded by
+    // deepLinkAppliedRef, so re-runs are no-ops.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [loading, deepLinkDefect, pinned]);
 
   const searchResults = useMemo<SearchResult[]>(() => {
     const query = searchQuery.trim().toLowerCase();

@@ -15,6 +15,7 @@ import EmptyState from "@/components/ui/EmptyState";
 import { markdownToPlainText } from "@/lib/markdown";
 import { Breadcrumbs } from "@/components/layout/Breadcrumbs";
 import { useListUrlState } from "@/lib/useListUrlState";
+import { readTrackedReport } from "@/lib/trackedReport";
 import { motion } from "framer-motion";
 import { PublicListSkeleton, SkListRows } from "@/components/ui/skeleton";
 import { sectionReveal } from "@/lib/animations";
@@ -66,6 +67,18 @@ function IssuesTrackerContent() {
   // "Track your report" — a visitor types the DEF id from their
   // confirmation and jumps straight to that issue. No sign-in needed.
   const [trackId, setTrackId] = useState("");
+  // The ID remembered after the visitor's own /report submission
+  // (retention audit TOP 5 #4) — prefills the box and offers a one-tap
+  // "Track DEF-X again" chip.
+  const [storedTrackId, setStoredTrackId] = useState<string | null>(null);
+
+  useEffect(() => {
+    const stored = readTrackedReport();
+    if (stored) {
+      setStoredTrackId(stored.id);
+      setTrackId(stored.id);
+    }
+  }, []);
 
   const submitTrackLookup = (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
@@ -195,6 +208,18 @@ function IssuesTrackerContent() {
             No sign-in needed — the ID is on your confirmation after reporting.
           </p>
         </form>
+
+        {storedTrackId && trackId.trim().toUpperCase() !== storedTrackId && (
+          <div className="-mt-5 mb-8">
+            <button
+              type="button"
+              onClick={() => router.push(`/issues/${encodeURIComponent(storedTrackId)}`)}
+              className="text-sm font-semibold text-primary hover:underline"
+            >
+              Track {storedTrackId} again →
+            </button>
+          </div>
+        )}
 
         <div className="mb-8 flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
           <div className="sm:max-w-[34rem]">

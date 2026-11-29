@@ -3,7 +3,8 @@
 import { useState, FormEvent, useEffect, ChangeEvent, useCallback, useRef } from "react";
 import Link from "next/link";
 import dynamic from "next/dynamic";
-import { AlertTriangle, Camera, CheckCircle, ClipboardList, Crosshair, ShieldCheck, UploadCloud, X } from "lucide-react";
+import { AlertTriangle, Camera, Check, CheckCircle, ClipboardList, Copy, Crosshair, ShieldCheck, UploadCloud, X } from "lucide-react";
+import { rememberTrackedReport } from "@/lib/trackedReport";
 import { createSupabaseClient } from "@/lib/supabase/client";
 import { toast } from "react-hot-toast";
 import Image from "next/image";
@@ -96,6 +97,19 @@ export default function ReportPage() {
   // Set on a successful online submit — the panel below shows the report
   // ID so the visitor can track it. It survives the form being cleared.
   const [submittedDefectId, setSubmittedDefectId] = useState<string | null>(null);
+  const [copiedId, setCopiedId] = useState(false);
+
+  const copyTrackingId = async () => {
+    if (!submittedDefectId) return;
+    try {
+      await navigator.clipboard.writeText(submittedDefectId);
+      setCopiedId(true);
+      toast.success("Tracking ID copied.");
+      window.setTimeout(() => setCopiedId(false), 2000);
+    } catch {
+      toast.error("Copy failed — select the ID and copy it by hand.");
+    }
+  };
 
   // Duplicate warning: similar open defects in the same zone — same
   // category matches on type or title; a similar title also matches
@@ -569,6 +583,10 @@ export default function ReportPage() {
 
       const defectId = await submitReportImmediately(dataPayload, selectedPhotos, turnstileValue, honeypotValue);
       setSubmittedDefectId(defectId);
+      // Remember the report on this device so the tracker prefills, the
+      // homepage shows "Your report", and the detail page can flag status
+      // changes (retention audit TOP 5 #4).
+      rememberTrackedReport(defectId);
 
       toast.success("Defect successfully reported! Thank you for your vigilance.", { duration: 6000 });
       clearFormDraft();
@@ -673,7 +691,15 @@ export default function ReportPage() {
                 <span className="rounded border border-soft bg-bg px-2 py-0.5 font-mono text-sm font-bold text-textDefault">
                   {submittedDefectId}
                 </span>{" "}
-                — keep it to check the status later.
+                <button
+                  type="button"
+                  onClick={copyTrackingId}
+                  className="ml-1 inline-flex items-center gap-1 rounded-md border border-soft bg-bg px-2 py-0.5 text-xs font-bold text-textDefault transition-colors hover:border-primary hover:text-primary"
+                >
+                  {copiedId ? <Check size={13} /> : <Copy size={13} />}
+                  {copiedId ? "Copied" : "Copy ID"}
+                </button>{" "}
+                — keep it to check the status later. We saved it on this device too, so the tracker will remember it for you.
               </p>
               <div className="mt-3 flex flex-wrap gap-3">
                 <Link href={`/issues/${submittedDefectId}`} className="text-sm font-bold text-primary hover:underline">
@@ -686,7 +712,10 @@ export default function ReportPage() {
             </div>
             <button
               type="button"
-              onClick={() => setSubmittedDefectId(null)}
+              onClick={() => {
+                setSubmittedDefectId(null);
+                setCopiedId(false);
+              }}
               className="rounded-md p-1 text-text3 transition-colors hover:text-textDefault"
               aria-label="Dismiss confirmation"
             >

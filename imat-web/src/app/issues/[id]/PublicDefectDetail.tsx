@@ -1,11 +1,14 @@
 "use client";
 
-import { Camera, Clock, History, ImageOff, MapPin, Ruler } from "lucide-react";
+import { useEffect, useState } from "react";
+import { Camera, Clock, History, ImageOff, MapPin, Ruler, X } from "lucide-react";
 import Link from "next/link";
 import { formatDistanceToNow } from "date-fns";
 import { Breadcrumbs } from "@/components/layout/Breadcrumbs";
 import BackLink from "@/components/layout/BackLink";
 import DefectStatusBadge from "@/components/defects/DefectStatusBadge";
+import { publicStatusMeta } from "@/lib/defects";
+import { markTrackedReportSeen, readTrackedReport } from "@/lib/trackedReport";
 import DefectTimeline, { type TimelineEntry } from "@/components/defects/DefectTimeline";
 import ShareButton from "@/components/ui/ShareButton";
 import optimizeCloudinaryUrl from "@/lib/cloudinary";
@@ -56,6 +59,25 @@ export default function PublicDefectDetail({
 }) {
   const canonicalUrl =
     typeof window !== "undefined" ? `${window.location.origin}/issues/${defect.id}` : `/issues/${defect.id}`;
+
+  // "Status changed since you last looked" (retention audit TOP 5 #4) —
+  // only for the visitor's own remembered report. First view of the
+  // detail page records the status silently; a later visit with a
+  // different status shows the banner until dismissed, which records
+  // the new status so it does not reappear.
+  const [statusChange, setStatusChange] = useState<{ from: string; to: string } | null>(null);
+  useEffect(() => {
+    const tracked = readTrackedReport();
+    if (!tracked || tracked.id !== defect.id) return;
+    if (tracked.lastSeenStatus === null) {
+      markTrackedReportSeen(defect.id, defect.status);
+      return;
+    }
+    if (tracked.lastSeenStatus !== defect.status) {
+      setStatusChange({ from: tracked.lastSeenStatus, to: defect.status });
+    }
+  }, [defect.id, defect.status]);
+
   return (
     <div className="mx-auto min-h-screen max-w-4xl px-4 py-12 sm:px-6">
       <BackLink href="/issues" label="Issue Tracker" className="mb-4" />
@@ -63,6 +85,31 @@ export default function PublicDefectDetail({
         items={[{ label: "Issue Tracker", href: "/issues" }, { label: defect.id }]}
         className="mb-8"
       />
+
+      {statusChange && (
+        <div role="status" className="mb-6 flex items-start gap-3 rounded-lg border border-warning/40 bg-warning/10 p-4 text-sm text-textDefault">
+          <div className="min-w-0 flex-1">
+            <strong className="block font-black">Status changed since you last looked</strong>
+            <span className="text-text2">
+              Your report {defect.id} moved from{" "}
+              <strong className="text-textDefault">{publicStatusMeta(statusChange.from).label}</strong>{" "}
+              to{" "}
+              <strong className="text-textDefault">{publicStatusMeta(statusChange.to).label}</strong>.
+            </span>
+          </div>
+          <button
+            type="button"
+            onClick={() => {
+              markTrackedReportSeen(defect.id, defect.status);
+              setStatusChange(null);
+            }}
+            className="shrink-0 rounded-md p-1 text-text3 transition-colors hover:text-textDefault"
+            aria-label="Dismiss status change notice"
+          >
+            <X size={16} />
+          </button>
+        </div>
+      )}
 
       <div className="card overflow-hidden">
         <div className="border-b border-soft p-5 sm:p-7">
@@ -106,7 +153,7 @@ export default function PublicDefectDetail({
               >
                 Get directions →
               </DirectionsButton>
-              <Link href="/map" className="font-semibold text-text2 hover:text-primary hover:underline">
+              <Link href={`/map?defect=${encodeURIComponent(defect.id)}`} className="font-semibold text-text2 hover:text-primary hover:underline">
                 View on campus map
               </Link>
             </div>
