@@ -408,6 +408,8 @@ export default function AnalyticsCharts() {
               <a href="/api/analytics/export" className={exportChip} title="Download the analytics summary as a CSV">
                 Analytics CSV
               </a>
+              {/* A file download, not page navigation — <a> is correct here. */}
+              {/* eslint-disable-next-line @next/next/no-html-link-for-pages */}
               <a href="/api/defects/export" className={exportChip} title="Download every defect as a CSV">
                 Defects CSV
               </a>

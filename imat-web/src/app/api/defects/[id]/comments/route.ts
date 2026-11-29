@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
+import { createHash, randomUUID } from "crypto";
 import { createSupabaseClient } from "@/lib/supabase/server";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 import { enforceRateLimit } from "@/lib/serverRateLimit";
@@ -198,6 +199,16 @@ export async function POST(
     // No session — a visitor comment.
   }
 
+  // A visitor post gets a delete token: the raw token goes back to that
+  // browser once, only its SHA-256 hash is stored. Member posts keep
+  // delete_token_hash null — members delete by account.
+  let deleteToken: string | null = null;
+  let deleteTokenHash: string | null = null;
+  if (!authorId) {
+    deleteToken = randomUUID();
+    deleteTokenHash = createHash("sha256").update(deleteToken).digest("hex");
+  }
+
   // Replies: the parent must be a visible public comment on this same
   // defect. Threads stay one level deep — replying to a reply attaches
   // to the top-level parent instead.
@@ -227,6 +238,7 @@ export async function POST(
       is_public: true,
       is_hidden: false,
       parent_comment_id: parentCommentId,
+      delete_token_hash: deleteTokenHash,
     })
     .select(COMMENT_SELECT)
     .single();
@@ -236,5 +248,12 @@ export async function POST(
     return NextResponse.json({ error: "Failed to post the comment." }, { status: 500 });
   }
 
-  return NextResponse.json({ ok: true, comment: inserted }, { status: 201 });
+  // A visitor gets a one-time delete token back with the posted comment
+  // (member posts keep delete_token_hash null — members delete by
+  // account). Only the SHA-256 hash is stored; the raw token is never
+  // returned by any GET.
+  return NextResponse.json(
+    { ok: true, comment: inserted, ...(deleteToken ? { deleteToken } : {}) },
+    { status: 201 },
+  );
 }

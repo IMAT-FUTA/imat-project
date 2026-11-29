@@ -1,12 +1,13 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { EyeOff, MessageSquare, Reply, Send, ThumbsDown, ThumbsUp, Trash2, X } from "lucide-react";
+import { EllipsisVertical, EyeOff, MessageSquare, Reply, Send, ThumbsDown, ThumbsUp, Trash2, X } from "lucide-react";
 import { formatDistanceToNow } from "date-fns";
 import { toast } from "react-hot-toast";
 import { createSupabaseClient } from "@/lib/supabase/client";
 import { isAdminOrOwner, isMemberAuthor } from "@/lib/access";
 import { VISITOR_REACTOR_TOKEN_KEY } from "@/lib/commentReactions";
+import { dropDeleteToken, loadDeleteTokens, saveDeleteToken } from "@/lib/commentDeleteTokens";
 import { chunkCommentBody } from "@/lib/commentChunks";
 import ConfirmDialog from "@/components/ui/ConfirmDialog";
 
@@ -58,6 +59,12 @@ export default function PublicComments({ defectId }: { defectId: string }) {
   const [hideBusyId, setHideBusyId] = useState<string | null>(null);
   const [commentToDelete, setCommentToDelete] = useState<string | null>(null);
   const [deleting, setDeleting] = useState(false);
+  // Delete tokens this browser holds (commentId -> token), from
+  // localStorage. A visitor only sees Delete in the menu for comments
+  // they posted from this browser.
+  const [deleteTokens, setDeleteTokens] = useState<Record<string, string>>({});
+  // The kebab menu (⋮) open on one comment at a time.
+  const [openMenuId, setOpenMenuId] = useState<string | null>(null);
   const [replyTo, setReplyTo] = useState<{ id: string; authorName: string } | null>(null);
   const [replyBody, setReplyBody] = useState("");
   const [replyPosting, setReplyPosting] = useState(false);
@@ -109,6 +116,17 @@ export default function PublicComments({ defectId }: { defectId: string }) {
     [],
   );
 
+  // Escape closes the open kebab menu; outside clicks close it via the
+  // transparent backdrop rendered under the menu.
+  useEffect(() => {
+    if (!openMenuId) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setOpenMenuId(null);
+    };
+    document.addEventListener("keydown", onKeyDown);
+    return () => document.removeEventListener("keydown", onKeyDown);
+  }, [openMenuId]);
+
   const loadComments = async (token: string) => {
     try {
       const res = await fetch(
@@ -126,6 +144,7 @@ export default function PublicComments({ defectId }: { defectId: string }) {
     const init = async () => {
       const token = getOrCreateReactorToken();
       setReactorToken(token);
+      setDeleteTokens(loadDeleteTokens());
       const supabase = createSupabaseClient();
       const {
         data: { session },
@@ -149,6 +168,11 @@ export default function PublicComments({ defectId }: { defectId: string }) {
   const canHide = isMemberAuthor(viewerRole);
   const canDelete = (comment: PublicComment) =>
     viewerId !== null && (viewerId === comment.author_id || isAdminOrOwner(viewerRole));
+  // A visitor can delete a comment they posted from this browser — the
+  // token issued at post time is the only proof, and it lives here.
+  const canDeleteWithToken = (comment: PublicComment) => Boolean(deleteTokens[comment.id]);
+  const hasMenuActions = (comment: PublicComment) =>
+    canDelete(comment) || canDeleteWithToken(comment) || canHide;
 
   const parentName = (comment: PublicComment) =>
     comments.find((c) => c.id === comment.parent_comment_id)?.author_name ?? null;
@@ -182,13 +206,21 @@ export default function PublicComments({ defectId }: { defectId: string }) {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ name: cleanName, body: cleanBody }),
       });
-      const json = (await res.json().catch(() => null)) as { error?: string; comment?: PublicComment } | null;
+      const json = (await res.json().catch(() => null)) as { error?: string; comment?: PublicComment; deleteToken?: string } | null;
       if (!res.ok) {
         setFormError(json?.error ?? "Failed to post the comment.");
         return;
       }
       if (json?.comment) {
         setComments((prev) => [...prev, { ...json.comment, up: 0, down: 0, mine: null } as PublicComment]);
+        // A visitor post returns a one-time delete token — keep it in
+        // this browser so the kebab menu offers Delete on this comment.
+        if (json.deleteToken) {
+          const id = json.comment.id;
+          const token = json.deleteToken;
+          saveDeleteToken(id, token);
+          setDeleteTokens((prev) => ({ ...prev, [id]: token }));
+        }
       } else {
         await loadComments(reactorToken);
       }
@@ -217,13 +249,19 @@ export default function PublicComments({ defectId }: { defectId: string }) {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ name: cleanName, body: cleanBody, parentId: replyTo.id }),
       });
-      const json = (await res.json().catch(() => null)) as { error?: string; comment?: PublicComment } | null;
+      const json = (await res.json().catch(() => null)) as { error?: string; comment?: PublicComment; deleteToken?: string } | null;
       if (!res.ok) {
         setReplyError(json?.error ?? "Failed to post the reply.");
         return;
       }
       if (json?.comment) {
         setComments((prev) => [...prev, { ...json.comment, up: 0, down: 0, mine: null } as PublicComment]);
+        if (json.deleteToken) {
+          const id = json.comment.id;
+          const token = json.deleteToken;
+          saveDeleteToken(id, token);
+          setDeleteTokens((prev) => ({ ...prev, [id]: token }));
+        }
       } else {
         await loadComments(reactorToken);
       }
@@ -311,21 +349,42 @@ export default function PublicComments({ defectId }: { defectId: string }) {
 
   // Delete uses the in-app ConfirmDialog, NOT window.confirm: native
   // confirm() dialogs are suppressed in headless/cloud browsers and in
-  // the Android in-app WebView. RLS allows the author or owner/admin.
+  // the Android in-app WebView. The delete goes through the API route,
+  // which checks the signed-in author / owner / admin, or — for a
+  // visitor — the delete token this browser holds for the comment.
   // Deleting a parent removes its replies too (DB cascade); the local
   // list drops them in the same step so the thread reads right away.
   const deleteComment = async (commentId: string) => {
     setDeleting(true);
-    const supabase = createSupabaseClient();
-    const { error } = await supabase.from("defect_comments").delete().eq("id", commentId);
-    if (error) {
-      toast.error("Failed to delete the comment.");
-    } else {
+    try {
+      const token = deleteTokens[commentId] ?? null;
+      const res = await fetch(
+        `/api/defects/${encodeURIComponent(defectId)}/comments/${encodeURIComponent(commentId)}`,
+        {
+          method: "DELETE",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(token ? { deleteToken: token } : {}),
+        },
+      );
+      const json = (await res.json().catch(() => null)) as { error?: string } | null;
+      if (!res.ok) {
+        toast.error(json?.error ?? "Failed to delete the comment.");
+        return;
+      }
       setCommentToDelete(null);
       setComments((prev) => prev.filter((c) => c.id !== commentId && c.parent_comment_id !== commentId));
+      dropDeleteToken(commentId);
+      setDeleteTokens((prev) => {
+        const next = { ...prev };
+        delete next[commentId];
+        return next;
+      });
       toast.success("Comment deleted.");
+    } catch {
+      toast.error("Failed to delete the comment.");
+    } finally {
+      setDeleting(false);
     }
-    setDeleting(false);
   };
 
   const renderComment = (c: PublicComment, isReply: boolean) => {
@@ -359,8 +418,71 @@ export default function PublicComments({ defectId }: { defectId: string }) {
             </span>
           )}
         </span>
-        <span className="text-xs text-text3" title={new Date(c.created_at).toLocaleString()}>
-          {formatDistanceToNow(new Date(c.created_at), { addSuffix: true })}
+        <span className="flex items-center gap-1">
+          <span className="text-xs text-text3" title={new Date(c.created_at).toLocaleString()}>
+            {formatDistanceToNow(new Date(c.created_at), { addSuffix: true })}
+          </span>
+          {/* Comment actions live under a vertical 3-dot menu — no
+              Delete/Hide button sits on the card. The menu only appears
+              when this viewer has an action on this comment, so a
+              visitor looking at other people's comments sees nothing. */}
+          {hasMenuActions(c) && (
+            <span className="relative">
+              <button
+                type="button"
+                onClick={() => setOpenMenuId(openMenuId === c.id ? null : c.id)}
+                aria-label="Comment options"
+                aria-haspopup="menu"
+                aria-expanded={openMenuId === c.id}
+                className="inline-flex items-center rounded p-1 text-text3 transition-colors hover:bg-bg2 hover:text-primary"
+              >
+                <EllipsisVertical size={16} />
+              </button>
+              {openMenuId === c.id && (
+                <>
+                  <button
+                    type="button"
+                    aria-hidden="true"
+                    tabIndex={-1}
+                    onClick={() => setOpenMenuId(null)}
+                    className="fixed inset-0 z-10 cursor-default"
+                  />
+                  <div
+                    role="menu"
+                    className="absolute right-0 z-20 mt-1 w-40 overflow-hidden rounded-lg border border-soft bg-bg py-1 shadow-lg"
+                  >
+                    {canHide && (
+                      <button
+                        type="button"
+                        role="menuitem"
+                        onClick={() => {
+                          setOpenMenuId(null);
+                          toggleHidden(c);
+                        }}
+                        disabled={hideBusyId === c.id}
+                        className="flex w-full items-center gap-2 px-3 py-2 text-left text-xs font-bold text-textDefault transition-colors hover:bg-bg2 disabled:opacity-50"
+                      >
+                        <EyeOff size={12} /> {c.is_hidden ? "Unhide" : "Hide"}
+                      </button>
+                    )}
+                    {(canDelete(c) || canDeleteWithToken(c)) && (
+                      <button
+                        type="button"
+                        role="menuitem"
+                        onClick={() => {
+                          setOpenMenuId(null);
+                          setCommentToDelete(c.id);
+                        }}
+                        className="flex w-full items-center gap-2 px-3 py-2 text-left text-xs font-bold text-danger transition-colors hover:bg-bg2"
+                      >
+                        <Trash2 size={12} /> Delete
+                      </button>
+                    )}
+                  </div>
+                </>
+              )}
+            </span>
+          )}
         </span>
       </div>
       {isReply &&
@@ -430,25 +552,6 @@ export default function PublicComments({ defectId }: { defectId: string }) {
               <ThumbsDown size={12} fill={c.mine === "down" ? "currentColor" : "none"} /> {c.down}
             </button>
           </>
-        )}
-        {canHide && (
-          <button
-            type="button"
-            onClick={() => toggleHidden(c)}
-            disabled={hideBusyId === c.id}
-            className="inline-flex items-center gap-1 text-xs font-bold text-text3 transition-colors hover:text-primary disabled:opacity-50"
-          >
-            <EyeOff size={12} /> {c.is_hidden ? "Unhide" : "Hide"}
-          </button>
-        )}
-        {canDelete(c) && (
-          <button
-            type="button"
-            onClick={() => setCommentToDelete(c.id)}
-            className="inline-flex items-center gap-1 text-xs font-bold text-text3 transition-colors hover:text-danger"
-          >
-            <Trash2 size={12} /> Delete
-          </button>
         )}
       </div>
       {replyTo?.id === c.id && (

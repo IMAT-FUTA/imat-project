@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { createSupabaseClient } from "@/lib/supabase/client";
-import { Clock, MapPin, AlertTriangle, FileText, CheckCircle, Camera, Activity, ArrowUpCircle, Wrench, History, Pencil, UserCog, ClipboardList, Plus, X, UploadCloud, MessageSquare, Bell, BellOff, ChevronDown, ChevronUp, Send, Trash2, EyeOff } from "lucide-react";
+import { Clock, MapPin, AlertTriangle, FileText, CheckCircle, Camera, Activity, ArrowUpCircle, Wrench, History, Pencil, UserCog, ClipboardList, Plus, X, UploadCloud, MessageSquare, Bell, BellOff, ChevronDown, ChevronUp, Send, Trash2, EyeOff, EllipsisVertical } from "lucide-react";
 import Image from "next/image";
 import optimizeCloudinaryUrl from "@/lib/cloudinary";
 import { platformPublicId, validateImageFile } from "@/lib/validateImageFile";
@@ -216,10 +216,22 @@ export default function DefectDetailsPage() {
   const [commentToDelete, setCommentToDelete] = useState<string | null>(null);
   const [deletingComment, setDeletingComment] = useState(false);
   const [hideBusyId, setHideBusyId] = useState<string | null>(null);
+  // The kebab menu (⋮) open on one discussion comment at a time.
+  const [openMenuId, setOpenMenuId] = useState<string | null>(null);
   // Long bodies collapse to the first chunk; "Read more" reveals the
   // next chunk, "Show less" collapses back. Per-comment, component
   // state only.
   const [visibleChunks, setVisibleChunks] = useState<Record<string, number>>({});
+  // Escape closes the open kebab menu; outside clicks close it via the
+  // transparent backdrop rendered under the menu.
+  useEffect(() => {
+    if (!openMenuId) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setOpenMenuId(null);
+    };
+    document.addEventListener("keydown", onKeyDown);
+    return () => document.removeEventListener("keydown", onKeyDown);
+  }, [openMenuId]);
   const [following, setFollowing] = useState(false);
   const [followBusy, setFollowBusy] = useState(false);
 
@@ -642,19 +654,34 @@ export default function DefectDetailsPage() {
   // Delete uses the in-app ConfirmDialog, NOT window.confirm: native
   // confirm() dialogs are suppressed in headless/cloud browsers and in
   // the Android in-app WebView, so confirm() returns false and the delete
-  // silently never runs (bug found 2026-11-29 on DEF-7A3762).
+  // silently never runs (bug found 2026-11-29 on DEF-7A3762). The delete
+  // goes through the API route, which checks the signed-in author or
+  // owner/admin (members only — the discussion is member-only).
   const deleteComment = async (commentId: string) => {
     setDeletingComment(true);
-    const supabase = createSupabaseClient();
-    const { error } = await supabase.from("defect_comments").delete().eq("id", commentId);
-    if (error) {
+    try {
+      const res = await fetch(
+        `/api/defects/${encodeURIComponent(defectId)}/comments/${encodeURIComponent(commentId)}`,
+        {
+          method: "DELETE",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({}),
+        },
+      );
+      const json = (await res.json().catch(() => null)) as { error?: string } | null;
+      if (!res.ok) {
+        toast.error(json?.error ?? "Failed to delete the comment.");
+      } else {
+        setCommentToDelete(null);
+        const supabase = createSupabaseClient();
+        await loadComments(supabase);
+        toast.success("Comment deleted.");
+      }
+    } catch {
       toast.error("Failed to delete the comment.");
-    } else {
-      setCommentToDelete(null);
-      await loadComments(supabase);
-      toast.success("Comment deleted.");
+    } finally {
+      setDeletingComment(false);
     }
-    setDeletingComment(false);
   };
 
   // Hide/unhide a public comment (same route as the public page). Member
@@ -1198,9 +1225,85 @@ export default function DefectDetailsPage() {
                                       </span>
                                     )}
                                   </span>
-                                  <span className="text-xs text-text3" title={new Date(c.created_at).toLocaleString()}>
-                                    {formatDistanceToNow(new Date(c.created_at), { addSuffix: true })}
-                                    {c.updated_at !== c.created_at ? " · edited" : ""}
+                                  <span className="flex items-center gap-1">
+                                    <span className="text-xs text-text3" title={new Date(c.created_at).toLocaleString()}>
+                                      {formatDistanceToNow(new Date(c.created_at), { addSuffix: true })}
+                                      {c.updated_at !== c.created_at ? " · edited" : ""}
+                                    </span>
+                                    {/* Comment actions live under a vertical 3-dot menu — no
+                                        Edit/Hide/Delete button sits on the card. The menu
+                                        only appears when this member has an action here. */}
+                                    {(canManageComment || canHideComment) && (
+                                      <span className="relative">
+                                        <button
+                                          type="button"
+                                          onClick={() => setOpenMenuId(openMenuId === c.id ? null : c.id)}
+                                          aria-label="Comment options"
+                                          aria-haspopup="menu"
+                                          aria-expanded={openMenuId === c.id}
+                                          className="inline-flex items-center rounded p-1 text-text3 transition-colors hover:bg-bg2 hover:text-primary"
+                                        >
+                                          <EllipsisVertical size={16} />
+                                        </button>
+                                        {openMenuId === c.id && (
+                                          <>
+                                            <button
+                                              type="button"
+                                              aria-hidden="true"
+                                              tabIndex={-1}
+                                              onClick={() => setOpenMenuId(null)}
+                                              className="fixed inset-0 z-10 cursor-default"
+                                            />
+                                            <div
+                                              role="menu"
+                                              className="absolute right-0 z-20 mt-1 w-40 overflow-hidden rounded-lg border border-soft bg-bg py-1 shadow-lg"
+                                            >
+                                              {viewerId === c.author_id && (
+                                                <button
+                                                  type="button"
+                                                  role="menuitem"
+                                                  onClick={() => {
+                                                    setOpenMenuId(null);
+                                                    setEditingCommentId(c.id);
+                                                    setEditCommentBody(c.body);
+                                                  }}
+                                                  className="flex w-full items-center gap-2 px-3 py-2 text-left text-xs font-bold text-textDefault transition-colors hover:bg-bg2"
+                                                >
+                                                  <Pencil size={12} /> Edit
+                                                </button>
+                                              )}
+                                              {canHideComment && (
+                                                <button
+                                                  type="button"
+                                                  role="menuitem"
+                                                  onClick={() => {
+                                                    setOpenMenuId(null);
+                                                    toggleHideComment(c);
+                                                  }}
+                                                  disabled={hideBusyId === c.id}
+                                                  className="flex w-full items-center gap-2 px-3 py-2 text-left text-xs font-bold text-textDefault transition-colors hover:bg-bg2 disabled:opacity-50"
+                                                >
+                                                  <EyeOff size={12} /> {c.isHidden ? "Unhide" : "Hide"}
+                                                </button>
+                                              )}
+                                              {canManageComment && (
+                                                <button
+                                                  type="button"
+                                                  role="menuitem"
+                                                  onClick={() => {
+                                                    setOpenMenuId(null);
+                                                    setCommentToDelete(c.id);
+                                                  }}
+                                                  className="flex w-full items-center gap-2 px-3 py-2 text-left text-xs font-bold text-danger transition-colors hover:bg-bg2"
+                                                >
+                                                  <Trash2 size={12} /> Delete
+                                                </button>
+                                              )}
+                                            </div>
+                                          </>
+                                        )}
+                                      </span>
+                                    )}
                                   </span>
                                 </div>
                                 {c.parentCommentId && (
@@ -1254,38 +1357,6 @@ export default function DefectDetailsPage() {
                                       >
                                         {fullyShown ? "Show less" : "Read more"}
                                       </button>
-                                    )}
-                                    {(canManageComment || canHideComment) && (
-                                      <div className="mt-2 flex gap-3">
-                                        {viewerId === c.author_id && (
-                                          <button
-                                            type="button"
-                                            onClick={() => { setEditingCommentId(c.id); setEditCommentBody(c.body); }}
-                                            className="inline-flex items-center gap-1 text-xs font-bold text-text3 hover:text-primary transition-colors"
-                                          >
-                                            <Pencil size={12} /> Edit
-                                          </button>
-                                        )}
-                                        {canHideComment && (
-                                          <button
-                                            type="button"
-                                            onClick={() => toggleHideComment(c)}
-                                            disabled={hideBusyId === c.id}
-                                            className="inline-flex items-center gap-1 text-xs font-bold text-text3 hover:text-primary transition-colors disabled:opacity-50"
-                                          >
-                                            <EyeOff size={12} /> {c.isHidden ? "Unhide" : "Hide"}
-                                          </button>
-                                        )}
-                                        {canManageComment && (
-                                          <button
-                                            type="button"
-                                            onClick={() => setCommentToDelete(c.id)}
-                                            className="inline-flex items-center gap-1 text-xs font-bold text-text3 hover:text-danger transition-colors"
-                                          >
-                                            <Trash2 size={12} /> Delete
-                                          </button>
-                                        )}
-                                      </div>
                                     )}
                                   </>
                                 )}
