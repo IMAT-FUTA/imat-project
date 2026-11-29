@@ -14,12 +14,15 @@ import { STATUS_LABEL,  boardCategory } from "@/lib/defects";
 type DefectRecord = {
   id: string;
   title: string;
+  description: string;
   category: string;
   severity: number;
   status: string;
   created_at: string;
   location_lat: number | null;
   location_lng: number | null;
+  campus_zone_id: string | null;
+  reported_by: string | null;
   campus_zones: { name: string } | null;
   assignee: { full_name: string } | null; // Officer assigned
 };
@@ -31,6 +34,11 @@ export default function InternalDefectsLogPage() {
   const [filterSeverity, setFilterSeverity] = useState("all");
   const [minSeverity, setMinSeverity] = useState<number | null>(null);
   const [activeStatus, setActiveStatus] = useState("all");
+  const [filterCategory, setFilterCategory] = useState("all");
+  const [filterZone, setFilterZone] = useState("all");
+  const [mineOnly, setMineOnly] = useState(false);
+  const [currentUserId, setCurrentUserId] = useState<string | null>(null);
+  const [zones, setZones] = useState<Array<{ id: string; name: string }>>([]);
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
@@ -49,17 +57,22 @@ export default function InternalDefectsLogPage() {
   useEffect(() => {
     const fetchInternalDefects = async () => {
       const supabase = createSupabaseClient();
+      const { data: { session } } = await supabase.auth.getSession();
+      setCurrentUserId(session?.user?.id ?? null);
       const { data, error } = await supabase
         .from("defects")
         .select(`
           id, 
           title, 
+          description,
           category, 
           severity, 
           status, 
           created_at, 
           location_lat, 
           location_lng,
+          campus_zone_id,
+          reported_by,
           campus_zones(name),
           assignee:users!defects_assigned_to_fkey(full_name) 
         `)
@@ -68,6 +81,8 @@ export default function InternalDefectsLogPage() {
       if (data && !error) {
         setDefects(data as unknown as DefectRecord[]);
       }
+      const { data: zoneRows } = await supabase.from("campus_zones").select("id, name").order("name");
+      setZones((zoneRows ?? []) as Array<{ id: string; name: string }>);
       setLoading(false);
     };
 
@@ -98,6 +113,7 @@ export default function InternalDefectsLogPage() {
         (d) =>
           d.id.toLowerCase().includes(search.toLowerCase()) ||
           d.title.toLowerCase().includes(search.toLowerCase()) ||
+          (d.description ?? "").toLowerCase().includes(search.toLowerCase()) ||
           d.campus_zones?.name.toLowerCase().includes(search.toLowerCase()),
       ),
     [defects, search],
@@ -121,6 +137,9 @@ export default function InternalDefectsLogPage() {
   const filteredDefects = searchedDefects.filter((d) => {
     if (activeStatus !== "all" && d.status !== activeStatus) return false;
     if (minSeverity !== null && d.severity < minSeverity) return false;
+    if (mineOnly && d.reported_by !== currentUserId) return false;
+    if (filterCategory !== "all" && d.category !== filterCategory) return false;
+    if (filterZone !== "all" && d.campus_zone_id !== filterZone) return false;
     if (filterSeverity === "all") return true;
     return d.severity === parseInt(filterSeverity);
   });
@@ -147,7 +166,7 @@ export default function InternalDefectsLogPage() {
 
          <div className="glass-panel mb-6 flex flex-col gap-4 rounded-xl p-4 md:flex-row">
             <div className="flex-grow flex items-center gap-3 rounded-lg border border-soft bg-surfaceStrong px-4 py-2">
-            <ExpandableSearch placeholder="Search defect IDs, titles, or zones..." value={search} onChange={setSearch} className="w-full" />
+            <ExpandableSearch placeholder="Search defect IDs, titles, descriptions, or zones..." value={search} onChange={setSearch} className="w-full" />
             </div>
             <div className="flex min-w-[200px] items-center gap-3 rounded-lg border border-soft bg-surfaceStrong px-4 py-2">
                <Filter size={18} className="text-text3" />
@@ -164,6 +183,47 @@ export default function InternalDefectsLogPage() {
                  ))}
                </select>
             </div>
+         </div>
+
+         <div className="glass-panel mb-6 flex flex-col gap-4 rounded-xl p-4 md:flex-row md:items-center">
+            <div className="flex min-w-[180px] flex-1 items-center gap-3 rounded-lg border border-soft bg-surfaceStrong px-4 py-2">
+               <Filter size={18} className="text-text3" />
+               <select
+                 value={filterCategory}
+                 onChange={e => setFilterCategory(e.target.value)}
+                 aria-label="Filter by category"
+                 className="w-full bg-transparent border-none focus:outline-none text-textDefault text-sm font-mono appearance-none"
+               >
+                 <option value="all">All Categories</option>
+                 <option value="drainage">Drainage</option>
+                 <option value="road">Roads</option>
+                 <option value="walkway">Walkways</option>
+                 <option value="structure">Structures</option>
+                 <option value="other">Other</option>
+               </select>
+            </div>
+            <div className="flex min-w-[180px] flex-1 items-center gap-3 rounded-lg border border-soft bg-surfaceStrong px-4 py-2">
+               <Filter size={18} className="text-text3" />
+               <select
+                 value={filterZone}
+                 onChange={e => setFilterZone(e.target.value)}
+                 aria-label="Filter by campus zone"
+                 className="w-full bg-transparent border-none focus:outline-none text-textDefault text-sm font-mono appearance-none"
+               >
+                 <option value="all">All Zones</option>
+                 {zones.map((z) => (
+                   <option key={z.id} value={z.id}>{z.name}</option>
+                 ))}
+               </select>
+            </div>
+            <button
+              type="button"
+              onClick={() => setMineOnly((v) => !v)}
+              aria-pressed={mineOnly}
+              className={`shrink-0 rounded-lg border px-4 py-2 text-sm font-bold transition-colors ${mineOnly ? "border-primary bg-primary/10 text-primary" : "border-soft bg-surfaceStrong text-textDefault hover:border-primary"}`}
+            >
+              My defects only
+            </button>
          </div>
 
          {minSeverity !== null && (

@@ -1,10 +1,11 @@
 "use client";
 
-import { Camera, Clock, ImageOff, MapPin, Ruler } from "lucide-react";
+import { Camera, Clock, History, ImageOff, MapPin, Ruler } from "lucide-react";
 import Link from "next/link";
 import { formatDistanceToNow } from "date-fns";
 import { Breadcrumbs } from "@/components/layout/Breadcrumbs";
 import DefectStatusBadge from "@/components/defects/DefectStatusBadge";
+import DefectTimeline, { type TimelineEntry } from "@/components/defects/DefectTimeline";
 import optimizeCloudinaryUrl from "@/lib/cloudinary";
 
 // Public read-only defect detail view. Shows only public information:
@@ -40,9 +41,11 @@ function getStatusBadge(status: string) {
 export default function PublicDefectDetail({
   defect,
   linkedEvidence,
+  history,
 }: {
   defect: PublicDefect;
   linkedEvidence: LinkedEvidence[];
+  history: TimelineEntry[];
 }) {
   return (
     <div className="mx-auto min-h-screen max-w-4xl px-4 py-12 sm:px-6">
@@ -153,6 +156,18 @@ export default function PublicDefectDetail({
               </div>
             </div>
           )}
+
+          <div>
+            <h2 className="mb-3 flex items-center gap-2 text-xs font-mono uppercase tracking-wider text-text3">
+              <History size={14} /> Status history
+            </h2>
+            <DefectTimeline
+              entries={history}
+              createdAt={defect.created_at}
+              reporterName={null}
+              showDetails={false}
+            />
+          </div>
 
           <div className="flex flex-col gap-3 sm:flex-row">
             <Link

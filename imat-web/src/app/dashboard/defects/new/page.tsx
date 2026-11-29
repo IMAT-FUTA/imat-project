@@ -2,6 +2,7 @@
 
 import { useState, useEffect } from "react";
 import { useRouter } from "next/navigation";
+import Link from "next/link";
 import { createSupabaseClient } from "@/lib/supabase/client";
 import { logActivityEvent } from "@/lib/activity/logEvent";
 import { toast } from "react-hot-toast";
@@ -11,17 +12,10 @@ import Image from "next/image";
 import { sanitizeMultilineText, sanitizePlainText, sanitizeNumericText } from "@/lib/inputSanitizer";
 import { boardCategory } from "@/lib/defects";
 import { severityLabel } from "@/lib/severity";
+import { DEFECT_CATEGORIES, DEFECT_TYPES } from "@/lib/defectOptions";
+import { findSimilarDefects, type SimilarCandidate, type SimilarMatch } from "@/lib/defects/findSimilar";
 
 type Zone = { id: string; name: string };
-
-const CATEGORIES = ["drainage", "road", "walkway", "structure", "other"];
-const DEFECT_TYPES: Record<string, string[]> = {
-  drainage: ["Blocked Grate", "Damaged Interlocking", "Overgrown Culvert", "Collapsed Drain"],
-  road: ["Pothole", "Cracked Surface", "Edge Failure", "Asphalt Bleeding"],
-  walkway: ["Eroded Corridor", "Cracked Concrete", "Uneven Pavers", "Waterlogged Path"],
-  structure: ["Wall Crack", "Roof Leak", "Exposed Rebar", "Foundation Settlement"],
-  other: ["Unspecified"]
-};
 
 export default function NewAssessmentPage() {
   const router = useRouter();
@@ -54,6 +48,39 @@ export default function NewAssessmentPage() {
   const [selectedPhotos, setSelectedPhotos] = useState<File[]>([]);
   const [photoPreviews, setPhotoPreviews] = useState<string[]>([]);
   const [uploadingPhotos, setUploadingPhotos] = useState(false);
+
+  // Duplicate warning: similar open defects in the same category + zone.
+  const [similar, setSimilar] = useState<SimilarMatch[]>([]);
+  const [similarDismissed, setSimilarDismissed] = useState(false);
+
+  useEffect(() => {
+    if (title.trim().length < 4 || !campusZoneId) {
+      setSimilar([]);
+      return;
+    }
+    setSimilarDismissed(false);
+    const timer = window.setTimeout(async () => {
+      const { data } = await supabase
+        .from("defects")
+        .select("id, title, category, defect_type, status, campus_zone_id, campus_zones(name)")
+        .eq("category", category)
+        .eq("campus_zone_id", campusZoneId)
+        .neq("status", "resolved")
+        .order("created_at", { ascending: false })
+        .limit(10);
+      const candidates = ((data ?? []) as unknown as Array<Omit<SimilarCandidate, "zoneName"> & { campus_zones: { name: string } | null }>).map((d) => ({
+        ...d,
+        zoneName: d.campus_zones?.name ?? null,
+      }));
+      setSimilar(
+        findSimilarDefects(
+          { title, category, defect_type: defectType, campus_zone_id: campusZoneId },
+          candidates,
+        ),
+      );
+    }, 500);
+    return () => window.clearTimeout(timer);
+  }, [title, category, defectType, campusZoneId, supabase]);
 
   useEffect(() => {
     async function init() {
@@ -357,7 +384,7 @@ export default function NewAssessmentPage() {
                 value={category}
                 onChange={e => setCategory(e.target.value)}
               >
-                {CATEGORIES.map(c => <option key={c} value={c}>{boardCategory(c) ?? "Other"}</option>)}
+                {DEFECT_CATEGORIES.map(c => <option key={c} value={c}>{boardCategory(c) ?? "Other"}</option>)}
               </select>
             </div>
 
@@ -427,9 +454,36 @@ export default function NewAssessmentPage() {
           </div>
         </section>
 
+        {similar.length > 0 && !similarDismissed && (
+          <div role="alert" className="rounded-xl border border-warning/40 bg-warning/10 p-4 sm:p-5">
+            <p className="font-bold text-textDefault">Similar open report{similar.length > 1 ? "s" : ""} already exist{similar.length > 1 ? "" : "s"}</p>
+            <p className="mt-1 text-sm text-text2">
+              Check these first — your report may already be on record. If it is a different issue, carry on below.
+            </p>
+            <ul className="mt-3 space-y-2">
+              {similar.map((d) => (
+                <li key={d.id}>
+                  <Link href={`/dashboard/defects/${d.id}`} className="text-sm font-semibold text-primary hover:underline">
+                    {d.title}
+                  </Link>
+                  <span className="ml-2 text-xs text-text3">
+                    {d.id} · {d.defect_type} · {d.zoneName ?? "Unknown zone"} · {d.status.replace(/_/g, " ")}
+                  </span>
+                </li>
+              ))}
+            </ul>
+            <button
+              type="button"
+              onClick={() => setSimilarDismissed(true)}
+              className="mt-3 text-sm font-bold text-textDefault underline hover:text-primary"
+            >
+              This is a different issue — continue
+            </button>
+          </div>
+        )}
+
         <section className="space-y-6">
-          <h2 className="text-lg font-bold text-textDefault">Photographic evidence</h2>
-           <div>
+          <h2 className="text-lg font-bold text-textDefault">Photographic evidence</h2>           <div>
               <label className="block font-bold text-textDefault mb-2 uppercase tracking-wide font-mono text-xs">Photographic Evidence ({photoPreviews.length}/4) — optional</label>
               <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
                  {photoPreviews.map((preview, idx) => (

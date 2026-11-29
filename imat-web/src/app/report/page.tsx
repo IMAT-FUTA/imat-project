@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, FormEvent, useEffect, ChangeEvent, useCallback, useRef } from "react";
+import Link from "next/link";
 import { AlertTriangle, Camera, CheckCircle, ClipboardList, Crosshair, MapPin, ShieldCheck, UploadCloud, X } from "lucide-react";
 import { createSupabaseClient } from "@/lib/supabase/client";
 import { toast } from "react-hot-toast";
@@ -8,6 +9,7 @@ import Image from "next/image";
 import { enqueueReportUpload, getQueuedUploadCount, QueuedReportPayload, setTurnstileTokenForNextQueuedUpload } from "@/lib/reportUploadQueue";
 import { Breadcrumbs } from "@/components/layout/Breadcrumbs";
 import { sanitizeMultilineText, sanitizePlainText } from "@/lib/inputSanitizer";
+import { findSimilarDefects, type SimilarCandidate, type SimilarMatch } from "@/lib/defects/findSimilar";
 import TurnstileWidget from "@/components/security/TurnstileWidget";
 import ConfirmDialog from "@/components/ui/ConfirmDialog";
 import { TURNSTILE_DEV_BYPASS_TOKEN, isTurnstileDevBypassEnabled } from "@/lib/turnstile";
@@ -64,6 +66,46 @@ export default function ReportPage() {
   const [turnstileToken, setTurnstileToken] = useState("");
   const [honeypot, setHoneypot] = useState("");
   const prefillApplied = useRef(false);
+
+  // Duplicate warning: similar open defects in the same category (+ zone).
+  const [similar, setSimilar] = useState<SimilarMatch[]>([]);
+  const [similarDismissed, setSimilarDismissed] = useState(false);
+
+  useEffect(() => {
+    if (draft.title.trim().length < 4) {
+      setSimilar([]);
+      return;
+    }
+    setSimilarDismissed(false);
+    const timer = window.setTimeout(async () => {
+      const supabase = createSupabaseClient();
+      let query = supabase
+        .from("defects")
+        .select("id, title, category, defect_type, status, campus_zone_id, campus_zones(name)")
+        .eq("category", draft.category)
+        .neq("status", "resolved")
+        .order("created_at", { ascending: false })
+        .limit(10);
+      if (draft.campus_zone_id) query = query.eq("campus_zone_id", draft.campus_zone_id);
+      const { data } = await query;
+      const candidates = ((data ?? []) as unknown as Array<Omit<SimilarCandidate, "zoneName"> & { campus_zones: { name: string } | null }>).map((d) => ({
+        ...d,
+        zoneName: d.campus_zones?.name ?? null,
+      }));
+      setSimilar(
+        findSimilarDefects(
+          {
+            title: draft.title,
+            category: draft.category,
+            defect_type: draft.defect_type,
+            campus_zone_id: draft.campus_zone_id || null,
+          },
+          candidates,
+        ),
+      );
+    }, 500);
+    return () => window.clearTimeout(timer);
+  }, [draft.title, draft.category, draft.defect_type, draft.campus_zone_id]);
 
   const category = draft.category;
 
@@ -731,6 +773,34 @@ export default function ReportPage() {
             </div>
           </div>
         </section>
+
+        {similar.length > 0 && !similarDismissed && (
+          <div role="alert" className="rounded-lg border border-warning/40 bg-warning/10 p-4 sm:p-5">
+            <p className="font-bold text-textDefault">This issue may already be reported</p>
+            <p className="mt-1 text-sm text-text2">
+              Similar open report{similar.length > 1 ? "s" : ""} exist{similar.length > 1 ? "" : "s"} — check them before submitting, so the same issue is not reported twice. If yours is different, carry on below.
+            </p>
+            <ul className="mt-3 space-y-2">
+              {similar.map((d) => (
+                <li key={d.id}>
+                  <Link href={`/issues/${d.id}`} className="text-sm font-semibold text-primary hover:underline">
+                    {d.title}
+                  </Link>
+                  <span className="ml-2 text-xs text-text3">
+                    {d.id} · {d.defect_type} · {d.zoneName ?? "Unknown zone"} · {d.status.replace(/_/g, " ")}
+                  </span>
+                </li>
+              ))}
+            </ul>
+            <button
+              type="button"
+              onClick={() => setSimilarDismissed(true)}
+              className="mt-3 text-sm font-bold text-textDefault underline hover:text-primary"
+            >
+              Mine is different — continue
+            </button>
+          </div>
+        )}
 
         <section className="rounded-lg border border-borderDark bg-bg p-4 sm:p-5">
           <div className="mb-6 flex items-center gap-3">

@@ -23,6 +23,7 @@ type Defect = {
   status: string;
   created_at: string;
   photos: string[] | null;
+  campus_zone_id: string | null;
   campus_zones: { name: string } | null;
 };
 
@@ -31,6 +32,9 @@ export default function IssuesTrackerPage() {
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState("");
   const [activeStatus, setActiveStatus] = useState("all");
+  const [filterCategory, setFilterCategory] = useState("all");
+  const [filterZone, setFilterZone] = useState("all");
+  const [zones, setZones] = useState<Array<{ id: string; name: string }>>([]);
 
   useEffect(() => {
     const fetchDefects = async () => {
@@ -45,6 +49,7 @@ export default function IssuesTrackerPage() {
           status,
           created_at,
           photos,
+          campus_zone_id,
           campus_zones(name)
         `)
         .order("created_at", { ascending: false });
@@ -52,6 +57,8 @@ export default function IssuesTrackerPage() {
       if (data && !error) {
         setDefects(data as unknown as Defect[]);
       }
+      const { data: zoneRows } = await supabase.from("campus_zones").select("id, name").order("name");
+      setZones((zoneRows ?? []) as Array<{ id: string; name: string }>);
       setLoading(false);
     };
 
@@ -93,10 +100,13 @@ export default function IssuesTrackerPage() {
 
   const filteredDefects = useMemo(
     () =>
-      activeStatus === "all"
-        ? searchedDefects
-        : searchedDefects.filter((d) => publicStatusGroup(d.status) === activeStatus),
-    [searchedDefects, activeStatus],
+      searchedDefects.filter((d) => {
+        if (activeStatus !== "all" && publicStatusGroup(d.status) !== activeStatus) return false;
+        if (filterCategory !== "all" && d.category !== filterCategory) return false;
+        if (filterZone !== "all" && d.campus_zone_id !== filterZone) return false;
+        return true;
+      }),
+    [searchedDefects, activeStatus, filterCategory, filterZone],
   );
 
   return (
@@ -142,6 +152,45 @@ export default function IssuesTrackerPage() {
             className="w-full sm:w-[22rem]"
           />
         </div>
+
+        <div className="mb-8 flex flex-col gap-3 sm:flex-row">
+          <select
+            value={filterCategory}
+            onChange={(e) => setFilterCategory(e.target.value)}
+            aria-label="Filter by category"
+            className="rounded-lg border border-soft bg-surfaceStrong px-4 py-2 text-sm text-textDefault focus:border-primary focus:outline-none"
+          >
+            <option value="all">All categories</option>
+            <option value="drainage">Drainage</option>
+            <option value="road">Roads</option>
+            <option value="walkway">Walkways</option>
+            <option value="structure">Structures</option>
+            <option value="other">Other</option>
+          </select>
+          <select
+            value={filterZone}
+            onChange={(e) => setFilterZone(e.target.value)}
+            aria-label="Filter by campus zone"
+            className="rounded-lg border border-soft bg-surfaceStrong px-4 py-2 text-sm text-textDefault focus:border-primary focus:outline-none"
+          >
+            <option value="all">All zones</option>
+            {zones.map((z) => (
+              <option key={z.id} value={z.id}>{z.name}</option>
+            ))}
+          </select>
+          {(filterCategory !== "all" || filterZone !== "all") && (
+            <button
+              type="button"
+              onClick={() => {
+                setFilterCategory("all");
+                setFilterZone("all");
+              }}
+              className="text-left text-sm font-semibold text-primary hover:underline sm:self-center"
+            >
+              Clear filters
+            </button>
+          )}
+        </div>
       </motion.div>
 
       <motion.div
@@ -160,12 +209,14 @@ export default function IssuesTrackerPage() {
             title="No issues match"
             body={search || activeStatus !== "all" ? "Try a different search or status filter." : "No issues have been reported yet."}
             action={
-              (search || activeStatus !== "all") ? (
+              (search || activeStatus !== "all" || filterCategory !== "all" || filterZone !== "all") ? (
                 <button
                   type="button"
                   onClick={() => {
                     setSearch("");
                     setActiveStatus("all");
+                    setFilterCategory("all");
+                    setFilterZone("all");
                   }}
                   className="text-sm font-semibold text-primary hover:underline"
                 >

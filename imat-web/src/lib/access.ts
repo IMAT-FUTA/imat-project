@@ -38,6 +38,33 @@ export function canManageSocialLinks(role: string | null | undefined) {
   return hasRole(role, socialLinksManagerRoles);
 }
 
+// Defect lifecycle: who may move a defect through its statuses, edit its
+// core facts, record assessments, or reassign it. The status set is the
+// enforcement point — the server actions in
+// app/dashboard/defects/[id]/actions.ts check these, and the defects RLS
+// UPDATE policy mirrors the status set (see migration
+// 20261129_defect_update_role_gate.sql).
+export const defectStatusRoles = ["owner", "admin", "technical_officer", "field_officer", "works_dept"] as const;
+export const defectEditRoles = ["owner", "admin", "technical_officer"] as const;
+export const defectAssessRoles = ["owner", "admin", "technical_officer", "field_officer"] as const;
+export const defectReassignRoles = ["owner", "admin", "technical_officer"] as const;
+
+export function canUpdateDefectStatus(role: string | null | undefined) {
+  return hasRole(role, defectStatusRoles);
+}
+
+export function canEditDefect(role: string | null | undefined) {
+  return hasRole(role, defectEditRoles);
+}
+
+export function canAssessDefect(role: string | null | undefined) {
+  return hasRole(role, defectAssessRoles);
+}
+
+export function canReassignDefect(role: string | null | undefined) {
+  return hasRole(role, defectReassignRoles);
+}
+
 // Application review (accept/reject) and direct invites are owner/admin
 // only. The applications list itself is viewable by every member; the
 // page gates the review controls on this same helper.

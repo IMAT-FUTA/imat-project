@@ -1,10 +1,12 @@
 import { createSupabaseClient } from "@/lib/supabase/server";
+import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 import { notFound } from "next/navigation";
 import { buildPageMetadata } from "@/lib/seo";
 import PublicDefectDetail, {
   type LinkedEvidence,
   type PublicDefect,
 } from "./PublicDefectDetail";
+import type { TimelineEntry } from "@/components/defects/DefectTimeline";
 
 export const dynamic = "force-dynamic";
 
@@ -30,9 +32,29 @@ async function loadDefect(defectId: string) {
     .order("sort_order", { ascending: true })
     .order("created_at", { ascending: false });
 
+  // The public timeline shows statuses + dates only — notes and officer
+  // names are internal. It is read with the service-role client because
+  // the defect_history RLS read policy requires a signed-in member.
+  const admin = createSupabaseAdminClient();
+  const { data: historyRows } = await admin
+    .from("defect_history")
+    .select("id, old_status, new_status, changed_at")
+    .eq("defect_id", defectId)
+    .order("changed_at", { ascending: false });
+
   return {
     defect: data as unknown as PublicDefect,
     linkedEvidence: (evidence ?? []) as LinkedEvidence[],
+    history: ((historyRows ?? []) as Array<{ id: string; old_status: string | null; new_status: string; changed_at: string }>).map(
+      (r): TimelineEntry => ({
+        id: r.id,
+        oldStatus: r.old_status,
+        newStatus: r.new_status,
+        note: null,
+        changedAt: r.changed_at,
+        changerName: null,
+      }),
+    ),
   };
 }
 
@@ -68,5 +90,5 @@ export default async function PublicDefectDetailPage({ params }: { params: Promi
   // a generic page — a real issue page always carries its own title.
   if (!loaded) notFound();
 
-  return <PublicDefectDetail defect={loaded.defect} linkedEvidence={loaded.linkedEvidence} />;
+  return <PublicDefectDetail defect={loaded.defect} linkedEvidence={loaded.linkedEvidence} history={loaded.history} />;
 }

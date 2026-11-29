@@ -732,9 +732,10 @@ CREATE POLICY "Admins can manage site social links" ON site_social_links FOR ALL
 DROP POLICY IF EXISTS "Public can view defects" ON defects;
 DROP POLICY IF EXISTS "Public can insert defects" ON defects;
 DROP POLICY IF EXISTS "Members can update defects" ON defects;
+DROP POLICY IF EXISTS "Defect officers can update defects" ON defects;
 CREATE POLICY "Public can view defects" ON defects FOR SELECT USING (true);
 CREATE POLICY "Public can insert defects" ON defects FOR INSERT WITH CHECK (true);
-CREATE POLICY "Members can update defects" ON defects FOR UPDATE USING (auth.uid() IS NOT NULL);
+CREATE POLICY "Defect officers can update defects" ON defects FOR UPDATE USING (get_my_role() IN ('owner', 'admin', 'technical_officer', 'field_officer', 'works_dept'));
 
 DROP POLICY IF EXISTS "Public can view evidence gallery" ON evidence_gallery;
 DROP POLICY IF EXISTS "Evidence gallery editors can manage evidence" ON evidence_gallery;

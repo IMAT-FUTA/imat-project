@@ -2,17 +2,27 @@
 
 import { useEffect, useState } from "react";
 import { createSupabaseClient } from "@/lib/supabase/client";
-import { Clock, MapPin, AlertTriangle, FileText, CheckCircle, Camera, Activity, ArrowUpCircle, Wrench } from "lucide-react";
+import { Clock, MapPin, AlertTriangle, FileText, CheckCircle, Camera, Activity, ArrowUpCircle, Wrench, History, Pencil, UserCog, ClipboardList, Plus, X, UploadCloud } from "lucide-react";
 import Image from "next/image";
 import optimizeCloudinaryUrl from "@/lib/cloudinary";
 import { formatDistanceToNow } from "date-fns";
 import { toast } from "react-hot-toast";
-import { logActivityEvent } from "@/lib/activity/logEvent";
 import { useParams } from "next/navigation";
 import { Breadcrumbs } from "@/components/layout/Breadcrumbs";
 import Link from "next/link";
-import { severityBadgeText } from "@/lib/severity";
+import { severityBadgeText, severityLabel } from "@/lib/severity";
 import { STATUS_LABEL } from "@/lib/defects";
+import { DEFECT_TYPES, DEFECT_CATEGORIES } from "@/lib/defectOptions";
+import { boardCategory } from "@/lib/defects";
+import { canAssessDefect, canEditDefect, canReassignDefect, canUpdateDefectStatus } from "@/lib/access";
+import DefectTimeline, { type TimelineEntry } from "@/components/defects/DefectTimeline";
+import {
+  addAssessment,
+  addDefectPhotos,
+  reassignDefect,
+  updateDefectDetails,
+  updateDefectStatus,
+} from "./actions";
 
 type DetailedDefect = {
   id: string;
@@ -27,10 +37,30 @@ type DetailedDefect = {
   photos: string[];
   location_lat: number | null;
   location_lng: number | null;
+  campus_zone_id: string | null;
+  reported_by: string | null;
+  assigned_to: string | null;
   campus_zones: { name: string } | null;
   assignee: { full_name: string, role: string } | null;
   reporter: { full_name: string } | null;
 };
+
+type AssessmentRow = {
+  id: string;
+  field_notes: string;
+  recommendations: string | null;
+  measurement_data: { affected_area?: string } | null;
+  photos: string[] | null;
+  created_at: string;
+  assessment_date: string;
+  officer_id: string;
+  officerName: string | null;
+};
+
+type OfficerRow = { id: string; full_name: string; role: string };
+type ZoneRow = { id: string; name: string };
+
+const OFFICER_ROLES = ["field_officer", "technical_officer", "works_dept", "admin", "owner"];
 
 export default function DefectDetailsPage() {
   const params = useParams<{ id: string }>();
@@ -40,6 +70,87 @@ export default function DefectDetailsPage() {
   const [loading, setLoading] = useState(true);
   const [updating, setUpdating] = useState(false);
 
+  // Current viewer (for role gates).
+  const [viewerId, setViewerId] = useState<string | null>(null);
+  const [viewerRole, setViewerRole] = useState<string | null>(null);
+
+  // Lifecycle data.
+  const [history, setHistory] = useState<TimelineEntry[]>([]);
+  const [assessments, setAssessments] = useState<AssessmentRow[]>([]);
+  const [officers, setOfficers] = useState<OfficerRow[]>([]);
+  const [zones, setZones] = useState<ZoneRow[]>([]);
+
+  // Status change with a required note.
+  const [pendingStatus, setPendingStatus] = useState<string | null>(null);
+  const [statusNote, setStatusNote] = useState("");
+
+  // Edit details.
+  const [editOpen, setEditOpen] = useState(false);
+  const [editTitle, setEditTitle] = useState("");
+  const [editDescription, setEditDescription] = useState("");
+  const [editCategory, setEditCategory] = useState("drainage");
+  const [editType, setEditType] = useState("");
+  const [editZone, setEditZone] = useState("");
+  const [editArea, setEditArea] = useState("");
+  const [editSeverity, setEditSeverity] = useState(3);
+
+  // Reassign.
+  const [reassignTo, setReassignTo] = useState("");
+
+  // Add photos.
+  const [newPhotos, setNewPhotos] = useState<File[]>([]);
+  const [newPhotoPreviews, setNewPhotoPreviews] = useState<string[]>([]);
+  const [uploadingPhotos, setUploadingPhotos] = useState(false);
+
+  // Follow-up assessment.
+  const [asmtOpen, setAsmtOpen] = useState(false);
+  const [asmtNotes, setAsmtNotes] = useState("");
+  const [asmtRecommendations, setAsmtRecommendations] = useState("");
+  const [asmtArea, setAsmtArea] = useState("");
+  const [asmtPhotos, setAsmtPhotos] = useState<File[]>([]);
+  const [asmtPhotoPreviews, setAsmtPhotoPreviews] = useState<string[]>([]);
+
+  const loadHistory = async (supabase: ReturnType<typeof createSupabaseClient>) => {
+    const { data } = await supabase
+      .from("defect_history")
+      .select("id, old_status, new_status, notes, changed_at, changed_by")
+      .eq("defect_id", defectId)
+      .order("changed_at", { ascending: false });
+    const rows = (data ?? []) as Array<{ id: string; old_status: string | null; new_status: string; notes: string | null; changed_at: string; changed_by: string | null }>;
+    const changerIds = [...new Set(rows.map((r) => r.changed_by).filter(Boolean))] as string[];
+    const names: Record<string, string> = {};
+    if (changerIds.length > 0) {
+      const { data: users } = await supabase.from("users").select("id, full_name").in("id", changerIds);
+      for (const u of (users ?? []) as Array<{ id: string; full_name: string }>) names[u.id] = u.full_name;
+    }
+    setHistory(
+      rows.map((r) => ({
+        id: r.id,
+        oldStatus: r.old_status,
+        newStatus: r.new_status,
+        note: r.notes,
+        changedAt: r.changed_at,
+        changerName: r.changed_by ? (names[r.changed_by] ?? null) : null,
+      })),
+    );
+  };
+
+  const loadAssessments = async (supabase: ReturnType<typeof createSupabaseClient>) => {
+    const { data } = await supabase
+      .from("assessments")
+      .select("id, field_notes, recommendations, measurement_data, photos, created_at, assessment_date, officer_id")
+      .eq("defect_id", defectId)
+      .order("created_at", { ascending: false });
+    const rows = (data ?? []) as Array<Omit<AssessmentRow, "officerName">>;
+    const officerIds = [...new Set(rows.map((r) => r.officer_id))] as string[];
+    const names: Record<string, string> = {};
+    if (officerIds.length > 0) {
+      const { data: users } = await supabase.from("users").select("id, full_name").in("id", officerIds);
+      for (const u of (users ?? []) as Array<{ id: string; full_name: string }>) names[u.id] = u.full_name;
+    }
+    setAssessments(rows.map((r) => ({ ...r, officerName: names[r.officer_id] ?? null })));
+  };
+
   useEffect(() => {
     const fetchDefectDetails = async () => {
       if (!defectId) {
@@ -48,6 +159,17 @@ export default function DefectDetailsPage() {
       }
 
       const supabase = createSupabaseClient();
+      const { data: { session } } = await supabase.auth.getSession();
+      if (session?.user?.id) {
+        setViewerId(session.user.id);
+        const { data: profile } = await supabase
+          .from("users")
+          .select("role")
+          .eq("id", session.user.id)
+          .single();
+        setViewerRole(profile?.role ?? null);
+      }
+
       const { data, error } = await supabase
         .from("defects")
         .select(`
@@ -68,6 +190,17 @@ export default function DefectDetailsPage() {
           .order("sort_order", { ascending: true })
           .order("created_at", { ascending: false });
         setLinkedEvidence((evidence ?? []) as Array<{ id: string; title: string; description: string; before_image_url: string; after_image_url: string | null; before_caption?: string | null; after_caption?: string | null }>);
+        await loadHistory(supabase);
+        await loadAssessments(supabase);
+        const { data: officerRows } = await supabase
+          .from("users")
+          .select("id, full_name, role")
+          .eq("status", "active")
+          .in("role", OFFICER_ROLES)
+          .order("full_name", { ascending: true });
+        setOfficers((officerRows ?? []) as OfficerRow[]);
+        const { data: zoneRows } = await supabase.from("campus_zones").select("id, name").order("name");
+        setZones((zoneRows ?? []) as ZoneRow[]);
       } else {
         console.error("Defect details load failed.");
       }
@@ -75,6 +208,7 @@ export default function DefectDetailsPage() {
     };
 
     fetchDefectDetails();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [defectId]);
 
   if (loading) {
@@ -86,48 +220,179 @@ export default function DefectDetailsPage() {
     );
   }
 
-  const handleUpdateStatus = async (newStatus: string) => {
-    if (!defect) return;
-    setUpdating(true);
-    const supabase = createSupabaseClient();
-    const previousStatus = defect.status;
-    
-    // Check if transition is valid or required
-    if (defect.status === newStatus) {
-       toast("Defect is already in this state.");
-       setUpdating(false);
-       return;
+  const canChangeStatus = canUpdateDefectStatus(viewerRole);
+  const canEdit = canEditDefect(viewerRole);
+  const canReassign = canReassignDefect(viewerRole);
+  const canAssess = canAssessDefect(viewerRole);
+  const canAddPhotos = Boolean(viewerId && (defect?.reported_by === viewerId || canChangeStatus));
+
+  const confirmStatusChange = async () => {
+    if (!defect || !pendingStatus) return;
+    if (!statusNote.trim()) {
+      toast.error("Add a short note explaining the status change.");
+      return;
     }
-
-    const { error } = await supabase
-       .from("defects")
-       .update({ status: newStatus })
-       .eq("id", defect.id);
-
-    if (error) {
-       console.error("Error updating status.");
-       toast.error("Failed to update status. Check logs.");
+    setUpdating(true);
+    const result = await updateDefectStatus(defect.id, pendingStatus, statusNote.trim());
+    if (!result.ok) {
+      toast.error(result.error ?? "Failed to update status.");
     } else {
-       const { data: { session } } = await supabase.auth.getSession();
-       if (session?.user?.id) {
-         await logActivityEvent(supabase, {
-           eventType: "defect_status_updated",
-           entityType: "defect",
-           entityId: defect.id,
-           title: `Updated defect ${defect.id} status to ${newStatus}`,
-           actorId: session.user.id,
-           details: {
-             oldStatus: previousStatus,
-             newStatus,
-           },
-           isRelevant: true,
-         });
-       }
-
-       setDefect({ ...defect, status: newStatus });
-       toast.success(`Defect updated to ${newStatus.replace(/_/g, ' ')}!`);
+      setDefect({ ...defect, status: pendingStatus });
+      setPendingStatus(null);
+      setStatusNote("");
+      const supabase = createSupabaseClient();
+      await loadHistory(supabase);
+      toast.success(`Defect updated to ${pendingStatus.replace(/_/g, " ")}!`);
     }
     setUpdating(false);
+  };
+
+  const openEdit = () => {
+    if (!defect) return;
+    setEditTitle(defect.title);
+    setEditDescription(defect.description);
+    setEditCategory(defect.category);
+    setEditType(defect.defect_type);
+    setEditZone(defect.campus_zone_id ?? "");
+    setEditArea(defect.affected_area_sqm != null ? String(defect.affected_area_sqm) : "");
+    setEditSeverity(defect.severity);
+    setEditOpen(true);
+  };
+
+  const saveEdit = async () => {
+    if (!defect) return;
+    setUpdating(true);
+    const result = await updateDefectDetails(defect.id, {
+      title: editTitle,
+      description: editDescription,
+      category: editCategory,
+      defect_type: editType,
+      campus_zone_id: editZone,
+      affected_area_sqm: editArea,
+      severity: editSeverity,
+    });
+    if (!result.ok) {
+      toast.error(result.error ?? "Failed to save the defect.");
+    } else {
+      setDefect({
+        ...defect,
+        title: editTitle,
+        description: editDescription,
+        category: editCategory,
+        defect_type: editType,
+        campus_zone_id: editZone,
+        affected_area_sqm: editArea ? parseFloat(editArea) : null,
+        severity: editSeverity,
+        campus_zones: zones.find((z) => z.id === editZone)
+          ? { name: zones.find((z) => z.id === editZone)!.name }
+          : defect.campus_zones,
+      });
+      setEditOpen(false);
+      toast.success("Defect details saved.");
+    }
+    setUpdating(false);
+  };
+
+  const submitReassign = async () => {
+    if (!defect || !reassignTo) return;
+    setUpdating(true);
+    const result = await reassignDefect(defect.id, reassignTo);
+    if (!result.ok) {
+      toast.error(result.error ?? "Failed to reassign defect.");
+    } else {
+      const officer = officers.find((o) => o.id === reassignTo);
+      setDefect({
+        ...defect,
+        assigned_to: reassignTo,
+        assignee: officer ? { full_name: officer.full_name, role: officer.role } : defect.assignee,
+      });
+      setReassignTo("");
+      const supabase = createSupabaseClient();
+      await loadHistory(supabase);
+      toast.success(`Defect reassigned to ${officer?.full_name ?? "the officer"}.`);
+    }
+    setUpdating(false);
+  };
+
+  const uploadFilesToCloudinary = async (files: File[]): Promise<string[]> => {
+    const cloudName = process.env.NEXT_PUBLIC_CLOUDINARY_CLOUD_NAME;
+    const uploadPreset = process.env.NEXT_PUBLIC_CLOUDINARY_UPLOAD_PRESET_PHOTOS;
+    if (!cloudName || !uploadPreset) {
+      throw new Error("Photo upload is not configured (Cloudinary settings missing).");
+    }
+    const urls: string[] = [];
+    for (const file of files) {
+      const formData = new FormData();
+      formData.append("file", file);
+      formData.append("upload_preset", uploadPreset);
+      const res = await fetch(`https://api.cloudinary.com/v1_1/${cloudName}/image/upload`, {
+        method: "POST",
+        body: formData,
+      });
+      if (!res.ok) throw new Error("Upload failed");
+      const data = await res.json();
+      urls.push(data.secure_url);
+    }
+    return urls;
+  };
+
+  const submitAddPhotos = async () => {
+    if (!defect || newPhotos.length === 0) return;
+    setUploadingPhotos(true);
+    try {
+      const urls = await uploadFilesToCloudinary(newPhotos);
+      const result = await addDefectPhotos(defect.id, urls);
+      if (!result.ok) {
+        toast.error(result.error ?? "Failed to add photos.");
+      } else {
+        setDefect({ ...defect, photos: [...(defect.photos ?? []), ...urls] });
+        newPhotoPreviews.forEach((p) => URL.revokeObjectURL(p));
+        setNewPhotos([]);
+        setNewPhotoPreviews([]);
+        toast.success(`${urls.length} photo(s) added.`);
+      }
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Failed to upload photos.");
+    } finally {
+      setUploadingPhotos(false);
+    }
+  };
+
+  const submitAssessment = async () => {
+    if (!defect) return;
+    if (!asmtNotes.trim()) {
+      toast.error("Field notes are required.");
+      return;
+    }
+    setUpdating(true);
+    try {
+      const urls = asmtPhotos.length > 0 ? await uploadFilesToCloudinary(asmtPhotos) : [];
+      const result = await addAssessment(defect.id, {
+        fieldNotes: asmtNotes,
+        recommendations: asmtRecommendations,
+        affectedArea: asmtArea,
+        photos: urls,
+      });
+      if (!result.ok) {
+        toast.error(result.error ?? "Failed to save the assessment.");
+      } else {
+        if (asmtArea) setDefect({ ...defect, affected_area_sqm: parseFloat(asmtArea) });
+        setAsmtNotes("");
+        setAsmtRecommendations("");
+        setAsmtArea("");
+        asmtPhotoPreviews.forEach((p) => URL.revokeObjectURL(p));
+        setAsmtPhotos([]);
+        setAsmtPhotoPreviews([]);
+        setAsmtOpen(false);
+        const supabase = createSupabaseClient();
+        await loadAssessments(supabase);
+        toast.success("Follow-up assessment recorded.");
+      }
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Failed to upload photos.");
+    } finally {
+      setUpdating(false);
+    }
   };
 
   if (!defect) {
@@ -181,8 +446,69 @@ export default function DefectDetailsPage() {
               <div className="flex flex-col items-start text-left md:items-end md:text-right shrink-0">
                  <div className="text-[10px] text-text3 font-mono uppercase tracking-wider mb-1">Structural Severity</div>
                  <span className={`px-3 py-1.5 rounded font-bold font-mono text-sm border ${defect.severity >= 5 ? "bg-danger/20 text-danger border-danger/30" : defect.severity === 4 ? "bg-warning/20 text-warning border-warning/30" : "bg-bg3 text-text2 border-soft"}`}>{severityBadgeText(defect.severity)}</span>
+                 {canEdit && !editOpen && (
+                   <button
+                     type="button"
+                     onClick={openEdit}
+                     className="mt-3 inline-flex items-center gap-1.5 rounded-lg border border-soft px-3 py-1.5 text-xs font-bold text-textDefault hover:border-primary hover:text-primary transition-colors"
+                   >
+                     <Pencil size={13} /> Edit details
+                   </button>
+                 )}
               </div>
             </div>
+
+            {editOpen && (
+              <div className="mt-6 rounded-lg border border-soft bg-bg p-4 space-y-4 sm:p-5">
+                <h3 className="text-sm font-bold text-textDefault">Edit defect details</h3>
+                <div>
+                  <label htmlFor="edit-title" className="mb-1 block text-xs font-bold uppercase tracking-wider text-text3">Title</label>
+                  <input id="edit-title" type="text" maxLength={120} value={editTitle} onChange={(e) => setEditTitle(e.target.value)} className="w-full rounded-lg border border-soft bg-bg2 p-3 text-sm text-textDefault focus:border-primary focus:outline-none" />
+                </div>
+                <div>
+                  <label htmlFor="edit-description" className="mb-1 block text-xs font-bold uppercase tracking-wider text-text3">Description</label>
+                  <textarea id="edit-description" rows={4} maxLength={4000} value={editDescription} onChange={(e) => setEditDescription(e.target.value)} className="w-full rounded-lg border border-soft bg-bg2 p-3 text-sm text-textDefault focus:border-primary focus:outline-none resize-none" />
+                </div>
+                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                  <div>
+                    <label htmlFor="edit-category" className="mb-1 block text-xs font-bold uppercase tracking-wider text-text3">Category</label>
+                    <select id="edit-category" value={editCategory} onChange={(e) => { setEditCategory(e.target.value); setEditType(DEFECT_TYPES[e.target.value][0]); }} className="w-full rounded-lg border border-soft bg-bg2 p-3 text-sm text-textDefault focus:border-primary focus:outline-none">
+                      {DEFECT_CATEGORIES.map((c) => <option key={c} value={c}>{boardCategory(c) ?? "Other"}</option>)}
+                    </select>
+                  </div>
+                  <div>
+                    <label htmlFor="edit-type" className="mb-1 block text-xs font-bold uppercase tracking-wider text-text3">Defect type</label>
+                    <select id="edit-type" value={editType} onChange={(e) => setEditType(e.target.value)} className="w-full rounded-lg border border-soft bg-bg2 p-3 text-sm text-textDefault focus:border-primary focus:outline-none">
+                      {DEFECT_TYPES[editCategory].map((t) => <option key={t} value={t}>{t}</option>)}
+                    </select>
+                  </div>
+                  <div>
+                    <label htmlFor="edit-zone" className="mb-1 block text-xs font-bold uppercase tracking-wider text-text3">Campus zone</label>
+                    <select id="edit-zone" value={editZone} onChange={(e) => setEditZone(e.target.value)} className="w-full rounded-lg border border-soft bg-bg2 p-3 text-sm text-textDefault focus:border-primary focus:outline-none">
+                      {zones.map((z) => <option key={z.id} value={z.id}>{z.name}</option>)}
+                    </select>
+                  </div>
+                  <div>
+                    <label htmlFor="edit-severity" className="mb-1 block text-xs font-bold uppercase tracking-wider text-text3">Severity (1–5)</label>
+                    <select id="edit-severity" value={editSeverity} onChange={(e) => setEditSeverity(Number(e.target.value))} className="w-full rounded-lg border border-soft bg-bg2 p-3 text-sm text-textDefault focus:border-primary focus:outline-none">
+                      {[1, 2, 3, 4, 5].map((level) => <option key={level} value={level}>Level {level} — {severityLabel(level)}</option>)}
+                    </select>
+                  </div>
+                </div>
+                <div>
+                  <label htmlFor="edit-area" className="mb-1 block text-xs font-bold uppercase tracking-wider text-text3">Affected area (m²)</label>
+                  <input id="edit-area" type="number" step="0.1" min="0" value={editArea} onChange={(e) => setEditArea(e.target.value)} className="w-full rounded-lg border border-soft bg-bg2 p-3 text-sm text-textDefault focus:border-primary focus:outline-none" />
+                </div>
+                <div className="flex flex-wrap gap-3">
+                  <button type="button" onClick={saveEdit} disabled={updating} className="rounded-lg bg-primary px-4 py-2 text-sm font-bold text-white hover:brightness-110 transition-colors disabled:opacity-50">
+                    {updating ? "Saving…" : "Save changes"}
+                  </button>
+                  <button type="button" onClick={() => setEditOpen(false)} className="rounded-lg border border-soft px-4 py-2 text-sm font-bold text-textDefault hover:border-text3 transition-colors">
+                    Cancel
+                  </button>
+                </div>
+              </div>
+            )}
          </div>
 
          {/* MAIN CONTENT GRID */}
@@ -243,6 +569,29 @@ export default function DefectDetailsPage() {
                            )}
                          </div>
                        </div>
+                       {canReassign && (
+                         <div className="mt-3 flex gap-2">
+                           <select
+                             value={reassignTo}
+                             onChange={(e) => setReassignTo(e.target.value)}
+                             aria-label="Reassign to officer"
+                             className="min-w-0 flex-1 rounded-lg border border-soft bg-bg2 p-2 text-sm text-textDefault focus:border-primary focus:outline-none"
+                           >
+                             <option value="">Reassign to…</option>
+                             {officers.map((o) => (
+                               <option key={o.id} value={o.id}>{o.full_name} ({o.role.replace(/_/g, " ")})</option>
+                             ))}
+                           </select>
+                           <button
+                             type="button"
+                             onClick={submitReassign}
+                             disabled={!reassignTo || updating}
+                             className="shrink-0 rounded-lg bg-primary/10 px-3 py-2 text-xs font-bold text-primary hover:bg-primary/20 transition-colors disabled:opacity-50"
+                           >
+                             <UserCog size={14} className="inline -mt-0.5 mr-1" />Assign
+                           </button>
+                         </div>
+                       )}
                      </div>
                   </div>
                </div>
@@ -254,6 +603,17 @@ export default function DefectDetailsPage() {
                  ) : (
                    <p className="text-sm text-text3">Affected area not recorded.</p>
                  )}
+               </div>
+
+               <div>
+                 <h3 className="text-xs font-mono uppercase tracking-wider text-text3 mb-3 border-b border-soft pb-1 flex items-center gap-2">
+                   <History size={14} /> Status History
+                 </h3>
+                 <DefectTimeline
+                   entries={history}
+                   createdAt={defect.created_at}
+                   reporterName={defect.reporter?.full_name ?? null}
+                 />
                </div>
             </div>
 
@@ -290,6 +650,176 @@ export default function DefectDetailsPage() {
                   ) : (
                     <div className="text-sm text-text3 italic p-8 text-center bg-bg rounded-lg border border-dashed border-soft">
                       No photographic evidence attached to this database record.
+                    </div>
+                  )}
+
+                  {canAddPhotos && (
+                    <div className="mt-4 rounded-lg border border-soft bg-bg p-4">
+                      <p className="mb-3 text-sm font-bold text-textDefault">Add follow-up photos</p>
+                      <div className="flex flex-wrap gap-3">
+                        {newPhotoPreviews.map((preview, idx) => (
+                          <div key={idx} className="relative h-20 w-20 overflow-hidden rounded-lg border border-soft bg-black">
+                            <Image src={preview} alt={`New photo ${idx + 1}`} fill className="object-cover" />
+                            <button
+                              type="button"
+                              aria-label={`Remove photo ${idx + 1}`}
+                              onClick={() => {
+                                URL.revokeObjectURL(newPhotoPreviews[idx]);
+                                setNewPhotos((prev) => prev.filter((_, i) => i !== idx));
+                                setNewPhotoPreviews((prev) => prev.filter((_, i) => i !== idx));
+                              }}
+                              className="absolute right-1 top-1 rounded-full bg-black/50 p-1 text-white hover:bg-danger"
+                            >
+                              <X size={12} />
+                            </button>
+                          </div>
+                        ))}
+                        {newPhotos.length < 4 && (
+                          <label className="flex h-20 w-20 cursor-pointer flex-col items-center justify-center rounded-lg border-2 border-dashed border-soft text-text3 transition-colors hover:border-primary hover:text-primary">
+                            <UploadCloud size={18} />
+                            <span className="mt-1 text-[10px] font-mono uppercase">Upload</span>
+                            <input
+                              type="file"
+                              accept="image/jpeg, image/png, image/webp"
+                              multiple
+                              className="hidden"
+                              onChange={(e) => {
+                                if (!e.target.files) return;
+                                const files = Array.from(e.target.files).slice(0, 4 - newPhotos.length);
+                                setNewPhotos((prev) => [...prev, ...files]);
+                                setNewPhotoPreviews((prev) => [...prev, ...files.map((f) => URL.createObjectURL(f))]);
+                                e.target.value = "";
+                              }}
+                            />
+                          </label>
+                        )}
+                      </div>
+                      {newPhotos.length > 0 && (
+                        <button
+                          type="button"
+                          onClick={submitAddPhotos}
+                          disabled={uploadingPhotos}
+                          className="mt-3 rounded-lg bg-primary px-4 py-2 text-sm font-bold text-white hover:brightness-110 transition-colors disabled:opacity-50"
+                        >
+                          {uploadingPhotos ? "Uploading…" : `Add ${newPhotos.length} photo(s)`}
+                        </button>
+                      )}
+                    </div>
+                  )}
+               </div>
+
+               <div>
+                  <h3 className="text-xs font-mono uppercase tracking-wider text-text3 mb-3 border-b border-soft pb-1 flex items-center gap-2">
+                    <ClipboardList size={14} /> Field Assessments{assessments.length > 0 ? ` (${assessments.length})` : ""}
+                  </h3>
+                  {assessments.length === 0 ? (
+                    <p className="rounded-lg border border-dashed border-soft bg-bg p-5 text-sm italic text-text3">
+                      No follow-up assessments yet — the original field notes above are the first record.
+                    </p>
+                  ) : (
+                    <div className="space-y-4">
+                      {assessments.map((a) => (
+                        <div key={a.id} className="rounded-lg border border-soft bg-bg p-4">
+                          <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+                            <span className="text-sm font-bold text-textDefault">{a.officerName ?? "Officer"}</span>
+                            <span className="text-xs text-text3">
+                              {new Date(a.assessment_date || a.created_at).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" })}
+                            </span>
+                          </div>
+                          <p className="whitespace-pre-wrap text-sm leading-relaxed text-text2">{a.field_notes}</p>
+                          {a.recommendations ? (
+                            <p className="mt-2 whitespace-pre-wrap text-sm leading-relaxed text-text2">
+                              <span className="font-bold text-textDefault">Recommendations: </span>{a.recommendations}
+                            </p>
+                          ) : null}
+                          {a.measurement_data?.affected_area ? (
+                            <p className="mt-2 text-xs font-mono text-text3">Affected area measured: {a.measurement_data.affected_area} m²</p>
+                          ) : null}
+                          {a.photos && a.photos.length > 0 && (
+                            <div className="mt-3 grid grid-cols-2 gap-3 sm:grid-cols-4">
+                              {a.photos.map((url, i) => (
+                                <a key={i} href={url} target="_blank" rel="noreferrer" className="relative block aspect-square overflow-hidden rounded-lg border border-soft bg-black">
+                                  <Image src={url.includes("res.cloudinary.com") ? optimizeCloudinaryUrl(url) : url} alt={`Assessment photo ${i + 1}`} fill className="object-cover" />
+                                </a>
+                              ))}
+                            </div>
+                          )}
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                  {canAssess && !asmtOpen && (
+                    <button
+                      type="button"
+                      onClick={() => setAsmtOpen(true)}
+                      className="mt-4 inline-flex items-center gap-2 rounded-lg border border-soft px-4 py-2 text-sm font-bold text-textDefault hover:border-primary hover:text-primary transition-colors"
+                    >
+                      <Plus size={15} /> Record follow-up assessment
+                    </button>
+                  )}
+                  {asmtOpen && (
+                    <div className="mt-4 space-y-4 rounded-lg border border-soft bg-bg p-4">
+                      <div>
+                        <label htmlFor="asmt-notes" className="mb-1 block text-xs font-bold uppercase tracking-wider text-text3">Field notes *</label>
+                        <textarea id="asmt-notes" rows={4} maxLength={4000} value={asmtNotes} onChange={(e) => setAsmtNotes(e.target.value)} placeholder="What did you find on this visit?" className="w-full resize-none rounded-lg border border-soft bg-bg2 p-3 text-sm text-textDefault placeholder-text3 focus:border-primary focus:outline-none" />
+                      </div>
+                      <div>
+                        <label htmlFor="asmt-recommendations" className="mb-1 block text-xs font-bold uppercase tracking-wider text-text3">Recommendations</label>
+                        <textarea id="asmt-recommendations" rows={2} maxLength={2000} value={asmtRecommendations} onChange={(e) => setAsmtRecommendations(e.target.value)} placeholder="What should happen next?" className="w-full resize-none rounded-lg border border-soft bg-bg2 p-3 text-sm text-textDefault placeholder-text3 focus:border-primary focus:outline-none" />
+                      </div>
+                      <div>
+                        <label htmlFor="asmt-area" className="mb-1 block text-xs font-bold uppercase tracking-wider text-text3">Affected area (m²)</label>
+                        <input id="asmt-area" type="number" step="0.1" min="0" value={asmtArea} onChange={(e) => setAsmtArea(e.target.value)} placeholder="Leave blank if not re-measured" className="w-full rounded-lg border border-soft bg-bg2 p-3 text-sm text-textDefault placeholder-text3 focus:border-primary focus:outline-none" />
+                      </div>
+                      <div>
+                        <span className="mb-1 block text-xs font-bold uppercase tracking-wider text-text3">Photos ({asmtPhotos.length}/4)</span>
+                        <div className="flex flex-wrap gap-3">
+                          {asmtPhotoPreviews.map((preview, idx) => (
+                            <div key={idx} className="relative h-20 w-20 overflow-hidden rounded-lg border border-soft bg-black">
+                              <Image src={preview} alt={`Assessment photo ${idx + 1}`} fill className="object-cover" />
+                              <button
+                                type="button"
+                                aria-label={`Remove photo ${idx + 1}`}
+                                onClick={() => {
+                                  URL.revokeObjectURL(asmtPhotoPreviews[idx]);
+                                  setAsmtPhotos((prev) => prev.filter((_, i) => i !== idx));
+                                  setAsmtPhotoPreviews((prev) => prev.filter((_, i) => i !== idx));
+                                }}
+                                className="absolute right-1 top-1 rounded-full bg-black/50 p-1 text-white hover:bg-danger"
+                              >
+                                <X size={12} />
+                              </button>
+                            </div>
+                          ))}
+                          {asmtPhotos.length < 4 && (
+                            <label className="flex h-20 w-20 cursor-pointer flex-col items-center justify-center rounded-lg border-2 border-dashed border-soft text-text3 transition-colors hover:border-primary hover:text-primary">
+                              <UploadCloud size={18} />
+                              <span className="mt-1 text-[10px] font-mono uppercase">Upload</span>
+                              <input
+                                type="file"
+                                accept="image/jpeg, image/png, image/webp"
+                                multiple
+                                className="hidden"
+                                onChange={(e) => {
+                                  if (!e.target.files) return;
+                                  const files = Array.from(e.target.files).slice(0, 4 - asmtPhotos.length);
+                                  setAsmtPhotos((prev) => [...prev, ...files]);
+                                  setAsmtPhotoPreviews((prev) => [...prev, ...files.map((f) => URL.createObjectURL(f))]);
+                                  e.target.value = "";
+                                }}
+                              />
+                            </label>
+                          )}
+                        </div>
+                      </div>
+                      <div className="flex flex-wrap gap-3">
+                        <button type="button" onClick={submitAssessment} disabled={updating} className="rounded-lg bg-primary px-4 py-2 text-sm font-bold text-white hover:brightness-110 transition-colors disabled:opacity-50">
+                          {updating ? "Saving…" : "Save assessment"}
+                        </button>
+                        <button type="button" onClick={() => setAsmtOpen(false)} className="rounded-lg border border-soft px-4 py-2 text-sm font-bold text-textDefault hover:border-text3 transition-colors">
+                          Cancel
+                        </button>
+                      </div>
                     </div>
                   )}
                </div>
@@ -351,45 +881,84 @@ export default function DefectDetailsPage() {
              This structural data is confidential FUTA infrastructure data.
            </div>
            
-           <div className="flex flex-wrap gap-3">
-             <button 
-               onClick={() => handleUpdateStatus('assessed')}
-               disabled={updating || defect.status === 'assessed'}
-               className="px-4 py-2 bg-primary/10 border border-primary/20 hover:border-primary hover:text-primary text-primary text-sm font-bold rounded-lg transition-colors flex items-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed"
-             >
-               <Activity size={16}/> Under Assessment
-             </button>
-             <button 
-               onClick={() => handleUpdateStatus('escalated')}
-               disabled={updating || defect.status === 'escalated'}
-               className="px-4 py-2 bg-danger/10 border border-danger/20 hover:border-danger hover:text-danger text-danger text-sm font-bold rounded-lg transition-colors flex items-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed"
-             >
-               <ArrowUpCircle size={16}/> Escalate
-             </button>
-             <button 
-               onClick={() => handleUpdateStatus('acknowledged_by_works')}
-               disabled={updating || defect.status === 'acknowledged_by_works'}
-               className="px-4 py-2 bg-accent/10 border border-accent/20 hover:border-accent hover:text-accent text-accent text-sm font-bold rounded-lg transition-colors flex items-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed"
-             >
-               <Wrench size={16}/> Notify Works
-             </button>
-             {defect.status === 'resolved' && (
-               <button
-                 onClick={() => handleUpdateStatus('reported')}
-                 disabled={updating}
-                 className="px-4 py-2 bg-warning/10 border border-warning/20 hover:border-warning hover:text-warning text-warning text-sm font-bold rounded-lg transition-colors flex items-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed"
-               >
-                 <ArrowUpCircle size={16}/> Reopen
-               </button>
-             )}
-             <button 
-               onClick={() => handleUpdateStatus('resolved')}
-               disabled={updating || defect.status === 'resolved'}
-               className="px-4 py-2 bg-success/10 border border-success/20 hover:border-success hover:text-success text-success text-sm font-bold rounded-lg transition-colors flex items-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed"
-             >
-               <CheckCircle size={16}/> Mark Resolved
-             </button>
-           </div>
+           {canChangeStatus ? (
+             pendingStatus ? (
+               <div className="w-full max-w-md rounded-lg border border-soft bg-bg2 p-4">
+                 <p className="mb-2 text-sm font-bold text-textDefault">
+                   Move to {STATUS_LABEL[pendingStatus] ?? pendingStatus.replace(/_/g, " ")} — add a note
+                 </p>
+                 <textarea
+                   rows={2}
+                   maxLength={500}
+                   value={statusNote}
+                   onChange={(e) => setStatusNote(e.target.value)}
+                   placeholder="Why is this status changing? e.g. Site visit done, measurements confirm the wall is stable."
+                   className="w-full resize-none rounded-lg border border-soft bg-bg p-3 text-sm text-textDefault placeholder-text3 focus:border-primary focus:outline-none"
+                 />
+                 <div className="mt-3 flex flex-wrap gap-2">
+                   <button
+                     type="button"
+                     onClick={confirmStatusChange}
+                     disabled={updating || !statusNote.trim()}
+                     className="rounded-lg bg-primary px-4 py-2 text-sm font-bold text-white hover:brightness-110 transition-colors disabled:opacity-50"
+                   >
+                     {updating ? "Saving…" : "Confirm status change"}
+                   </button>
+                   <button
+                     type="button"
+                     onClick={() => { setPendingStatus(null); setStatusNote(""); }}
+                     className="rounded-lg border border-soft px-4 py-2 text-sm font-bold text-textDefault hover:border-text3 transition-colors"
+                   >
+                     Cancel
+                   </button>
+                 </div>
+               </div>
+             ) : (
+               <div className="flex flex-wrap gap-3">
+                 <button 
+                   onClick={() => setPendingStatus('assessed')}
+                   disabled={updating || defect.status === 'assessed'}
+                   className="px-4 py-2 bg-primary/10 border border-primary/20 hover:border-primary hover:text-primary text-primary text-sm font-bold rounded-lg transition-colors flex items-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed"
+                 >
+                   <Activity size={16}/> Under Assessment
+                 </button>
+                 <button 
+                   onClick={() => setPendingStatus('escalated')}
+                   disabled={updating || defect.status === 'escalated'}
+                   className="px-4 py-2 bg-danger/10 border border-danger/20 hover:border-danger hover:text-danger text-danger text-sm font-bold rounded-lg transition-colors flex items-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed"
+                 >
+                   <ArrowUpCircle size={16}/> Escalate
+                 </button>
+                 <button 
+                   onClick={() => setPendingStatus('acknowledged_by_works')}
+                   disabled={updating || defect.status === 'acknowledged_by_works'}
+                   className="px-4 py-2 bg-accent/10 border border-accent/20 hover:border-accent hover:text-accent text-accent text-sm font-bold rounded-lg transition-colors flex items-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed"
+                 >
+                   <Wrench size={16}/> Notify Works
+                 </button>
+                 {defect.status === 'resolved' && (
+                   <button
+                     onClick={() => setPendingStatus('reported')}
+                     disabled={updating}
+                     className="px-4 py-2 bg-warning/10 border border-warning/20 hover:border-warning hover:text-warning text-warning text-sm font-bold rounded-lg transition-colors flex items-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed"
+                   >
+                     <ArrowUpCircle size={16}/> Reopen
+                   </button>
+                 )}
+                 <button 
+                   onClick={() => setPendingStatus('resolved')}
+                   disabled={updating || defect.status === 'resolved'}
+                   className="px-4 py-2 bg-success/10 border border-success/20 hover:border-success hover:text-success text-success text-sm font-bold rounded-lg transition-colors flex items-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed"
+                 >
+                   <CheckCircle size={16}/> Mark Resolved
+                 </button>
+               </div>
+             )
+           ) : (
+             <p className="max-w-md text-xs leading-relaxed text-text3">
+               Status changes are limited to field officers, technical officers, Works and admins — your role ({viewerRole ?? "unknown"}) can view this defect but not move it.
+             </p>
+           )}
          </div>
       </div>
     </div>
