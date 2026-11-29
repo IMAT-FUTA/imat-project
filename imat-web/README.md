@@ -18,23 +18,31 @@ IMAT connects these flows end-to-end.
 
 ## 2. Functional Scope
 
-Public-facing:
+Public-facing (no sign-in needed):
 
-- Home, About, Members
-- Issue tracker and evidence gallery
-- Report issue flow
-- Apply-to-join flow
-- Newsroom and article details
-- Contact form wired to Google Apps Script/Google Sheets
+- Home, About, Members, FAQ
+- Issue tracker (filters, search, tracking ID, shareable URLs) and defect detail pages
+- Report issue flow — photos, GPS/map-pin location picker, offline-safe queue
+- Campus map — 2D Leaflet + 3D MapLibre, landmarks, search, directions (OSRM, FUTA Navigator, Google Maps)
+- Evidence gallery — before/after proof, published only for resolved defects
+- Newsroom and article details, with scheduled broadcasts and browser push alerts
+- Site-wide search (defects, news, knowledge base, evidence, members)
+- Public campus analytics at /portal/analytics
+- Apply-to-join flow — working groups (max 2), position preferences, CGPA yes/no
 
 Authenticated dashboard:
 
-- Defects management
-- Reports and report publishing
-- Newsroom management
-- Wiki management
+- Defects management — lifecycle, timeline, assessments, reassignment, comments, follows
+- Approvals queue — news, wiki, evidence, and reports with return-for-changes notes
+- Reports and report publishing (CSV/PDF export)
+- Newsroom management and broadcast composer
+- Wiki management with version history and restore
+- Applications, direct invites, intake cycles, campus zones
+- Volunteer hours — logging, verification, leaderboard
+- Contact inbox (in-dashboard replies) and mail log (retry failed sends)
+- Analytics and SLA — overdue tracking, resolution times, per-officer workload
 - Activity timeline/audit trail
-- Profile and social link management
+- Profile, notification preferences, and social link management
 
 ## 3. Engineering Approach
 
@@ -67,8 +75,10 @@ Authenticated dashboard:
 
 Implemented in app:
 
-- Dynamic sitemap route
-- Robots route
+- Dynamic sitemap route (`src/app/sitemap.ts`) — all public routes, including /map, /faq, /search and public /portal/analytics, plus published news articles and public defect pages. Dashboard, login, and auth routes are excluded.
+- Robots route (`src/app/robots.ts`) — dashboard, portal landing, auth, and API routes disallowed; /portal/analytics explicitly allowed.
+- Per-page metadata via the shared helper in `src/lib/seo.ts` (`buildPageMetadata`) — title, description, canonical URL, full Open Graph tags and Twitter summary_large_image card on every public page; dynamic titles for issue and article pages.
+- Server-generated 1200×630 link preview image at `/og-image.png` (`src/app/og-image.png/route.tsx`) — built from text + the repo logo, since binary images cannot be pushed through the available GitHub tooling.
 - Canonical metadata base
 - Search Console verification support via metadata
 - Structured data:

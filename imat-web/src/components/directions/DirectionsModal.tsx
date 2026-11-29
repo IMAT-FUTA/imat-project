@@ -47,9 +47,10 @@ const SERVICE_ORDER: DirectionsService[] = ["own-map", "navigator", "google"];
  *     above the options applies to this one only.
  * (2) FUTA Navigator — the 3D campus map by AgbejoyeEzekiel, in the
  *     same floating window. Its first screen is a welcome page, so the
- *     option warns the visitor: scroll down, tap "Get started", pick an
- *     avatar, then the route is waiting. (There is no supported way to
- *     skip that first screen — checked in Navigator's own page source.)
+ *     option warns the visitor: scroll down, tap "Get started", tap
+ *     Continue on the sponsor screen, pick an avatar, then the route is
+ *     waiting. (There is no supported way to skip that first screen —
+ *     checked in Navigator's own page source.)
  * (3) Google Maps — opens in a NEW TAB, with full turn-by-turn and
  *     voice guidance. It can never open inside the page: Google blocks
  *     its embed with X-Frame-Options: SAMEORIGIN.

@@ -70,7 +70,7 @@ export const SERVICE_BLURB: Record<DirectionsService, string> = {
   "own-map":
     "Our own map — the route draws right here on the site with turn-by-turn steps. Works from anywhere, even outside the school.",
   navigator:
-    "FUTA Navigator — the 3D campus map. First screen: scroll down, tap “Get started”, pick an avatar, then your route is waiting.",
+    "FUTA Navigator — the 3D campus map. First screen: scroll down, tap “Get started”, tap Continue on the sponsor screen, pick an avatar, then your route is waiting.",
   google:
     "Google Maps — opens in a new tab, with full turn-by-turn and voice guidance in the Google Maps app.",
 };

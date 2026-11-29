@@ -52,8 +52,10 @@ type DirectionsWindowProps = {
  *   carries an "Open in Google Maps" link for full turn-by-turn/voice.
  * - FUTA Navigator: the 3D campus map by AgbejoyeEzekiel, in an
  *   iframe. Its first screen is a welcome page — the window shows a
- *   hint above the map (scroll down, tap "Get started", pick an
- *   avatar, then the route is waiting). The iframe is NEVER unmounted
+ *   hint above the map (scroll down, tap "Get started", tap Continue
+ *   on the sponsor screen, pick an avatar, then the route is waiting).
+ *   The sponsor dialog does NOT auto-dismiss; it needs a Continue tap.
+ *   The iframe is NEVER unmounted
  *   while the window is minimized: minimize only hides the panel
  *   (hidden class), so restoring keeps Navigator exactly where it
  *   was instead of dropping the visitor back at its beginning page.
@@ -380,9 +382,10 @@ export default function DirectionsWindow({ request, onClose }: DirectionsWindowP
         <div className="flex min-h-0 flex-1 flex-col">
           <p className="shrink-0 border-b border-soft bg-surfaceStrong px-4 py-2.5 text-xs leading-relaxed text-text2">
             <span className="font-bold text-textDefault">First screen?</span> Scroll down,
-            tap <span className="font-bold text-textDefault">“Get started”</span>, pick an
-            avatar — then your route to {label ?? "this spot"} is waiting. The 3D map is by
-            AgbejoyeEzekiel.
+            tap <span className="font-bold text-textDefault">“Get started”</span>, tap{" "}
+            <span className="font-bold text-textDefault">Continue</span> on the sponsor
+            screen, pick an avatar — then your route to {label ?? "this spot"} is waiting.
+            The 3D map is by AgbejoyeEzekiel.
           </p>
           {/* The iframe stays mounted while the window is minimized —
               minimize only hides this panel (hidden class on the section

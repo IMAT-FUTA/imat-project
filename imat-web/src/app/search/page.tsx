@@ -3,7 +3,7 @@ import { buildPageMetadata } from "@/lib/seo";
 import SearchClient from "./SearchClient";
 
 export const metadata: Metadata = buildPageMetadata({
-  title: "Search | IMAT FUTA",
+  title: "Search · IMAT FUTA",
   description: "Search defects, news, the knowledge base, evidence and members across IMAT FUTA.",
   path: "/search",
 });

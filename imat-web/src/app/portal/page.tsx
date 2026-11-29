@@ -1,6 +1,15 @@
+import type { Metadata } from "next";
 import Link from "next/link";
 import { BarChart3 } from "lucide-react";
 import { Breadcrumbs } from "@/components/layout/Breadcrumbs";
+
+// The portal landing is login-gated (proxy redirects visitors to /login),
+// so it is not indexed — only its public section, /portal/analytics, is.
+export const metadata: Metadata = {
+  title: "Member Portal · IMAT FUTA",
+  description: "The IMAT FUTA member portal — analytics, tracker and tools for members.",
+  robots: { index: false, follow: false },
+};
 
 // /portal used to redirect straight to /portal/analytics, so the portal
 // itself had no landing page. It now lists its sections.

@@ -6,7 +6,10 @@ export default function robots(): MetadataRoute.Robots {
   return {
     rules: {
       userAgent: "*",
-      allow: "/",
+      // /portal/analytics is public (proxy carve-out), so it is allowed
+      // explicitly — the longest-match rule wins over the /portal disallow
+      // below. The /portal landing itself stays login-gated and disallowed.
+      allow: ["/", "/portal/analytics"],
       disallow: [
         "/dashboard",
         "/portal",
