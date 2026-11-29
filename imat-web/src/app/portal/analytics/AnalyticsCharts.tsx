@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import { createSupabaseClient } from "@/lib/supabase/client";
 import { useTheme } from "@/components/ThemeProvider";
 import {
-  BarChart, Bar, LineChart, Line, PieChart, Pie, Cell, LabelList,
+  BarChart, Bar, AreaChart, Area, PieChart, Pie, Cell, LabelList,
   XAxis, YAxis, CartesianGrid, Tooltip, Legend, ResponsiveContainer
 } from "recharts";
 import { TrendingUp, Activity, AlertTriangle, CheckCircle, MapPin, BarChart2, Loader2, Clock, Timer, ShieldCheck, Download } from "lucide-react";
@@ -47,27 +47,69 @@ type Officer = {
 };
 
 const SEVERITY_WEIGHTS: Record<number, number> = { 1: 1, 2: 2, 3: 5, 4: 10, 5: 20 };
-const CATEGORY_COLORS: Record<string, string> = {
-  drainage: "#4a9eff",
-  road: "#f5a623",
-  walkway: "#3ec97a",
-  structure: "#ff5a5a",
-  other: "#9b59b6",
+// Chart palette — site colours only (teal primary family + green/amber/orange/red
+// severity tones). No blue/cyan anywhere: the design system eradicated them.
+type ChartPalette = {
+  teal: string;
+  green: string;
+  amber: string;
+  orange: string;
+  red: string;
+  category: Record<string, string>;
+  severity: string[];
 };
-const SEVERITY_COLORS = ["#3ec97a", "#4a9eff", "#f5a623", "#ff7a40", "#ff5a5a"];
-// Unknown categories fall back to grey — never drainage's blue (#4a9eff),
+const chartPalette = (dark: boolean): ChartPalette => ({
+  teal: dark ? "#2dd4bf" : "#0f766e",
+  green: dark ? "#4ade80" : "#15803d",
+  amber: dark ? "#facc15" : "#d97706",
+  orange: dark ? "#fb923c" : "#ea580c",
+  red: dark ? "#f87171" : "#b91c1c",
+  category: {
+    drainage: dark ? "#2dd4bf" : "#0f766e",
+    road: dark ? "#facc15" : "#d97706",
+    walkway: dark ? "#4ade80" : "#15803d",
+    structure: dark ? "#f87171" : "#b91c1c",
+    other: dark ? "#fb923c" : "#ea580c",
+  },
+  // Severity 1→5, low→high: green, teal, amber, orange, red.
+  severity: [
+    dark ? "#4ade80" : "#15803d",
+    dark ? "#2dd4bf" : "#0f766e",
+    dark ? "#facc15" : "#d97706",
+    dark ? "#fb923c" : "#ea580c",
+    dark ? "#f87171" : "#b91c1c",
+  ],
+});
+// Unknown categories fall back to grey — never a category colour,
 // so two slices can never share a colour.
 const UNKNOWN_CATEGORY_COLOR = "#94a3b8";
 
 export default function AnalyticsCharts() {
   const router = useRouter();
-  const { theme } = useTheme();
-  // Chart text must stay readable in both themes: the old hardcoded pale
-  // greys (#d0daea / #7a8aaa) were near-invisible on a white light-mode
-  // background. Tooltips keep their dark background, so their pale text stays.
-  const axisTick = theme === "dark" ? "#7a8aaa" : "#475569";
-  const labelText = theme === "dark" ? "#d0daea" : "#1e293b";
-  const gridStroke = theme === "dark" ? "#2a3347" : "#e2e8f0";
+  // Use the RESOLVED theme (system choice resolved against the OS): the old
+  // code read `theme`, which is "system" when the user follows the OS, so
+  // chart text fell back to the light colours even in dark mode.
+  const { resolvedTheme } = useTheme();
+  const dark = resolvedTheme === "dark";
+  const palette = chartPalette(dark);
+  const axisTick = dark ? "#83909c" : "#64717c";
+  const labelText = dark ? "#f8fafc" : "#1e293b";
+  const gridStroke = dark ? "#293744" : "#e7e0d3";
+  const tooltipStyle = {
+    background: dark ? "#111a22" : "#ffffff",
+    border: `1px solid ${dark ? "#293744" : "#c9c0ae"}`,
+    borderRadius: 8,
+    color: dark ? "#c9d3dc" : "#111820",
+  } as const;
+  // Narrow screens get shorter charts and truncated zone labels.
+  const [isNarrow, setIsNarrow] = useState(false);
+  useEffect(() => {
+    const media = window.matchMedia("(max-width: 640px)");
+    const apply = () => setIsNarrow(media.matches);
+    apply();
+    media.addEventListener("change", apply);
+    return () => media.removeEventListener("change", apply);
+  }, []);
 
   const [defects, setDefects] = useState<Defect[]>([]);
   const [criteria, setCriteria] = useState<SlaCriteria[]>([]);
@@ -274,16 +316,16 @@ export default function AnalyticsCharts() {
   const StatCard = ({ icon: Icon, label, value, color, href }: { icon: React.ElementType; label: string; value: number | string; color: string; href?: string }) => {
     const inner = (
       <>
-        <div className={`w-12 h-12 rounded-xl flex items-center justify-center ${color}`}>
+        <div className={`w-11 h-11 sm:w-12 sm:h-12 shrink-0 rounded-xl flex items-center justify-center ${color}`}>
           <Icon size={22} />
         </div>
-        <div>
-          <div className="text-2xl font-bold text-textDefault">{value}</div>
-          <div className="text-xs text-text3 font-mono uppercase tracking-wider mt-0.5">{label}</div>
+        <div className="min-w-0">
+          <div className="text-2xl sm:text-3xl font-bold text-textDefault leading-tight truncate">{value}</div>
+          <div className="text-[11px] text-text3 font-mono uppercase tracking-wider mt-1">{label}</div>
         </div>
       </>
     );
-    const classes = "bg-bg2 border border-borderDark rounded-xl p-5 flex items-center gap-4 transition-colors hover:border-primary/50";
+    const classes = "bg-bg2 border border-borderDark rounded-xl p-4 sm:p-5 flex items-center gap-3 sm:gap-4 transition-colors hover:border-primary/50 h-full";
     return href ? (
       <Link href={href} className={classes} title="Open the matching defects">
         {inner}
@@ -293,23 +335,27 @@ export default function AnalyticsCharts() {
     );
   };
 
-  // Taller cards (≥260px) so charts breathe on phones.
+  // Cards that hold charts/tables: min-w-0 keeps ResponsiveContainer and
+  // tables from forcing the grid wider than the screen on phones.
   const ChartCard = ({ title, subtitle, children }: { title: string; subtitle?: string; children: React.ReactNode }) => (
-    <div className="bg-bg2 border border-borderDark rounded-xl p-4 sm:p-6">
-      <div className="mb-6">
-        <h3 className="font-bold text-textDefault text-base">{title}</h3>
-        {subtitle && <p className="text-text3 text-xs font-mono mt-1">{subtitle}</p>}
+    <div className="bg-bg2 border border-borderDark rounded-xl p-4 sm:p-6 min-w-0">
+      <div className="mb-5 sm:mb-6">
+        <h3 className="font-bold text-textDefault text-base flex items-center gap-2">
+          <span className="h-2 w-2 shrink-0 rounded-full bg-primary" aria-hidden />
+          {title}
+        </h3>
+        {subtitle && <p className="text-text3 text-xs mt-1 pl-4">{subtitle}</p>}
       </div>
       {children}
     </div>
   );
 
   const exportChip =
-    "inline-flex items-center gap-1.5 rounded-lg border border-borderDark bg-bg px-3 py-1.5 text-xs font-semibold text-textDefault hover:border-primary";
+    "inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg border border-borderDark bg-surfaceStrong px-3 py-1.5 text-xs font-semibold text-textDefault hover:border-primary";
   const today = new Date().toISOString().slice(0, 10);
 
   return (
-    <div className="max-w-7xl mx-auto px-4 sm:px-6 py-10 space-y-10 animate-in fade-in duration-500">
+    <div className="max-w-7xl mx-auto px-4 sm:px-6 py-8 sm:py-10 space-y-6 sm:space-y-10 animate-in fade-in duration-500">
 
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-borderDark pb-6">
@@ -372,7 +418,7 @@ export default function AnalyticsCharts() {
               </span>
             )}
           </PDFDownloadLink>
-          <div className="text-xs font-mono text-text3 bg-bg border border-borderDark rounded px-3 py-1.5">
+          <div className="text-xs font-mono text-text3 bg-bg border border-borderDark rounded px-3 py-1.5 shrink-0">
             {total} total defects
           </div>
         </div>
@@ -386,38 +432,48 @@ export default function AnalyticsCharts() {
         <StatCard icon={CheckCircle} label="Resolved" value={resolved} color="bg-success/10 text-success" href="/dashboard/defects?status=resolved" />
       </div>
 
-      {/* SLA Stats */}
+      {/* SLA Stats — the third card spans the full row on phones so the
+          2-column grid never leaves a gap. */}
       <div className="grid grid-cols-2 lg:grid-cols-3 gap-4">
         <StatCard icon={Clock} label="Overdue (past SLA)" value={overdueCount} color="bg-danger/10 text-danger" href="/dashboard/defects?overdue=1" />
         <StatCard icon={Timer} label="Avg resolution time" value={formatDurationDays(avgResolution)} color="bg-primary/10 text-primary" />
-        <StatCard icon={ShieldCheck} label="Resolved within SLA" value={`${withinSla} of ${resolved}`} color="bg-success/10 text-success" />
+        <div className="col-span-2 lg:col-span-1">
+          <StatCard icon={ShieldCheck} label="Resolved within SLA" value={`${withinSla} of ${resolved}`} color="bg-success/10 text-success" />
+        </div>
       </div>
 
       {/* Row 1: Line chart + Donut */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-        <div className="lg:col-span-2">
+        <div className="lg:col-span-2 min-w-0">
           <ChartCard title="Defects Reported per Month" subtitle={`${months}-month rolling window`}>
-            <ResponsiveContainer width="100%" height={280}>
-              <LineChart data={monthlyData}>
-                <CartesianGrid strokeDasharray="3 3" stroke={gridStroke} />
-                <XAxis dataKey="month" tick={{ fill: axisTick, fontSize: 11 }} />
+            <ResponsiveContainer width="100%" height={isNarrow ? 240 : 280}>
+              <AreaChart data={monthlyData} margin={{ top: 8, right: 8, left: -12, bottom: 0 }}>
+                <defs>
+                  <linearGradient id="defectsArea" x1="0" y1="0" x2="0" y2="1">
+                    <stop offset="0%" stopColor={palette.teal} stopOpacity={0.28} />
+                    <stop offset="100%" stopColor={palette.teal} stopOpacity={0.02} />
+                  </linearGradient>
+                </defs>
+                <CartesianGrid strokeDasharray="3 3" stroke={gridStroke} vertical={false} />
+                <XAxis dataKey="month" tick={{ fill: axisTick, fontSize: 11 }} tickLine={false} axisLine={{ stroke: gridStroke }} />
                 <YAxis
                   tick={{ fill: axisTick, fontSize: 11 }}
+                  tickLine={false}
+                  axisLine={false}
                   allowDecimals={false}
                   domain={[0, (dataMax: number) => Math.max(dataMax + 2, 3)]}
                 />
-                <Tooltip
-                  contentStyle={{ background: "#161b25", border: "1px solid #2a3347", borderRadius: 8, color: "#d0daea" }}
-                />
-                <Line
+                <Tooltip contentStyle={tooltipStyle} labelStyle={{ color: labelText }} />
+                <Area
                   type="monotone"
                   dataKey="defects"
-                  stroke="#4a9eff"
+                  stroke={palette.teal}
                   strokeWidth={2.5}
-                  dot={{ fill: "#4a9eff", r: 4 }}
-                  activeDot={{ r: 6, fill: "#fff" }}
+                  fill="url(#defectsArea)"
+                  dot={{ fill: palette.teal, r: 3.5, strokeWidth: 0 }}
+                  activeDot={{ r: 5, fill: palette.teal, stroke: labelText, strokeWidth: 1 }}
                 />
-              </LineChart>
+              </AreaChart>
             </ResponsiveContainer>
           </ChartCard>
         </div>
@@ -426,40 +482,48 @@ export default function AnalyticsCharts() {
           {categoryData.length === 0 ? (
             <div className="h-[240px] flex items-center justify-center text-text3 font-mono text-sm">No data yet</div>
           ) : (
-            <ResponsiveContainer width="100%" height={280}>
-              <PieChart>
-                <Pie
-                  data={categoryData}
-                  cx="50%"
-                  cy="50%"
-                  innerRadius={60}
-                  outerRadius={95}
-                  paddingAngle={3}
-                  dataKey="value"
-                >
-                  {categoryData.map((entry, i) => (
-                    <Cell key={i} fill={CATEGORY_COLORS[entry.name] ?? UNKNOWN_CATEGORY_COLOR} />
-                  ))}
-                  <LabelList dataKey="value" position="inside" fill="#fff" fontSize={12} fontWeight={700} />
-                </Pie>
-                <Tooltip
-                  contentStyle={{ background: "#161b25", border: "1px solid #2a3347", borderRadius: 8, color: "#d0daea" }}
-                  formatter={(value) => [`${value} (${total > 0 ? Math.round((Number(value) / total) * 100) : 0}%)`, "Defects"]}
-                />
-                <Legend
-                  wrapperStyle={{ paddingTop: 12 }}
-                  formatter={(v, entry) => {
-                    const value = Number((entry as { payload?: { value?: number } }).payload?.value ?? 0);
-                    const pct = total > 0 ? Math.round((value / total) * 100) : 0;
-                    return (
-                      <span style={{ color: labelText, fontSize: 12, textTransform: "capitalize" }}>
-                        {v} — {value} ({pct}%)
-                      </span>
-                    );
-                  }}
-                />
-              </PieChart>
-            </ResponsiveContainer>
+            <div className="relative">
+              <ResponsiveContainer width="100%" height={isNarrow ? 260 : 280}>
+                <PieChart>
+                  <Pie
+                    data={categoryData}
+                    cx="50%"
+                    cy="45%"
+                    innerRadius={60}
+                    outerRadius={95}
+                    paddingAngle={3}
+                    dataKey="value"
+                  >
+                    {categoryData.map((entry, i) => (
+                      <Cell key={i} fill={palette.category[entry.name] ?? UNKNOWN_CATEGORY_COLOR} />
+                    ))}
+                  </Pie>
+                  <Tooltip
+                    contentStyle={tooltipStyle}
+                    formatter={(value) => [`${value} (${total > 0 ? Math.round((Number(value) / total) * 100) : 0}%)`, "Defects"]}
+                  />
+                  <Legend
+                    wrapperStyle={{ paddingTop: 12 }}
+                    formatter={(v, entry) => {
+                      const value = Number((entry as { payload?: { value?: number } }).payload?.value ?? 0);
+                      const pct = total > 0 ? Math.round((value / total) * 100) : 0;
+                      return (
+                        <span style={{ color: labelText, fontSize: 12, textTransform: "capitalize" }}>
+                          {v} — {value} ({pct}%)
+                        </span>
+                      );
+                    }}
+                  />
+                </PieChart>
+              </ResponsiveContainer>
+              {/* Total in the donut hole — the legend already carries each
+                  slice's count, so no labels sit on the slices themselves
+                  (white text was unreadable on the light amber slices). */}
+              <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center" style={{ paddingBottom: 32 }}>
+                <span className="text-2xl font-bold text-textDefault leading-none">{total}</span>
+                <span className="text-[11px] font-mono uppercase tracking-wider text-text3 mt-1">defects</span>
+              </div>
+            </div>
           )}
         </ChartCard>
       </div>
@@ -470,22 +534,33 @@ export default function AnalyticsCharts() {
           {zoneBarData.length === 0 ? (
             <div className="h-[260px] flex items-center justify-center text-text3 font-mono text-sm">No zone data yet</div>
           ) : (
-            <ResponsiveContainer width="100%" height={260}>
-              <BarChart data={zoneBarData} layout="vertical" margin={{ left: 0, right: 32 }}>
+            <ResponsiveContainer width="100%" height={Math.max(240, zoneBarData.length * 34 + 40)}>
+              <BarChart data={zoneBarData} layout="vertical" margin={{ left: 0, right: 40, top: 0, bottom: 0 }}>
                 <CartesianGrid strokeDasharray="3 3" stroke={gridStroke} horizontal={false} />
                 <XAxis
                   type="number"
                   tick={{ fill: axisTick, fontSize: 11 }}
+                  tickLine={false}
+                  axisLine={false}
                   allowDecimals={false}
                   domain={[0, (dataMax: number) => Math.max(dataMax, 3)]}
                 />
-                <YAxis dataKey="zone" type="category" tick={{ fill: labelText, fontSize: 11 }} width={110} />
-                <Tooltip
-                  contentStyle={{ background: "#161b25", border: "1px solid #2a3347", borderRadius: 8, color: "#d0daea" }}
+                <YAxis
+                  dataKey="zone"
+                  type="category"
+                  tick={{ fill: labelText, fontSize: 11 }}
+                  tickLine={false}
+                  axisLine={false}
+                  width={isNarrow ? 96 : 150}
+                  tickFormatter={(v: string) => {
+                    const max = isNarrow ? 13 : 22;
+                    return v.length > max ? `${v.slice(0, max)}…` : v;
+                  }}
                 />
+                <Tooltip contentStyle={tooltipStyle} labelStyle={{ color: labelText }} />
                 <Bar
                   dataKey="defects"
-                  fill="#4a9eff"
+                  fill={palette.teal}
                   radius={[0, 4, 4, 0]}
                   cursor="pointer"
                   onClick={(entry) => {
@@ -501,20 +576,25 @@ export default function AnalyticsCharts() {
         </ChartCard>
 
         <ChartCard title="Severity Trend by Month" subtitle="Stacked — is campus getting better?">
-          <ResponsiveContainer width="100%" height={260}>
-            <BarChart data={severityMonthly}>
-              <CartesianGrid strokeDasharray="3 3" stroke={gridStroke} />
-              <XAxis dataKey="month" tick={{ fill: axisTick, fontSize: 11 }} />
-              <YAxis tick={{ fill: axisTick, fontSize: 11 }} allowDecimals={false} />
-              <Tooltip
-                contentStyle={{ background: "#161b25", border: "1px solid #2a3347", borderRadius: 8, color: "#d0daea" }}
-              />
+          <ResponsiveContainer width="100%" height={isNarrow ? 240 : 260}>
+            <BarChart data={severityMonthly} margin={{ top: 8, right: 8, left: -12, bottom: 0 }}>
+              <CartesianGrid strokeDasharray="3 3" stroke={gridStroke} vertical={false} />
+              <XAxis dataKey="month" tick={{ fill: axisTick, fontSize: 11 }} tickLine={false} axisLine={{ stroke: gridStroke }} />
+              <YAxis tick={{ fill: axisTick, fontSize: 11 }} tickLine={false} axisLine={false} allowDecimals={false} />
+              <Tooltip contentStyle={tooltipStyle} labelStyle={{ color: labelText }} />
               <Legend
                 wrapperStyle={{ paddingTop: 12 }}
                 formatter={(v) => <span style={{ color: axisTick, fontSize: 11 }}>{v}</span>}
               />
               {[1, 2, 3, 4, 5].map((s, i) => (
-                <Bar key={s} dataKey={`Sev${s}`} name={severityFilterLabel(s)} stackId="a" fill={SEVERITY_COLORS[i]} />
+                <Bar
+                  key={s}
+                  dataKey={`Sev${s}`}
+                  name={severityFilterLabel(s)}
+                  stackId="a"
+                  fill={palette.severity[i]}
+                  radius={s === 5 ? [4, 4, 0, 0] : [0, 0, 0, 0]}
+                />
               ))}
             </BarChart>
           </ResponsiveContainer>
@@ -533,7 +613,7 @@ export default function AnalyticsCharts() {
         ) : (
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 mt-2">
             {shrData.map(({ zone, shr, count }) => {
-              const color = shr >= 75 ? "#3ec97a" : shr >= 50 ? "#f5a623" : shr >= 25 ? "#ff7a40" : "#ff5a5a";
+              const color = shr >= 75 ? palette.green : shr >= 50 ? palette.amber : shr >= 25 ? palette.orange : palette.red;
               return (
                 <div key={zone} className="bg-bg border border-borderDark rounded-lg p-4 text-center">
                   <div className="text-xs font-mono text-text3 uppercase tracking-wider mb-3 flex items-center justify-center gap-1 text-center break-words">
@@ -574,7 +654,7 @@ export default function AnalyticsCharts() {
             </div>
           ) : (
             <div className="overflow-x-auto">
-              <table className="w-full text-left text-sm text-textDefault">
+              <table className="w-full min-w-[560px] text-left text-sm text-textDefault">
                 <thead>
                   <tr className="border-b border-borderDark font-mono text-[10px] uppercase text-text3 tracking-wider">
                     <th className="py-2 pr-2 font-medium">Tracking ID</th>
@@ -614,7 +694,7 @@ export default function AnalyticsCharts() {
               {" "}across {resolved} resolved defect{resolved === 1 ? "" : "s"}.
             </p>
             <div className="overflow-x-auto mt-4">
-              <table className="w-full text-left text-sm text-textDefault">
+              <table className="w-full min-w-[420px] text-left text-sm text-textDefault">
                 <thead>
                   <tr className="border-b border-borderDark font-mono text-[10px] uppercase text-text3 tracking-wider">
                     <th className="py-2 pr-2 font-medium">Severity</th>
@@ -637,7 +717,7 @@ export default function AnalyticsCharts() {
 
           <ChartCard title="SLA Targets" subtitle="Target resolution days per severity level">
             <div className="overflow-x-auto">
-              <table className="w-full text-left text-sm text-textDefault">
+              <table className="w-full min-w-[420px] text-left text-sm text-textDefault">
                 <thead>
                   <tr className="border-b border-borderDark font-mono text-[10px] uppercase text-text3 tracking-wider">
                     <th className="py-2 pr-2 font-medium">Severity</th>
@@ -670,7 +750,7 @@ export default function AnalyticsCharts() {
           </div>
         ) : (
           <div className="overflow-x-auto">
-            <table className="w-full text-left text-sm text-textDefault">
+            <table className="w-full min-w-[480px] text-left text-sm text-textDefault">
               <thead>
                 <tr className="border-b border-borderDark font-mono text-[10px] uppercase text-text3 tracking-wider">
                   <th className="py-2 pr-2 font-medium">Officer</th>
