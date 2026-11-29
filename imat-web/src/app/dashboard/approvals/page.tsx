@@ -159,14 +159,14 @@ export default async function ApprovalsPage() {
   const defectIds = Array.from(
     new Set(evidenceRows.map((row) => row.defect_id).filter((id): id is string => Boolean(id))),
   );
-  const defectTitles = new Map<string, string>();
+  const defectDetails = new Map<string, { title: string; status: string }>();
   if (defectIds.length > 0) {
     const { data: defects } = await supabase
       .from("defects")
-      .select("id, title")
+      .select("id, title, status")
       .in("id", defectIds);
-    for (const defect of (defects ?? []) as Array<{ id: string; title: string }>) {
-      defectTitles.set(defect.id, defect.title);
+    for (const defect of (defects ?? []) as Array<{ id: string; title: string; status: string }>) {
+      defectDetails.set(defect.id, { title: defect.title, status: defect.status });
     }
   }
 
@@ -210,7 +210,11 @@ export default async function ApprovalsPage() {
       beforeCaption: row.before_caption ?? null,
       afterCaption: row.after_caption ?? null,
       defect: row.defect_id
-        ? { id: row.defect_id, title: defectTitles.get(row.defect_id) ?? row.defect_id }
+        ? {
+            id: row.defect_id,
+            title: defectDetails.get(row.defect_id)?.title ?? row.defect_id,
+            status: defectDetails.get(row.defect_id)?.status ?? "",
+          }
         : null,
     })),
     ...reportRows.map((row) => {

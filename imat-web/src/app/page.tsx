@@ -117,12 +117,17 @@ export default function Home() {
       const supabase = createSupabaseClient();
       const { data } = await supabase
         .from("evidence_gallery")
-        .select("id, title, description, category, before_image_url, after_image_url, before_caption, after_caption, sort_order, is_active, created_at, defect_id")
+        .select("id, title, description, category, before_image_url, after_image_url, before_caption, after_caption, sort_order, is_active, created_at, defect_id, defects!inner(status)")
         .eq("is_active", true)
         .eq("status", "published")
+        // Backstop for the resolved-only publish rule: only evidence whose
+        // linked issue is resolved reaches the board, so evidence for an
+        // issue that is later reopened drops off (unlinked items are
+        // excluded by the inner join).
+        .eq("defects.status", "resolved")
         .order("sort_order", { ascending: true })
         .order("created_at", { ascending: false })
-        .limit(6);
+        .limit(3);
 
       const evidence = (data ?? []) as HomeEvidenceItem[];
       setEvidenceItems(evidence);
@@ -221,7 +226,7 @@ export default function Home() {
     () => (filter === "All" ? boardItems : boardItems.filter((item) => item.chip === filter)),
     [boardItems, filter]
   );
-  const visibleBoard = useMemo(() => filteredBoard.slice(0, 6), [filteredBoard]);
+  const visibleBoard = useMemo(() => filteredBoard.slice(0, 3), [filteredBoard]);
 
   const cards = useMemo(
     () => [
@@ -346,7 +351,7 @@ export default function Home() {
             </div>
             <div className="flex flex-wrap gap-2">
               <Link href="/evidence" className="btn-outline btn-sm">
-                Full Board <ArrowRight size={15} />
+                View all evidence <ArrowRight size={15} />
               </Link>
               <Link href="/issues" className="btn-outline btn-sm">
                 View issue tracker <ArrowRight size={15} />

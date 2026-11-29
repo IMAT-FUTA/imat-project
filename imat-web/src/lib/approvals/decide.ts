@@ -8,6 +8,11 @@ import {
   runPublishSideEffects,
   type ApprovalKind,
 } from "@/lib/announcements/notify";
+import {
+  EVIDENCE_UNLINKED_MESSAGE,
+  EVIDENCE_UNRESOLVED_MESSAGE,
+  canPublishEvidence,
+} from "@/lib/evidence/publishGate";
 
 /**
  * Shared approval decisions — the single enforcement point for the
@@ -33,6 +38,8 @@ type PendingRow = {
   title: string;
   status: "draft" | "pending_approval" | "published" | null;
   authorId: string | null;
+  // Evidence only: the linked defect, for the resolved-only publish gate.
+  defectId: string | null;
 };
 
 const KIND_TABLE: Record<ApprovalKind, string> = {
@@ -45,7 +52,7 @@ const KIND_TABLE: Record<ApprovalKind, string> = {
 const KIND_SELECT: Record<ApprovalKind, string> = {
   announcement: "id, slug, title, status, author_id",
   wiki: "id, slug, title, status, author_id",
-  evidence: "id, title, status, created_by",
+  evidence: "id, title, status, created_by, defect_id",
   report: "id, title, status, authored_by",
 };
 
@@ -92,6 +99,7 @@ async function loadPendingRow(kind: ApprovalKind, id: string): Promise<PendingRo
       typeof row[KIND_AUTHOR_COLUMN[kind]] === "string"
         ? (row[KIND_AUTHOR_COLUMN[kind]] as string)
         : null,
+    defectId: typeof row.defect_id === "string" ? row.defect_id : null,
   };
 }
 
@@ -99,11 +107,28 @@ export async function approvePendingItem(
   kind: ApprovalKind,
   itemId: string,
   actorId: string,
-): Promise<{ ok: boolean }> {
+): Promise<{ ok: boolean; error?: string }> {
   const row = await loadPendingRow(kind, itemId);
   if (!row || row.status !== "pending_approval") return { ok: false };
 
   const admin = createSupabaseAdminClient();
+
+  // Resolved-only publish rule (evidence only): the linked issue must be
+  // resolved, and unlinked evidence cannot be published at all. The item
+  // stays pending so the author can link a resolved issue or wait for the
+  // fix — the approver sees the reason on the card that blocks approval.
+  if (kind === "evidence") {
+    if (!row.defectId) return { ok: false, error: EVIDENCE_UNLINKED_MESSAGE };
+    const { data: defect } = await admin
+      .from("defects")
+      .select("status")
+      .eq("id", row.defectId)
+      .maybeSingle();
+    if (!canPublishEvidence((defect as { status?: string } | null)?.status ?? null)) {
+      return { ok: false, error: EVIDENCE_UNRESOLVED_MESSAGE };
+    }
+  }
+
   const now = new Date().toISOString();
   const update: Record<string, unknown> = {
     status: "published",

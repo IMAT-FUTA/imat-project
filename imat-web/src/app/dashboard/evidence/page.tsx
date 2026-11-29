@@ -23,6 +23,11 @@ import { Breadcrumbs } from "@/components/layout/Breadcrumbs";
 import ConfirmDialog from "@/components/ui/ConfirmDialog";
 import { sanitizeMarkdown, sanitizePlainText, sanitizeUrl } from "@/lib/inputSanitizer";
 import { approveEvidence, rejectEvidence, submitEvidenceForApproval } from "./actions";
+import {
+  EVIDENCE_UNLINKED_MESSAGE,
+  EVIDENCE_UNRESOLVED_MESSAGE,
+  canPublishEvidence,
+} from "@/lib/evidence/publishGate";
 
 // Manager rows carry the approval fields the public grid does not need.
 type ManagerEvidenceItem = EvidenceGalleryItem & {
@@ -61,7 +66,7 @@ export default function DashboardEvidencePage() {
   const [items, setItems] = useState<ManagerEvidenceItem[]>([]);
   const [newItem, setNewItem] = useState<ManagerEvidenceItem>(emptyItem);
   const [pendingDeleteItem, setPendingDeleteItem] = useState<ManagerEvidenceItem | null>(null);
-  const [defectOptions, setDefectOptions] = useState<Array<{ id: string; title: string; campus_zone_id: string | null; campus_zones: { name: string } | null }>>([]);
+  const [defectOptions, setDefectOptions] = useState<Array<{ id: string; title: string; status: string; campus_zone_id: string | null; campus_zones: { name: string } | null }>>([]);
   const [defectSearch, setDefectSearch] = useState("");
   const [showAddForm, setShowAddForm] = useState(false);
   const [filters, setFilters] = useState<EvidenceFilterState>(DEFAULT_EVIDENCE_FILTERS);
@@ -86,9 +91,9 @@ export default function DashboardEvidencePage() {
   // search/filter/sort helpers — the same ones the public gallery uses —
   // can run on the manager list too.
   const defectById = useMemo(() => {
-    const map = new Map<string, { id: string; title: string; campus_zone_id: string | null; zone_name: string | null }>();
+    const map = new Map<string, { id: string; title: string; status: string; campus_zone_id: string | null; zone_name: string | null }>();
     for (const d of defectOptions) {
-      map.set(d.id, { id: d.id, title: d.title, campus_zone_id: d.campus_zone_id, zone_name: d.campus_zones?.name ?? null });
+      map.set(d.id, { id: d.id, title: d.title, status: d.status, campus_zone_id: d.campus_zone_id, zone_name: d.campus_zones?.name ?? null });
     }
     return map;
   }, [defectOptions]);
@@ -163,10 +168,10 @@ export default function DashboardEvidencePage() {
 
       const { data: defects } = await supabase
         .from("defects")
-        .select("id, title, campus_zone_id, campus_zones(name)")
+        .select("id, title, status, campus_zone_id, campus_zones(name)")
         .order("created_at", { ascending: false })
         .limit(200);
-      setDefectOptions((defects ?? []) as unknown as Array<{ id: string; title: string; campus_zone_id: string | null; campus_zones: { name: string } | null }>);
+      setDefectOptions((defects ?? []) as unknown as Array<{ id: string; title: string; status: string; campus_zone_id: string | null; campus_zones: { name: string } | null }>);
       setLoading(false);
     };
 
@@ -303,6 +308,28 @@ export default function DashboardEvidencePage() {
     // created_by is what makes the author policies work — older rows were
     // inserted without it, so set it on every new item.
     const submittingForApproval = isNew && !isEditor && !isApprover;
+
+    // Resolved-only publish rule: an editor's direct publish needs a linked
+    // issue that is already resolved. The approval path enforces the same
+    // rule server-side (lib/approvals/decide) for pending items.
+    if (isNew && !submittingForApproval) {
+      const linkedDefect = item.defect_id
+        ? defectOptions.find((d) => d.id === item.defect_id) ?? null
+        : null;
+      if (!linkedDefect) {
+        setNewItemError(EVIDENCE_UNLINKED_MESSAGE);
+        toast.error(EVIDENCE_UNLINKED_MESSAGE);
+        setSaving(null);
+        return;
+      }
+      if (!canPublishEvidence(linkedDefect.status)) {
+        setNewItemError(EVIDENCE_UNRESOLVED_MESSAGE);
+        toast.error(EVIDENCE_UNRESOLVED_MESSAGE);
+        setSaving(null);
+        return;
+      }
+    }
+
     if (isNew) {
       payload.created_by = userId;
       payload.status = submittingForApproval ? "pending_approval" : "published";
@@ -689,9 +716,21 @@ export default function DashboardEvidencePage() {
                 {item.status === "pending_approval" && isApprover && (
                   <div className="space-y-3 rounded-xl border border-warning/40 bg-warning/5 p-4">
                     <p className="text-sm font-semibold text-textDefault">Waiting for your approval — publishing shows this on the public board.</p>
+                    {item.defect?.status !== "resolved" && (
+                      <p role="alert" className="rounded-lg border border-danger/40 bg-danger/10 px-3 py-2 text-sm text-danger">
+                        {item.defect
+                          ? "The linked issue is not resolved yet — this evidence cannot be published until the issue is resolved."
+                          : "This evidence is not linked to an issue yet — link it to a resolved issue before publishing."}
+                      </p>
+                    )}
                     <form action={approveEvidence}>
                       <input type="hidden" name="evidence_id" value={item.id} />
-                      <button type="submit" className="w-full rounded-lg bg-primary px-4 py-2 text-sm font-semibold text-white hover:brightness-110 transition-colors">
+                      <button
+                        type="submit"
+                        disabled={item.defect?.status !== "resolved"}
+                        title={item.defect?.status === "resolved" ? "Approve and publish this item" : "The linked issue must be resolved before this evidence can be published"}
+                        className="w-full rounded-lg bg-primary px-4 py-2 text-sm font-semibold text-white hover:brightness-110 transition-colors disabled:cursor-not-allowed disabled:opacity-50"
+                      >
                         Approve & publish
                       </button>
                     </form>

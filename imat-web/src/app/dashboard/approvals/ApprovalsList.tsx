@@ -39,7 +39,7 @@ export type QueueItem = {
   afterImageUrl?: string | null;
   beforeCaption?: string | null;
   afterCaption?: string | null;
-  defect?: { id: string; title: string } | null;
+  defect?: { id: string; title: string; status: string } | null;
   // Report: period + included-defect count, shown in the expanded row.
   reportMeta?: { periodStart: string; periodEnd: string; defectCount: number } | null;
 };
@@ -468,13 +468,26 @@ export default function ApprovalsList({
                           This page has no content yet — it cannot be approved. Reject it with a note so the author can write it.
                         </p>
                       )}
+                      {item.kind === "evidence" && item.defect?.status !== "resolved" && (
+                        <p role="alert" className="rounded-lg border border-danger/40 bg-danger/10 px-3 py-2 text-sm text-danger">
+                          {item.defect
+                            ? "The linked issue is not resolved yet — this evidence cannot be published until the issue is resolved."
+                            : "This evidence is not linked to an issue yet — link it to a resolved issue before publishing."}
+                        </p>
+                      )}
                       <form action={approveApproval}>
                         <input type="hidden" name="kind" value={item.kind} />
                         <input type="hidden" name="item_id" value={item.id} />
                         <button
                           type="submit"
-                          disabled={isEmptyWiki}
-                          title={isEmptyWiki ? "This page has no content to approve" : "Approve and publish this item"}
+                          disabled={isEmptyWiki || (item.kind === "evidence" && item.defect?.status !== "resolved")}
+                          title={
+                            isEmptyWiki
+                              ? "This page has no content to approve"
+                              : item.kind === "evidence" && item.defect?.status !== "resolved"
+                                ? "The linked issue must be resolved before this evidence can be published"
+                                : "Approve and publish this item"
+                          }
                           className="w-full rounded-lg bg-primary px-4 py-2 text-sm font-semibold text-white transition-colors hover:bg-blue-500 disabled:cursor-not-allowed disabled:opacity-50"
                         >
                           Approve &amp; publish
