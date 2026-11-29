@@ -10,6 +10,7 @@ import { Breadcrumbs } from "@/components/layout/Breadcrumbs";
 import { sanitizePlainText, sanitizeNumericText } from "@/lib/inputSanitizer";
 import ConfirmDialog from "@/components/ui/ConfirmDialog";
 import RoleBadge from "@/components/RoleBadge";
+import { requestDataDeletion } from "./actions";
 
 type ProfileRow = {
   id: string;
@@ -57,6 +58,9 @@ export default function DashboardProfilePage() {
   const [fieldError, setFieldError] = useState<{ name?: string; level?: string; phone?: string }>({});
   const [prefs, setPrefs] = useState<PrefsState>({ master: false, news: true, defects: true, approvals: true });
   const [prefsSaving, setPrefsSaving] = useState<keyof PrefsState | null>(null);
+  const [deletionRequestedAt, setDeletionRequestedAt] = useState<string | null>(null);
+  const [confirmDeletion, setConfirmDeletion] = useState(false);
+  const [deletionBusy, setDeletionBusy] = useState(false);
 
   useEffect(() => {
     const loadProfile = async () => {
@@ -88,6 +92,16 @@ export default function DashboardProfilePage() {
           defects: data.notify_defects ?? true,
           approvals: data.notify_approvals ?? true,
         });
+      }
+
+      const { data: deletionRequest } = await supabase
+        .from("data_deletion_requests")
+        .select("requested_at")
+        .eq("user_id", session.user.id)
+        .eq("status", "pending")
+        .maybeSingle();
+      if (deletionRequest) {
+        setDeletionRequestedAt(deletionRequest.requested_at as string);
       }
 
       setLoading(false);
@@ -262,6 +276,19 @@ export default function DashboardProfilePage() {
       toast.success("Preference saved.");
     }
     setPrefsSaving(null);
+  };
+
+  const handleRequestDeletion = async () => {
+    setDeletionBusy(true);
+    const result = await requestDataDeletion();
+    setDeletionBusy(false);
+    setConfirmDeletion(false);
+    if (!result.ok) {
+      toast.error(result.error || "Could not record your request.");
+      return;
+    }
+    setDeletionRequestedAt(new Date().toISOString());
+    toast.success("Request recorded — the team will handle it.");
   };
 
   const onChooseFile = async (event: ChangeEvent<HTMLInputElement>) => {
@@ -598,6 +625,49 @@ export default function DashboardProfilePage() {
           Browser pop-up notifications are switched on per device from the alerts button on the Newsroom page.
         </p>
       </div>
+
+      <div className="glass-panel mt-6 rounded-xl p-6 md:p-8">
+        <h2 className="text-lg font-bold text-textDefault">Your data</h2>
+        <p className="mt-1 text-sm text-text2">
+          Under the Nigeria Data Protection Act 2023 you can ask for your personal data to be deleted.
+          The team handles each request by hand, so it may take a few days. Public defect reports you
+          submitted stay on the public record, but your name and contact details are removed from them.
+        </p>
+        {deletionRequestedAt ? (
+          <p className="mt-4 rounded-lg border border-warning/40 bg-warning/10 px-4 py-3 text-sm font-semibold text-warning">
+            Deletion requested on{" "}
+            {new Date(deletionRequestedAt).toLocaleDateString("en-US", {
+              month: "short",
+              day: "numeric",
+              year: "numeric",
+            })}
+            {" "}— the team has your request and will handle it.
+          </p>
+        ) : (
+          <button
+            type="button"
+            onClick={() => setConfirmDeletion(true)}
+            disabled={deletionBusy}
+            className="mt-4 inline-flex items-center gap-2 rounded-lg border border-danger/40 bg-danger/10 px-4 py-2.5 text-sm font-semibold text-danger transition-colors hover:bg-danger/20 disabled:opacity-50"
+          >
+            <Trash2 size={16} /> Request data deletion
+          </button>
+        )}
+        <p className="mt-3 text-xs text-text3">
+          You can also ask for a copy of your data, or a correction, through the contact form on the{" "}
+          <a href="/about" className="font-semibold text-primary hover:underline">About page</a>.
+        </p>
+      </div>
+
+      <ConfirmDialog
+        open={confirmDeletion}
+        title="Request deletion of your personal data?"
+        description="The team will be notified and will remove your personal details — profile, application and contact messages — by hand. Public defect reports stay on the public record without your name attached. This cannot be undone automatically; ask the team if you change your mind."
+        confirmLabel="Yes, request deletion"
+        busy={deletionBusy}
+        onConfirm={() => void handleRequestDeletion()}
+        onClose={() => setConfirmDeletion(false)}
+      />
     </div>
   );
 }

@@ -124,6 +124,7 @@ export function Footer() {
             <li><Link href="/evidence" className="text-text2 transition-all hover:text-accent">Evidence Gallery</Link></li>
             <li><Link href="/issues" className="text-text2 transition-all hover:text-accent">Public Issue Tracker</Link></li>
             <li><Link href="/report" className="text-text2 transition-all hover:text-accent">Quick Report</Link></li>
+            <li><Link href="/faq" className="text-text2 transition-all hover:text-accent">FAQ</Link></li>
             <li><Link href="/dashboard" className="text-text2 transition-all hover:text-accent">Member Portal</Link></li>
           </ul>
         </div>
@@ -139,6 +140,13 @@ export function Footer() {
         <Link href="/terms" className="transition-all hover:text-accent hover:underline">Terms of Use</Link>
         <Link href="/accessibility" className="transition-all hover:text-accent hover:underline">Accessibility</Link>
         <Link href="/cookies" className="transition-all hover:text-accent hover:underline">Cookie Policy</Link>
+        <button
+          type="button"
+          onClick={() => window.dispatchEvent(new Event("imat:open-cookie-settings"))}
+          className="transition-all hover:text-accent hover:underline"
+        >
+          Cookie settings
+        </button>
       </div>
 
       <div className="mx-auto mt-8 flex max-w-6xl flex-col items-center justify-between gap-2 border-t border-borderDark px-4 pt-8 text-center text-xs text-text3 sm:px-6 md:flex-row md:text-left">

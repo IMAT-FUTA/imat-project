@@ -752,6 +752,25 @@ CREATE TABLE IF NOT EXISTS email_logs (
 
 CREATE INDEX IF NOT EXISTS email_logs_created_at_idx ON email_logs(created_at DESC);
 
+-- Data deletion requests (NDPA): a signed-in member asks for their
+-- personal data to be deleted. The request is recorded and owners/admins
+-- are notified; actual deletion stays owner-executed.
+CREATE TABLE IF NOT EXISTS data_deletion_requests (
+  id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+  user_id UUID REFERENCES users(id) ON DELETE CASCADE NOT NULL,
+  status TEXT NOT NULL DEFAULT 'pending'
+    CHECK (status IN ('pending', 'completed', 'rejected')),
+  requested_at TIMESTAMPTZ DEFAULT now(),
+  resolved_at TIMESTAMPTZ,
+  resolved_by UUID REFERENCES users(id),
+  note TEXT
+);
+
+CREATE INDEX IF NOT EXISTS data_deletion_requests_user_idx
+  ON data_deletion_requests (user_id);
+CREATE INDEX IF NOT EXISTS data_deletion_requests_status_idx
+  ON data_deletion_requests (status, requested_at);
+
 CREATE OR REPLACE FUNCTION prune_activity_logs()
 RETURNS TRIGGER
 LANGUAGE plpgsql
@@ -1122,6 +1141,20 @@ CREATE POLICY "Only owner can delete contact messages" ON contact_messages FOR D
 ALTER TABLE email_logs ENABLE ROW LEVEL SECURITY;
 DROP POLICY IF EXISTS "Owners and admins can read email logs" ON email_logs;
 CREATE POLICY "Owners and admins can read email logs" ON email_logs FOR SELECT USING (get_my_role() IN ('owner', 'admin'));
+
+-- Data deletion requests: a member reads/inserts only their own requests;
+-- owners/admins read all and resolve them.
+ALTER TABLE data_deletion_requests ENABLE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS "Members can view own deletion requests" ON data_deletion_requests;
+CREATE POLICY "Members can view own deletion requests" ON data_deletion_requests
+  FOR SELECT USING (auth.uid() = user_id OR get_my_role() IN ('admin', 'owner'));
+DROP POLICY IF EXISTS "Members can request deletion of own data" ON data_deletion_requests;
+CREATE POLICY "Members can request deletion of own data" ON data_deletion_requests
+  FOR INSERT WITH CHECK (auth.uid() = user_id);
+DROP POLICY IF EXISTS "Admins can resolve deletion requests" ON data_deletion_requests;
+CREATE POLICY "Admins can resolve deletion requests" ON data_deletion_requests
+  FOR UPDATE USING (get_my_role() IN ('admin', 'owner'))
+  WITH CHECK (get_my_role() IN ('admin', 'owner'));
 
 -- ========================================================
 -- GRANTS — table privileges for the PostgREST roles.

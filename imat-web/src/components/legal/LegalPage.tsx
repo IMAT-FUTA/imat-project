@@ -23,6 +23,7 @@ export function LegalPage({ title, intro, lastUpdated, children }: LegalPageProp
       <nav aria-label="Legal pages" className="mb-8 flex flex-wrap gap-2">
         {(
           [
+            { href: "/faq", label: "FAQ" },
             { href: "/privacy", label: "Privacy" },
             { href: "/terms", label: "Terms" },
             { href: "/cookies", label: "Cookies" },

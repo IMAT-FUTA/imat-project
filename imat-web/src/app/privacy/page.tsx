@@ -12,7 +12,7 @@ export default function PrivacyPage() {
   return (
     <LegalPage
       title="Privacy Policy"
-      lastUpdated="28 November 2026"
+      lastUpdated="29 November 2026"
       intro="The Infrastructure Maintenance Awareness Team (IMAT), FUTA, collects only the information it needs to run membership and campus infrastructure reporting."
     >
       <section>
@@ -36,6 +36,35 @@ export default function PrivacyPage() {
         <p>
           Public defect reports show the issue details you submitted. Internal severity metrics, officer
           assignments and your contact details are never shown publicly.
+        </p>
+      </section>
+      <section>
+        <h2>Your rights under the NDPA</h2>
+        <p>
+          Under the Nigeria Data Protection Act 2023, you can ask to see the personal data we hold about you,
+          ask us to correct it if it is wrong, and ask us to delete it. To make any of these requests, use the
+          &quot;Request data deletion&quot; action on your{" "}
+          <a href="/dashboard/profile" className="font-semibold text-primary underline underline-offset-2">profile page</a>{" "}
+          (members), or reach the team through the{" "}
+          <a href="/about" className="font-semibold text-primary underline underline-offset-2">contact form on the About page</a>.
+          The team handles each request by hand and will confirm once it is done.
+        </p>
+      </section>
+      <section>
+        <h2>How long we keep data</h2>
+        <p>
+          We keep personal data only while it is needed for the purpose it was collected: membership records
+          while you are a member, applications for the intake cycle they belong to, and contact messages until
+          they are answered. Defect reports themselves stay on the public record as part of the campus
+          history, but your name and contact details are removed from them when you ask for deletion.
+        </p>
+      </section>
+      <section>
+        <h2>Who handles your data</h2>
+        <p>
+          Your data is processed only by the services the site runs on: Supabase (database and sign-in),
+          Resend (email), Vercel (hosting and analytics), and Cloudinary (photo uploads). They handle data
+          only to provide those services, under their own privacy policies.
         </p>
       </section>
       <section>

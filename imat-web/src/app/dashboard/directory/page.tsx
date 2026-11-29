@@ -39,6 +39,13 @@ const STATUS_LABELS: Record<string, string> = {
   pending: "Pending",
 };
 
+type DeletionRequest = {
+  id: string;
+  user_id: string;
+  requested_at: string;
+  users: { full_name: string | null; email: string | null } | null;
+};
+
 // Display order for the role-change picker.
 const ROLE_OPTIONS = [
   "owner",
@@ -70,6 +77,8 @@ export default function MemberDirectoryPage() {
   const [activeStatus, setActiveStatus] = useState("all");
   const [confirmStatusChange, setConfirmStatusChange] = useState<{ member: Member; next: string } | null>(null);
   const [savingStatusId, setSavingStatusId] = useState<string | null>(null);
+  const [deletionRequests, setDeletionRequests] = useState<DeletionRequest[]>([]);
+  const [resolvingRequestId, setResolvingRequestId] = useState<string | null>(null);
 
   useEffect(() => {
     const fetchMembers = async () => {
@@ -102,6 +111,11 @@ export default function MemberDirectoryPage() {
           setMembers(sortByRoleHierarchy(payload.members as Member[]));
         } else {
           toast.error(payload.error || "Could not load members.");
+        }
+        const reqRes = await fetch("/api/data-deletion-requests");
+        const reqPayload = await reqRes.json().catch(() => ({}));
+        if (reqRes.ok && reqPayload.requests) {
+          setDeletionRequests(reqPayload.requests as DeletionRequest[]);
         }
         setLoading(false);
         return;
@@ -240,6 +254,27 @@ export default function MemberDirectoryPage() {
     }
   };
 
+  const handleResolveDeletionRequest = async (request: DeletionRequest) => {
+    setResolvingRequestId(request.id);
+    try {
+      const res = await fetch(`/api/data-deletion-requests/${request.id}/resolve`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ status: "completed" }),
+      });
+      const payload = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        throw new Error(payload.error || "Could not resolve this request.");
+      }
+      toast.success("Deletion request marked handled.");
+      setDeletionRequests((current) => current.filter((item) => item.id !== request.id));
+    } catch (error) {
+      toast.error((error as Error).message || "Something went wrong. Please try again.");
+    } finally {
+      setResolvingRequestId(null);
+    }
+  };
+
   return (
      <div className="mx-auto max-w-6xl animate-in fade-in duration-500 px-4 py-6 sm:px-6">
 
@@ -252,6 +287,39 @@ export default function MemberDirectoryPage() {
           {loading ? "Loading…" : search || activeStatus !== "all" ? `${filteredMembers.length} of ${members.length} members` : `${members.length} member${members.length === 1 ? "" : "s"}`}
         </p>
       </div>
+
+      {canManageRoles && deletionRequests.length > 0 && (
+        <div className="mb-8 rounded-xl border border-warning/40 bg-warning/10 p-5">
+          <h2 className="text-sm font-bold uppercase tracking-wider text-warning">
+            Data deletion requests ({deletionRequests.length})
+          </h2>
+          <p className="mt-1 text-xs text-text2">
+            A member asked for their personal data to be deleted under the NDPA. Remove their personal
+            details by hand, then mark the request handled here.
+          </p>
+          <ul className="mt-3 space-y-3">
+            {deletionRequests.map((request) => (
+              <li key={request.id} className="flex flex-col gap-2 rounded-lg border border-soft bg-bg p-3 sm:flex-row sm:items-center sm:justify-between">
+                <div className="min-w-0">
+                  <p className="text-sm font-semibold text-textDefault">{request.users?.full_name ?? "Member"}</p>
+                  <p className="truncate text-xs text-text2">{request.users?.email ?? ""}</p>
+                  <p className="mt-0.5 text-xs text-text3">
+                    Requested {new Date(request.requested_at).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  disabled={resolvingRequestId === request.id}
+                  onClick={() => void handleResolveDeletionRequest(request)}
+                  className="shrink-0 rounded-lg bg-primary px-3 py-2 text-xs font-bold text-white transition-colors hover:brightness-110 disabled:opacity-50"
+                >
+                  {resolvingRequestId === request.id ? "Saving..." : "Mark handled"}
+                </button>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
 
       {canManageRoles && (
         <div className="mb-4">

@@ -12,9 +12,18 @@ export default function TermsPage() {
   return (
     <LegalPage
       title="Terms of Use"
-      lastUpdated="28 November 2026"
+      lastUpdated="29 November 2026"
       intro="By using the IMAT FUTA website you agree to these terms. They exist to keep campus reporting honest and the platform safe for everyone."
     >
+      <section>
+        <h2>Who we are</h2>
+        <p>
+          IMAT — the Infrastructure Maintenance Awareness Team — is a student-led initiative run by
+          students of the Civil Engineering Department at the Federal University of Technology, Akure
+          (FUTA). It is not an official body of the university, and FUTA is not responsible for this
+          website, its content, or any action taken on the basis of what is published here.
+        </p>
+      </section>
       <section>
         <h2>Accurate reports</h2>
         <p>
@@ -48,6 +57,39 @@ export default function TermsPage() {
         <p>
           The site is provided as-is for the benefit of the FUTA community. IMAT may change, suspend or
           discontinue any part of it at any time.
+        </p>
+      </section>
+      <section>
+        <h2>Liability</h2>
+        <p>
+          We work to keep reports and records accurate, but we cannot guarantee that every report is correct
+          or that a reported defect will be fixed — fixing campus infrastructure is the university&apos;s
+          responsibility, not ours. To the extent allowed by law, IMAT is not liable for any loss or damage
+          arising from your use of the site or from acting on anything published on it.
+        </p>
+      </section>
+      <section>
+        <h2>Governing law</h2>
+        <p>
+          These terms are governed by the laws of the Federal Republic of Nigeria. Any dispute about them
+          is resolved under Nigerian law.
+        </p>
+      </section>
+      <section>
+        <h2>Changes to these terms</h2>
+        <p>
+          We may update these terms when the site changes. The &quot;Last updated&quot; date at the bottom of
+          this page will change with each update, and continued use of the site after an update means you
+          accept the new terms.
+        </p>
+      </section>
+      <section>
+        <h2>Complaints</h2>
+        <p>
+          If something on the site concerns you — a report you believe is wrong, content that should not be
+          there, or the way your data was handled — reach the team through the{" "}
+          <a href="/about" className="font-semibold text-primary underline underline-offset-2">contact form on the About page</a>.
+          Tell us what happened and when, and the team will look into it.
         </p>
       </section>
     </LegalPage>

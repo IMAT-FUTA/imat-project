@@ -47,7 +47,10 @@ export default function CookiesPage() {
         <h2>Your control</h2>
         <p>
           You can block or delete cookies in your browser settings. Blocking the session cookie will sign you
-          out of the member portal and prevent signing in again until cookies are allowed.
+          out of the member portal and prevent signing in again until cookies are allowed. You can also change
+          your analytics choice any time from the &quot;Cookie settings&quot; link in the site footer — it
+          re-opens the consent banner. Declining means analytics is not loaded for you; the sign-in session
+          and the Turnstile spam check still work, because they are needed for the site to function.
         </p>
       </section>
     </LegalPage>

@@ -115,7 +115,8 @@ export default function CampusMapPage() {
         <p className="max-w-2xl text-sm leading-relaxed text-text2 sm:text-base">
           Reported issues pinned on the FUTA campus. Pins are coloured by status — tap one for
           the issue and a link to its full record. Only reports with a captured GPS location
-          appear here.
+          appear here. Pins for older reports show an approximate zone location until a real GPS
+          location is captured for that defect.
         </p>
       </div>
 

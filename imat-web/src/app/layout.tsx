@@ -1,8 +1,6 @@
 import type { Metadata, Viewport } from "next";
 import localFont from "next/font/local";
 import "./globals.css";
-import { Analytics } from "@vercel/analytics/next";
-import { SpeedInsights } from "@vercel/speed-insights/next";
 import { OG_IMAGE_PATH, ogImage } from "@/lib/seo";
 
 const ibmPlexSans = localFont({
@@ -66,6 +64,8 @@ export const viewport: Viewport = {
 import { ThemeProvider } from "@/components/ThemeProvider";
 import ClientToaster from "@/components/ClientToaster";
 import { SiteShell } from "@/components/layout/SiteShell";
+import AnalyticsGate from "@/components/AnalyticsGate";
+import CookieConsent from "@/components/CookieConsent";
 
 export default function RootLayout({
   children,
@@ -98,8 +98,7 @@ export default function RootLayout({
   return (
     <html lang="en" suppressHydrationWarning>
       <body className={`${ibmPlexSans.variable} ${ibmPlexMono.variable} font-sans antialiased text-textDefault flex min-h-screen flex-col transition-colors duration-300`}>
-        <Analytics />
-        <SpeedInsights />
+        <AnalyticsGate />
         <script
           type="application/ld+json"
           dangerouslySetInnerHTML={{ __html: JSON.stringify(organizationSchema) }}
@@ -110,6 +109,7 @@ export default function RootLayout({
         />
         <ThemeProvider defaultTheme="light">
           <SiteShell>{children}</SiteShell>
+          <CookieConsent />
           <ClientToaster />
         </ThemeProvider>
       </body>

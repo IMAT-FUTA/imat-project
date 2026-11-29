@@ -509,6 +509,21 @@ export default function Home() {
         </div>
       </motion.section>
 
+      <section className="mx-auto max-w-7xl px-4 pb-4 sm:px-6">
+        <div className="flex flex-col items-start justify-between gap-3 rounded-xl border border-soft bg-bg2 px-5 py-4 sm:flex-row sm:items-center">
+          <p className="text-sm text-text2">
+            <span className="font-semibold text-textDefault">Questions?</span> How to report, track a
+            report, or join IMAT — answered in one place.
+          </p>
+          <Link
+            href="/faq"
+            className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-primary/40 bg-primary/10 px-4 py-2 text-sm font-semibold text-primary transition-colors hover:bg-primary/15"
+          >
+            Read the FAQ <ArrowRight size={15} />
+          </Link>
+        </div>
+      </section>
+
     </div>
   );
 }

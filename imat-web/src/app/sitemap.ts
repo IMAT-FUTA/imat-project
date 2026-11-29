@@ -12,6 +12,7 @@ const STATIC_ROUTES = [
   "/apply",
   "/members",
   "/newsroom",
+  "/faq",
   "/privacy",
   "/terms",
   "/accessibility",
