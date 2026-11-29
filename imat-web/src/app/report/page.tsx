@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, FormEvent, useEffect, ChangeEvent, useCallback } from "react";
+import { useState, FormEvent, useEffect, ChangeEvent, useCallback, useRef } from "react";
 import { AlertTriangle, Camera, CheckCircle, ClipboardList, Crosshair, MapPin, ShieldCheck, UploadCloud, X } from "lucide-react";
 import { createSupabaseClient } from "@/lib/supabase/client";
 import { toast } from "react-hot-toast";
@@ -9,6 +9,7 @@ import { enqueueReportUpload, getQueuedUploadCount, QueuedReportPayload, setTurn
 import { Breadcrumbs } from "@/components/layout/Breadcrumbs";
 import { sanitizeMultilineText, sanitizePlainText } from "@/lib/inputSanitizer";
 import TurnstileWidget from "@/components/security/TurnstileWidget";
+import ConfirmDialog from "@/components/ui/ConfirmDialog";
 import { TURNSTILE_DEV_BYPASS_TOKEN, isTurnstileDevBypassEnabled } from "@/lib/turnstile";
 
 type Zone = { id: string; name: string };
@@ -53,12 +54,16 @@ export default function ReportPage() {
   const [pendingQueuedReports, setPendingQueuedReports] = useState(0);
   const [needsVerificationToResume, setNeedsVerificationToResume] = useState(false);
   const [zones, setZones] = useState<Zone[]>([]);
+  const [zonesError, setZonesError] = useState(false);
+  const [confirmClearOpen, setConfirmClearOpen] = useState(false);
+  const [turnstileKey, setTurnstileKey] = useState(0);
   const [draft, setDraft] = useState<ReportDraft>(DEFAULT_DRAFT);
   const [locating, setLocating] = useState(false);
   const [selectedPhotos, setSelectedPhotos] = useState<File[]>([]);
   const [photoPreviews, setPhotoPreviews] = useState<string[]>([]);
   const [turnstileToken, setTurnstileToken] = useState("");
   const [honeypot, setHoneypot] = useState("");
+  const prefillApplied = useRef(false);
 
   const category = draft.category;
 
@@ -115,6 +120,8 @@ export default function ReportPage() {
       const { data, error } = await supabase.from('campus_zones').select('id, name');
       if (data && !error) {
         setZones(data);
+      } else {
+        setZonesError(true);
       }
     };
     fetchZones();
@@ -153,12 +160,38 @@ export default function ReportPage() {
     };
   }, [photoPreviews]);
 
+  // "Report a similar issue" from an issue page pre-fills the form via
+  // ?category=&zone=&title=. It runs once the zones have loaded so the zone
+  // id can be validated, and it wins over a restored draft.
+  useEffect(() => {
+    if (prefillApplied.current || typeof window === "undefined") return;
+    if (zones.length === 0 && !zonesError) return;
+    const params = new URLSearchParams(window.location.search);
+    const preCategory = params.get("category") ?? "";
+    const preZone = params.get("zone") ?? "";
+    const preTitle = params.get("title") ?? "";
+    if (!preCategory && !preZone && !preTitle) {
+      prefillApplied.current = true;
+      return;
+    }
+    prefillApplied.current = true;
+    setDraft((prev) => ({
+      ...prev,
+      ...(preCategory && DEFECT_TYPES[preCategory] ? { category: preCategory } : {}),
+      ...(preZone && zones.some((z) => z.id === preZone) ? { campus_zone_id: preZone } : {}),
+      ...(preTitle ? { title: preTitle.slice(0, 80) } : {}),
+    }));
+    toast("Prefilled from the issue you were viewing — edit anything that differs.");
+  }, [zones, zonesError]);
+
   useEffect(() => {
     const allowedDefectTypes = DEFECT_TYPES[category] || [];
-    if (allowedDefectTypes.length === 0) return;
-
-    if (!draft.defect_type || !allowedDefectTypes.includes(draft.defect_type)) {
-      setDraft((prev) => ({ ...prev, defect_type: allowedDefectTypes[0] }));
+    // Never silently default to the first type (it used to submit
+    // "Pothole" for reporters who never noticed). A type that does not
+    // belong to the current category is cleared, so the placeholder
+    // shows and the reporter picks the right one.
+    if (draft.defect_type && !allowedDefectTypes.includes(draft.defect_type)) {
+      setDraft((prev) => ({ ...prev, defect_type: "" }));
     }
   }, [category, draft.defect_type]);
 
@@ -207,15 +240,20 @@ export default function ReportPage() {
     setDraft({
       ...DEFAULT_DRAFT,
       category: "road",
-      defect_type: DEFECT_TYPES.road[0],
+      defect_type: "",
     });
     clearSelectedPhotos();
     setTurnstileToken("");
+    setTurnstileKey((k) => k + 1);
     setHoneypot("");
     if (typeof window !== "undefined") {
       window.localStorage.removeItem(REPORT_DRAFT_KEY);
     }
     toast.success("Form cleared.");
+  };
+
+  const clearLocation = () => {
+    setDraft((prev) => ({ ...prev, location_lat: null, location_lng: null }));
   };
 
   const getLocation = () => {
@@ -488,14 +526,27 @@ export default function ReportPage() {
         </div>
         <div className="grid grid-cols-3 gap-2 lg:grid-cols-1">
           {[
-            { icon: ClipboardList, label: "Classify" },
-            { icon: Crosshair, label: "Locate" },
-            { icon: Camera, label: "Evidence" },
+            {
+              icon: ClipboardList,
+              label: "Classify",
+              done: Boolean(draft.title.trim() && draft.category && draft.defect_type && draft.severity),
+            },
+            {
+              icon: Crosshair,
+              label: "Locate",
+              done: Boolean(draft.campus_zone_id || (draft.location_lat !== null && draft.location_lng !== null)),
+            },
+            { icon: Camera, label: "Evidence", done: selectedPhotos.length > 0 },
           ].map((item, index) => (
-            <div key={item.label} className="rounded border border-white/10 bg-white/[0.04] p-3">
+            <div
+              key={item.label}
+              className={`rounded border p-3 ${item.done ? "border-primary/50 bg-primary/10" : "border-white/10 bg-white/[0.04]"}`}
+            >
               <div className="mb-2 flex items-center justify-between">
-                <item.icon size={16} className="text-accent" />
-                <span className="font-mono text-[9px] text-slate-500">0{index + 1}</span>
+                <item.icon size={16} className={item.done ? "text-primary" : "text-accent"} />
+                <span className="font-mono text-[9px] text-slate-500">
+                  {item.done ? "Done" : `0${index + 1}`}
+                </span>
               </div>
               <p className="text-xs font-black uppercase tracking-[0.14em] text-slate-300">{item.label}</p>
             </div>
@@ -507,7 +558,12 @@ export default function ReportPage() {
         <AlertTriangle className="shrink-0 text-warning" size={20} />
         <div>
           <strong className="mb-1 block font-black uppercase tracking-[0.12em]">Immediate Hazard Protocol</strong>
-          If this defect poses an immediate threat to life or property, contact the Works Department directly alongside submitting this report.
+          If this defect poses an immediate threat to life or property, contact the Works Department directly
+          alongside submitting this report — or reach the IMAT team through the{" "}
+          <a href="/about" className="font-semibold text-primary underline underline-offset-2">
+            contact form on the About page
+          </a>
+          .
         </div>
       </div>
 
@@ -556,14 +612,14 @@ export default function ReportPage() {
           
           <div className="space-y-6">
             <div>
-              <label className="mb-2 block text-sm font-black text-textDefault">Short Title <span className="text-danger">*</span></label>
-              <input name="title" type="text" maxLength={80} placeholder="e.g. Massive pothole near ETF building" required value={draft.title} onChange={(e) => setDraft((prev) => ({ ...prev, title: e.target.value }))} className="field" />
+              <label htmlFor="report-title" className="mb-2 block text-sm font-black text-textDefault">Short Title <span className="text-danger">*</span></label>
+              <input id="report-title" name="title" type="text" maxLength={80} placeholder="e.g. Massive pothole near ETF building" required value={draft.title} onChange={(e) => setDraft((prev) => ({ ...prev, title: e.target.value }))} className="field" />
             </div>
 
             <div className="grid gap-5 md:grid-cols-2">
               <div>
-                <label className="mb-2 block text-sm font-black text-textDefault">Category <span className="text-danger">*</span></label>
-                <select name="category" value={category} onChange={e => setDraft((prev) => ({ ...prev, category: e.target.value }))} required className="field">
+                <label htmlFor="report-category" className="mb-2 block text-sm font-black text-textDefault">Category <span className="text-danger">*</span></label>
+                <select id="report-category" name="category" value={category} onChange={e => setDraft((prev) => ({ ...prev, category: e.target.value }))} required className="field">
                   <option value="drainage">Drainage</option>
                   <option value="road">Road</option>
                   <option value="walkway">Walkway</option>
@@ -572,8 +628,8 @@ export default function ReportPage() {
                 </select>
               </div>
               <div>
-                <label className="mb-2 block text-sm font-black text-textDefault">Type of Defect <span className="text-danger">*</span></label>
-                <select name="defect_type" value={draft.defect_type} onChange={(e) => setDraft((prev) => ({ ...prev, defect_type: e.target.value }))} required className="field">
+                <label htmlFor="report-defect-type" className="mb-2 block text-sm font-black text-textDefault">Type of Defect <span className="text-danger">*</span></label>
+                <select id="report-defect-type" name="defect_type" value={draft.defect_type} onChange={(e) => setDraft((prev) => ({ ...prev, defect_type: e.target.value }))} required className="field">
                   <option value="">Select specific type...</option>
                   {DEFECT_TYPES[category]?.map(type => (
                     <option key={type} value={type}>{type}</option>
@@ -623,40 +679,55 @@ export default function ReportPage() {
           <div className="space-y-6">
             <div className="grid gap-5 md:grid-cols-2">
               <div>
-                <label className="mb-2 block text-sm font-black text-textDefault">Campus Zone</label>
-                <select name="campus_zone_id" value={draft.campus_zone_id} onChange={(e) => setDraft((prev) => ({ ...prev, campus_zone_id: e.target.value }))} className="field">
+                <label htmlFor="report-zone" className="mb-2 block text-sm font-black text-textDefault">Campus Zone</label>
+                <select id="report-zone" name="campus_zone_id" value={draft.campus_zone_id} onChange={(e) => setDraft((prev) => ({ ...prev, campus_zone_id: e.target.value }))} className="field">
                   <option value="">Select general zone (optional)...</option>
                   {zones.map(z => (
                     <option key={z.id} value={z.id}>{z.name}</option>
                   ))}
                 </select>
+                {zonesError ? (
+                  <p className="mt-1.5 text-xs text-danger">Could not load campus zones — check your connection and refresh the page.</p>
+                ) : null}
               </div>
               <div>
-                <label className="mb-2 block text-sm font-black text-textDefault">Estimated Area (sq meters)</label>
-                <input name="affected_area_sqm" value={draft.affected_area_sqm} onChange={(e) => setDraft((prev) => ({ ...prev, affected_area_sqm: e.target.value }))} type="number" step="0.1" placeholder="e.g. 5" className="field" />
+                <label htmlFor="report-area" className="mb-2 block text-sm font-black text-textDefault">Estimated Area (sq meters)</label>
+                <input id="report-area" name="affected_area_sqm" min={0} value={draft.affected_area_sqm} onChange={(e) => setDraft((prev) => ({ ...prev, affected_area_sqm: e.target.value }))} type="number" step="0.1" placeholder="e.g. 5" className="field" />
               </div>
             </div>
 
             <div>
               <label className="mb-2 block text-sm font-black text-textDefault">Precise Location (GPS Coordinates)</label>
-              <button
-                type="button"
-                onClick={getLocation}
-                disabled={locating}
-                className="flex w-full items-center justify-center gap-2 rounded-md border border-primary/25 bg-primary/10 p-3 font-bold text-primary transition-colors hover:bg-primary/15 disabled:cursor-not-allowed disabled:opacity-70"
-              >
-                <MapPin size={16} />
-                {locating
-                  ? "Capturing location..."
-                  : draft.location_lat !== null && draft.location_lng !== null
-                    ? `LAT ${draft.location_lat.toFixed(5)} / LNG ${draft.location_lng.toFixed(5)}`
-                    : "Use my GPS location"}
-              </button>
+              <div className="flex gap-2">
+                <button
+                  type="button"
+                  onClick={getLocation}
+                  disabled={locating}
+                  className="flex flex-1 items-center justify-center gap-2 rounded-md border border-primary/25 bg-primary/10 p-3 font-bold text-primary transition-colors hover:bg-primary/15 disabled:cursor-not-allowed disabled:opacity-70"
+                >
+                  <MapPin size={16} />
+                  {locating
+                    ? "Capturing location..."
+                    : draft.location_lat !== null && draft.location_lng !== null
+                      ? `LAT ${draft.location_lat.toFixed(5)} / LNG ${draft.location_lng.toFixed(5)}`
+                      : "Use my GPS location"}
+                </button>
+                {draft.location_lat !== null && draft.location_lng !== null ? (
+                  <button
+                    type="button"
+                    onClick={clearLocation}
+                    className="rounded-md border border-borderDark bg-bg px-3 py-2 text-sm font-semibold text-text2 transition-colors hover:border-danger hover:text-danger"
+                  >
+                    Clear
+                  </button>
+                ) : null}
+              </div>
+              <p className="mt-1.5 text-xs text-text3">Captured coordinates are shown above — clear them and capture again if they look wrong.</p>
             </div>
             
             <div>
-              <label className="mb-2 block text-sm font-black text-textDefault">Detailed Description & Exact Location <span className="text-danger">*</span></label>
-              <textarea name="description" value={draft.description} onChange={(e) => setDraft((prev) => ({ ...prev, description: e.target.value }))} rows={4} placeholder="Describe the defect and exactly where it is so field officers can easily find it..." required className="field"></textarea>
+              <label htmlFor="report-description" className="mb-2 block text-sm font-black text-textDefault">Detailed Description & Exact Location <span className="text-danger">*</span></label>
+              <textarea id="report-description" name="description" value={draft.description} onChange={(e) => setDraft((prev) => ({ ...prev, description: e.target.value }))} rows={4} placeholder="Describe the defect and exactly where it is so field officers can easily find it..." required className="field"></textarea>
             </div>
           </div>
         </section>
@@ -666,7 +737,7 @@ export default function ReportPage() {
              <div className="flex h-9 w-9 items-center justify-center rounded-md border border-warning/40 bg-warning/10 font-mono font-black text-warning">03</div>
              <div>
                <h2 className="text-xl font-black text-textDefault">Photographic Evidence</h2>
-               <p className="text-xs text-text3">Upload up to four field images.</p>
+               <p className="text-xs text-text3">Optional — upload up to four field images. You can submit without photos.</p>
              </div>
           </div>
           
@@ -712,6 +783,7 @@ export default function ReportPage() {
               </h3>
               <p className="mt-1 text-xs text-text3">One quick click helps block spam reports while keeping real reports easy to submit.</p>
               <TurnstileWidget
+                key={turnstileKey}
                 onTokenChange={setTurnstileToken}
                 onError={() => toast.error("Security check unavailable. Please refresh and try again.")}
                 className="mt-3"
@@ -720,12 +792,23 @@ export default function ReportPage() {
           </div>
           <button
             type="button"
-            onClick={clearFormDraft}
+            onClick={() => setConfirmClearOpen(true)}
             disabled={isSubmitting || isUploadingPhotos}
             className="w-full rounded-md border border-borderDark bg-surfaceStrong px-4 py-2.5 font-bold text-text2 transition-colors hover:border-text3 disabled:cursor-not-allowed disabled:opacity-70 md:w-auto"
           >
             Clear Form
           </button>
+          <ConfirmDialog
+            open={confirmClearOpen}
+            title="Clear the whole report?"
+            description="This wipes the title, category, severity, description, GPS and all photos. You will have to start over."
+            confirmLabel="Yes, clear"
+            onConfirm={() => {
+              setConfirmClearOpen(false);
+              clearFormDraft();
+            }}
+            onClose={() => setConfirmClearOpen(false)}
+          />
           <button type="submit" disabled={isSubmitting || isUploadingPhotos} className="flex w-full items-center justify-center gap-2 rounded-md bg-accent px-5 py-2.5 text-sm font-black uppercase tracking-[0.1em] text-white transition-colors hover:bg-accent2 disabled:cursor-not-allowed disabled:opacity-70 md:w-auto md:text-base">
             <CheckCircle size={16} />
             {isUploadingPhotos ? <span className="animate-pulse">Uploading images...</span> : isSubmitting ? <span className="animate-pulse">Submitting Report...</span> : "Submit Report"}

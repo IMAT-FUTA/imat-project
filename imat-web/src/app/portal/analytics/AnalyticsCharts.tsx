@@ -7,8 +7,11 @@ import {
   BarChart, Bar, LineChart, Line, PieChart, Pie, Cell, LabelList,
   XAxis, YAxis, CartesianGrid, Tooltip, Legend, ResponsiveContainer
 } from "recharts";
-import { TrendingUp, Activity, AlertTriangle, CheckCircle, MapPin, BarChart2 } from "lucide-react";
+import { TrendingUp, Activity, AlertTriangle, CheckCircle, MapPin, BarChart2, Loader2 } from "lucide-react";
 import { format, subMonths, startOfMonth } from "date-fns";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { severityFilterLabel } from "@/lib/severity";
 
 type Defect = {
   id: string;
@@ -29,8 +32,12 @@ const CATEGORY_COLORS: Record<string, string> = {
   other: "#9b59b6",
 };
 const SEVERITY_COLORS = ["#3ec97a", "#4a9eff", "#f5a623", "#ff7a40", "#ff5a5a"];
+// Unknown categories fall back to grey — never drainage's blue (#4a9eff),
+// so two slices can never share a colour.
+const UNKNOWN_CATEGORY_COLOR = "#94a3b8";
 
 export default function AnalyticsCharts() {
+  const router = useRouter();
   const { theme } = useTheme();
   // Chart text must stay readable in both themes: the old hardcoded pale
   // greys (#d0daea / #7a8aaa) were near-invisible on a white light-mode
@@ -41,23 +48,30 @@ export default function AnalyticsCharts() {
 
   const [defects, setDefects] = useState<Defect[]>([]);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState(false);
+  const [months, setMonths] = useState(12);
 
   useEffect(() => {
     const fetch = async () => {
       const supabase = createSupabaseClient();
-      const { data } = await supabase
+      const { data, error } = await supabase
         .from("defects")
         .select("id, category, severity, status, created_at, campus_zone_id, campus_zones(name, zone_area_factor)")
         .order("created_at", { ascending: true });
-      setDefects((data ?? []) as Defect[]);
+      if (error || !data) {
+        setLoadError(true);
+        setDefects([]);
+      } else {
+        setDefects(data as Defect[]);
+      }
       setLoading(false);
     };
     fetch();
   }, []);
 
-  // ── Chart 1: Defects per month (12-month rolling) ──────────────────────────
-  const monthlyData = Array.from({ length: 12 }, (_, i) => {
-    const monthStart = startOfMonth(subMonths(new Date(), 11 - i));
+  // ── Chart 1: Defects per month (rolling window, selectable) ───────────────
+  const monthlyData = Array.from({ length: months }, (_, i) => {
+    const monthStart = startOfMonth(subMonths(new Date(), months - 1 - i));
     const label = format(monthStart, "MMM yy");
     const count = defects.filter(d =>
       format(startOfMonth(new Date(d.created_at)), "MMM yy") === label
@@ -104,30 +118,85 @@ export default function AnalyticsCharts() {
     zoneScores[key].score += SEVERITY_WEIGHTS[d.severity] ?? 1;
     zoneScores[key].count += 1;
   });
-  const shrData = Object.entries(zoneScores).map(([zone, { score, factor }]) => ({
+  const shrData = Object.entries(zoneScores).map(([zone, { score, factor, count }]) => ({
     zone,
     shr: Math.max(0, Math.round(100 - (score / factor))),
+    count,
   })).sort((a, b) => b.shr - a.shr);
 
   // ── Summary Stats ─────────────────────────────────────────────────────────────
   const total = defects.length;
   const resolved = defects.filter(d => d.status === "resolved").length;
   const critical = defects.filter(d => d.severity >= 4).length;
-  const assessed = defects.filter(d => d.status === "assessed").length;
+  // Same definition as the dashboard home: assessed + escalated.
+  const assessed = defects.filter(d => d.status === "assessed" || d.status === "escalated").length;
 
-  if (loading) return null;
+  if (loading) {
+    return (
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 py-10 space-y-10 animate-in fade-in duration-500">
+        <div className="border-b border-borderDark pb-6">
+          <div className="skeleton-shimmer h-8 w-64 rounded" />
+          <div className="skeleton-shimmer mt-2 h-4 w-96 max-w-full rounded" />
+        </div>
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+          {[0, 1, 2, 3].map((i) => (
+            <div key={i} className="rounded-xl border border-borderDark bg-bg2 p-5">
+              <div className="skeleton-shimmer h-8 w-16 rounded" />
+              <div className="skeleton-shimmer mt-2 h-3 w-24 rounded" />
+            </div>
+          ))}
+        </div>
+        <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+          <div className="lg:col-span-2 rounded-xl border border-borderDark bg-bg2 p-6">
+            <div className="skeleton-shimmer h-64 w-full rounded" />
+          </div>
+          <div className="rounded-xl border border-borderDark bg-bg2 p-6">
+            <div className="skeleton-shimmer h-64 w-full rounded" />
+          </div>
+        </div>
+      </div>
+    );
+  }
 
-  const StatCard = ({ icon: Icon, label, value, color }: { icon: React.ElementType; label: string; value: number; color: string }) => (
-    <div className={`bg-bg2 border border-borderDark rounded-xl p-5 flex items-center gap-4`}>
-      <div className={`w-12 h-12 rounded-xl flex items-center justify-center ${color}`}>
-        <Icon size={22} />
+  if (loadError) {
+    return (
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 py-10 animate-in fade-in duration-500">
+        <div className="rounded-xl border border-danger/40 bg-danger/10 p-8 text-center">
+          <h1 className="text-xl font-bold text-textDefault">Could not load analytics</h1>
+          <p className="mt-2 text-sm text-text2">The defect data failed to load. Check your connection and try again.</p>
+          <button
+            type="button"
+            onClick={() => window.location.reload()}
+            className="mt-4 inline-flex items-center gap-2 rounded-lg border border-primary bg-primary/10 px-4 py-2 text-sm font-semibold text-primary hover:bg-primary/15"
+          >
+            <Loader2 size={16} /> Try again
+          </button>
+        </div>
       </div>
-      <div>
-        <div className="text-2xl font-bold text-textDefault">{value}</div>
-        <div className="text-xs text-text3 font-mono uppercase tracking-wider mt-0.5">{label}</div>
-      </div>
-    </div>
-  );
+    );
+  }
+
+  const StatCard = ({ icon: Icon, label, value, color, href }: { icon: React.ElementType; label: string; value: number; color: string; href?: string }) => {
+    const inner = (
+      <>
+        <div className={`w-12 h-12 rounded-xl flex items-center justify-center ${color}`}>
+          <Icon size={22} />
+        </div>
+        <div>
+          <div className="text-2xl font-bold text-textDefault">{value}</div>
+          <div className="text-xs text-text3 font-mono uppercase tracking-wider mt-0.5">{label}</div>
+        </div>
+      </>
+    );
+    const classes = "bg-bg2 border border-borderDark rounded-xl p-5 flex items-center gap-4 transition-colors hover:border-primary/50";
+    return href ? (
+      <Link href={href} className={classes} title="Open the matching defects">
+        {inner}
+      </Link>
+    ) : (
+      <div className={classes}>{inner}</div>
+    );
+  };
 
   // Taller cards (≥260px) so charts breathe on phones.
   const ChartCard = ({ title, subtitle, children }: { title: string; subtitle?: string; children: React.ReactNode }) => (
@@ -153,23 +222,38 @@ export default function AnalyticsCharts() {
             Structural health intelligence — FUTA campus infrastructure at a glance.
           </p>
         </div>
-        <div className="text-xs font-mono text-text3 bg-bg border border-borderDark rounded px-3 py-1.5">
-          {total} total defects indexed
+        <div className="flex flex-wrap items-center gap-3">
+          <label className="flex items-center gap-2 text-xs font-semibold text-text3">
+            Period
+            <select
+              value={months}
+              onChange={(e) => setMonths(Number(e.target.value))}
+              aria-label="Analytics period in months"
+              className="rounded-lg border border-borderDark bg-bg px-2 py-1.5 text-sm text-textDefault focus:border-primary focus:outline-none"
+            >
+              <option value={3}>Last 3 months</option>
+              <option value={6}>Last 6 months</option>
+              <option value={12}>Last 12 months</option>
+            </select>
+          </label>
+          <div className="text-xs font-mono text-text3 bg-bg border border-borderDark rounded px-3 py-1.5">
+            {total} total defects
+          </div>
         </div>
       </div>
 
       {/* Summary Stats */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-        <StatCard icon={Activity} label="Total Logged" value={total} color="bg-primary/10 text-primary" />
-        <StatCard icon={AlertTriangle} label="Critical / Emergency" value={critical} color="bg-danger/10 text-danger" />
-        <StatCard icon={TrendingUp} label="Under Assessment" value={assessed} color="bg-warning/10 text-warning" />
-        <StatCard icon={CheckCircle} label="Resolved" value={resolved} color="bg-success/10 text-success" />
+        <StatCard icon={Activity} label="Total Logged" value={total} color="bg-primary/10 text-primary" href="/dashboard/defects" />
+        <StatCard icon={AlertTriangle} label="Critical / Emergency" value={critical} color="bg-danger/10 text-danger" href="/dashboard/defects?minSeverity=4" />
+        <StatCard icon={TrendingUp} label="Under Assessment" value={assessed} color="bg-warning/10 text-warning" href="/dashboard/defects?status=assessed" />
+        <StatCard icon={CheckCircle} label="Resolved" value={resolved} color="bg-success/10 text-success" href="/dashboard/defects?status=resolved" />
       </div>
 
       {/* Row 1: Line chart + Donut */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
         <div className="lg:col-span-2">
-          <ChartCard title="Defects Reported per Month" subtitle="12-month rolling window">
+          <ChartCard title="Defects Reported per Month" subtitle={`${months}-month rolling window`}>
             <ResponsiveContainer width="100%" height={280}>
               <LineChart data={monthlyData}>
                 <CartesianGrid strokeDasharray="3 3" stroke={gridStroke} />
@@ -211,16 +295,25 @@ export default function AnalyticsCharts() {
                   dataKey="value"
                 >
                   {categoryData.map((entry, i) => (
-                    <Cell key={i} fill={CATEGORY_COLORS[entry.name] ?? "#4a9eff"} />
+                    <Cell key={i} fill={CATEGORY_COLORS[entry.name] ?? UNKNOWN_CATEGORY_COLOR} />
                   ))}
                   <LabelList dataKey="value" position="inside" fill="#fff" fontSize={12} fontWeight={700} />
                 </Pie>
                 <Tooltip
                   contentStyle={{ background: "#161b25", border: "1px solid #2a3347", borderRadius: 8, color: "#d0daea" }}
+                  formatter={(value) => [`${value} (${total > 0 ? Math.round((Number(value) / total) * 100) : 0}%)`, "Defects"]}
                 />
                 <Legend
                   wrapperStyle={{ paddingTop: 12 }}
-                  formatter={(v) => <span style={{ color: labelText, fontSize: 12, textTransform: "capitalize" }}>{v}</span>}
+                  formatter={(v, entry) => {
+                    const value = Number((entry as { payload?: { value?: number } }).payload?.value ?? 0);
+                    const pct = total > 0 ? Math.round((value / total) * 100) : 0;
+                    return (
+                      <span style={{ color: labelText, fontSize: 12, textTransform: "capitalize" }}>
+                        {v} — {value} ({pct}%)
+                      </span>
+                    );
+                  }}
                 />
               </PieChart>
             </ResponsiveContainer>
@@ -247,7 +340,16 @@ export default function AnalyticsCharts() {
                 <Tooltip
                   contentStyle={{ background: "#161b25", border: "1px solid #2a3347", borderRadius: 8, color: "#d0daea" }}
                 />
-                <Bar dataKey="defects" fill="#4a9eff" radius={[0, 4, 4, 0]}>
+                <Bar
+                  dataKey="defects"
+                  fill="#4a9eff"
+                  radius={[0, 4, 4, 0]}
+                  cursor="pointer"
+                  onClick={(entry) => {
+                    const zone = (entry as unknown as { zone?: string }).zone;
+                    if (zone) router.push(`/dashboard/defects?search=${encodeURIComponent(zone)}`);
+                  }}
+                >
                   <LabelList dataKey="defects" position="right" fill={labelText} fontSize={12} fontWeight={700} />
                 </Bar>
               </BarChart>
@@ -269,7 +371,7 @@ export default function AnalyticsCharts() {
                 formatter={(v) => <span style={{ color: axisTick, fontSize: 11 }}>{v}</span>}
               />
               {[1, 2, 3, 4, 5].map((s, i) => (
-                <Bar key={s} dataKey={`Sev${s}`} name={`Level ${s}`} stackId="a" fill={SEVERITY_COLORS[i]} />
+                <Bar key={s} dataKey={`Sev${s}`} name={severityFilterLabel(s)} stackId="a" fill={SEVERITY_COLORS[i]} />
               ))}
             </BarChart>
           </ResponsiveContainer>
@@ -287,7 +389,7 @@ export default function AnalyticsCharts() {
           </div>
         ) : (
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 mt-2">
-            {shrData.map(({ zone, shr }) => {
+            {shrData.map(({ zone, shr, count }) => {
               const color = shr >= 75 ? "#3ec97a" : shr >= 50 ? "#f5a623" : shr >= 25 ? "#ff7a40" : "#ff5a5a";
               return (
                 <div key={zone} className="bg-bg border border-borderDark rounded-lg p-4 text-center">
@@ -300,7 +402,7 @@ export default function AnalyticsCharts() {
                   >
                     {shr}
                   </div>
-                  <div className="text-xs text-text3">/ 100</div>
+                  <div className="text-xs text-text3">/ 100 · {count} defect{count === 1 ? "" : "s"}</div>
                   <div className="mt-3 h-2 bg-borderDark rounded-full overflow-hidden">
                     <div
                       className="h-full rounded-full transition-all duration-700"

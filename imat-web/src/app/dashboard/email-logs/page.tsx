@@ -1,5 +1,5 @@
 import { redirect } from "next/navigation";
-import { Mail } from "lucide-react";
+import Link from "next/link";
 import { createSupabaseClient } from "@/lib/supabase/server";
 import { Breadcrumbs } from "@/components/layout/Breadcrumbs";
 import EmailLogList, { type EmailLogRow } from "./EmailLogList";
@@ -32,6 +32,9 @@ export default async function DashboardEmailLogsPage() {
           <p className="mt-2 text-sm text-text2">
             Only the owner and admins can view the mail log.
           </p>
+          <Link href="/dashboard" className="mt-4 inline-block rounded-lg border border-primary bg-primary/10 px-4 py-2 text-sm font-semibold text-primary hover:bg-primary/15">
+            Back to the dashboard
+          </Link>
         </div>
       </div>
     );
@@ -41,7 +44,7 @@ export default async function DashboardEmailLogsPage() {
     .from("email_logs")
     .select("id, type, recipient, subject, status, resend_id, error, created_at")
     .order("created_at", { ascending: false })
-    .limit(200);
+    .limit(500);
 
   if (error) {
     console.warn("Failed to load email logs.", error);
@@ -54,9 +57,6 @@ export default async function DashboardEmailLogsPage() {
       <Breadcrumbs className="mb-8" />
 
       <div className="mb-6">
-        <div className="inline-flex items-center gap-2 rounded-full border border-primary/20 bg-primary/10 px-3 py-1 text-xs font-mono uppercase tracking-wider text-primary mb-4">
-          <Mail size={14} /> Mail Log
-        </div>
         <h1 className="text-2xl md:text-3xl font-bold text-textDefault mb-2">Mail log</h1>
         <p className="text-text2 max-w-2xl">
           Every email the site has sent via Resend, newest first.
@@ -71,9 +71,9 @@ export default async function DashboardEmailLogsPage() {
         <EmailLogList logs={logs} />
       )}
 
-      {logs.length >= 200 && (
+      {logs.length >= 500 && (
         <p className="mt-6 text-xs text-text3">
-          Showing the newest 200 entries.
+          Showing the newest 500 entries.
         </p>
       )}
     </div>

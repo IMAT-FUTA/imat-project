@@ -2,7 +2,6 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
-import Link from "next/link";
 import { Loader2, Save, Trash2 } from "lucide-react";
 import { createSupabaseClient } from "@/lib/supabase/client";
 import { logActivityEvent } from "@/lib/activity/logEvent";
@@ -13,6 +12,8 @@ import { sanitizeMarkdown, sanitizePlainText } from "@/lib/inputSanitizer";
 import { Breadcrumbs } from "@/components/layout/Breadcrumbs";
 import MarkdownEditor from "@/components/content/MarkdownEditor";
 import { approveWikiPage, rejectWikiPage, submitWikiPageForApproval } from "../../actions";
+
+const CATEGORIES = ["SOPs", "Assessment Guides", "Past Reports", "Decisions", "Operations"];
 
 function toSlug(value: string) {
   return value
@@ -62,6 +63,9 @@ export default function EditWikiPage() {
   const [title, setTitle] = useState("");
   const [slug, setSlug] = useState("");
   const [category, setCategory] = useState("Operations");
+  const [formError, setFormError] = useState<string | null>(null);
+  const [confirmCancel, setConfirmCancel] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
   const [content, setContent] = useState("");
 
   useEffect(() => {
@@ -135,15 +139,27 @@ export default function EditWikiPage() {
 
   const slugPreview = useMemo(() => toSlug(slug || title), [slug, title]);
 
-  const handleSave = async (e: React.FormEvent) => {
+  const handleSave = async (e: React.FormEvent, opts?: { navigate?: boolean }): Promise<boolean> => {
     e.preventDefault();
-    if (!userId || !pageId) return;
+    if (!userId || !pageId) return false;
 
     const safeTitle = sanitizePlainText(title, 160);
     const safeSlug = sanitizePlainText(slugPreview, 160);
     const safeCategory = sanitizePlainText(category, 80);
     // Markdown keeps the line breaks (see the create page).
     const safeContent = sanitizeMarkdown(content, 20000);
+
+    if (!safeTitle || !safeSlug) {
+      setFormError("Title and slug are required.");
+      toast.error("Title and slug are required.");
+      return false;
+    }
+    if (!safeContent) {
+      setFormError("Write some content first — an empty page cannot be saved.");
+      toast.error("Write some content first — an empty page cannot be saved.");
+      return false;
+    }
+    setFormError(null);
 
     setSaving(true);
 
@@ -169,7 +185,7 @@ export default function EditWikiPage() {
     if (error) {
       toast.error(error.message.includes("duplicate") ? "Slug already exists. Choose another one." : "Failed to save changes.");
       setSaving(false);
-      return;
+      return false;
     }
 
     if (flipsToPending) {
@@ -198,7 +214,8 @@ export default function EditWikiPage() {
     });
 
     toast.success(flipsToPending ? "Saved and submitted for approval — the page is hidden until an owner or admin approves it." : "Knowledge page updated.");
-    router.push(`/dashboard/wiki/${slugPreview}`);
+    if (opts?.navigate !== false) router.push(`/dashboard/wiki/${slugPreview}`);
+    return true;
   };
 
   const handleDelete = async () => {
@@ -294,19 +311,29 @@ export default function EditWikiPage() {
       <form onSubmit={handleSave} className="space-y-6 rounded-xl border border-soft bg-bg2 p-6 md:p-8">
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
           <div>
-            <label className="block text-xs font-mono uppercase tracking-wider text-text3 mb-2">Title</label>
-            <input value={title} onChange={(e) => setTitle(e.target.value)} className="w-full rounded-lg border border-soft bg-bg px-4 py-3 text-textDefault focus:outline-none focus:border-primary" required />
+            <label htmlFor="wiki-title" className="block text-xs font-mono uppercase tracking-wider text-text3 mb-2">Title *</label>
+            <input id="wiki-title" value={title} onChange={(e) => setTitle(e.target.value)} maxLength={160} className="w-full rounded-lg border border-soft bg-bg px-4 py-3 text-textDefault focus:outline-none focus:border-primary" required />
+            <p className="mt-1 text-right text-xs text-text3">{title.length}/160</p>
           </div>
           <div>
-            <label className="block text-xs font-mono uppercase tracking-wider text-text3 mb-2">Category</label>
-            <input value={category} onChange={(e) => setCategory(e.target.value)} className="w-full rounded-lg border border-soft bg-bg px-4 py-3 text-textDefault focus:outline-none focus:border-primary" required />
+            <label htmlFor="wiki-category" className="block text-xs font-mono uppercase tracking-wider text-text3 mb-2">Category</label>
+            <select id="wiki-category" value={CATEGORIES.includes(category) ? category : CATEGORIES[0]} onChange={(e) => setCategory(e.target.value)} className="w-full rounded-lg border border-soft bg-bg px-4 py-3 text-textDefault focus:outline-none focus:border-primary" required>
+              {CATEGORIES.map((item) => (
+                <option key={item} value={item}>{item}</option>
+              ))}
+            </select>
           </div>
         </div>
 
         <div>
-          <label className="block text-xs font-mono uppercase tracking-wider text-text3 mb-2">Slug</label>
-          <input value={slug} onChange={(e) => setSlug(e.target.value)} className="w-full rounded-lg border border-soft bg-bg px-4 py-3 text-textDefault focus:outline-none focus:border-primary" />
+          <label htmlFor="wiki-slug" className="block text-xs font-mono uppercase tracking-wider text-text3 mb-2">Slug</label>
+          <input id="wiki-slug" value={slug} onChange={(e) => setSlug(e.target.value)} className="w-full rounded-lg border border-soft bg-bg px-4 py-3 text-textDefault focus:outline-none focus:border-primary" />
           <p className="mt-2 text-xs text-text3">Final slug: {slugPreview || "-"}</p>
+          {slugPreview !== params.slug && (
+            <p role="alert" className="mt-1.5 rounded-lg border border-warning/40 bg-warning/10 px-3 py-2 text-xs text-warning">
+              Changing the slug breaks existing links and bookmarks to this page.
+            </p>
+          )}
         </div>
 
         <MarkdownEditor
@@ -316,6 +343,12 @@ export default function EditWikiPage() {
           onChange={setContent}
           hint="Formatting: ## heading, **bold**, *italic*, - list, 1. numbered list, > quote, [text](https://…) link. Use the Image button to add a photo — type its caption right after upload."
         />
+        <p className="mt-1 text-right text-xs text-text3">{content.length.toLocaleString()}/20,000 characters</p>
+        {formError && (
+          <p role="alert" className="mt-3 rounded-lg border border-danger/40 bg-danger/10 px-3 py-2 text-sm text-danger">
+            {formError}
+          </p>
+        )}
 
         <div className="pt-2 flex flex-col gap-3 sm:flex-row sm:justify-between sm:items-center">
           <div>
@@ -327,14 +360,48 @@ export default function EditWikiPage() {
           </div>
 
           <div className="flex flex-col sm:flex-row gap-3 sm:justify-end">
-            <Link href={`/dashboard/wiki/${params.slug}`} className="px-5 py-3 rounded-lg border border-soft text-text3 hover:text-textDefault hover:border-text3 text-center">Cancel</Link>
+            <button
+              type="button"
+              onClick={() => {
+                if (title.trim() || content.trim()) setConfirmCancel(true);
+                else router.push(`/dashboard/wiki/${params.slug}`);
+              }}
+              className="px-5 py-3 rounded-lg border border-soft text-text3 hover:text-textDefault hover:border-text3 text-center"
+            >
+              Cancel
+            </button>
+            <ConfirmDialog
+              open={confirmCancel}
+              title="Discard your edits?"
+              description="Your changes to this page are not saved yet. Leaving now throws them away."
+              confirmLabel="Yes, discard"
+              onConfirm={() => {
+                setConfirmCancel(false);
+                router.push(`/dashboard/wiki/${params.slug}`);
+              }}
+              onClose={() => setConfirmCancel(false)}
+            />
             {pageStatus === "draft" && isPageAuthor && !canApproveContent(role) && !canEditWiki(role) && pageId && (
-              <form action={submitWikiPageForApproval}>
-                <input type="hidden" name="wiki_page_id" value={pageId} />
-                <button type="submit" disabled={saving || deleting} className="w-full px-5 py-3 rounded-lg bg-accent text-white font-semibold hover:brightness-110 transition-colors disabled:opacity-70">
-                  Submit for approval
-                </button>
-              </form>
+              <button
+                type="button"
+                disabled={saving || deleting || submitting}
+                onClick={async () => {
+                  // Save the edits first, then submit — the old nested form
+                  // never actually submitted anything.
+                  setSubmitting(true);
+                  const fakeEvent = { preventDefault: () => {} } as React.FormEvent;
+                  const saved = await handleSave(fakeEvent, { navigate: false });
+                  if (saved) {
+                    const formData = new FormData();
+                    formData.set("wiki_page_id", pageId);
+                    await submitWikiPageForApproval(formData);
+                  }
+                  setSubmitting(false);
+                }}
+                className="w-full px-5 py-3 rounded-lg bg-accent text-white font-semibold hover:brightness-110 transition-colors disabled:opacity-70"
+              >
+                Submit for approval
+              </button>
             )}
             <button type="submit" disabled={saving || deleting} className="px-5 py-3 rounded-lg bg-primary hover:brightness-110 text-white font-semibold inline-flex items-center justify-center gap-2 disabled:opacity-70">
               {saving ? <Loader2 size={16} className="animate-spin" /> : <Save size={16} />} Save Changes

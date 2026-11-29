@@ -25,6 +25,7 @@ export default function InviteMemberPage() {
   const [saving, setSaving] = useState(false);
   const [manualLink, setManualLink] = useState<string | null>(null);
   const [linkCopied, setLinkCopied] = useState(false);
+  const [history, setHistory] = useState<{ id: string; recipient: string; status: string; created_at: string }[]>([]);
 
   useEffect(() => {
     const loadRole = async () => {
@@ -45,6 +46,22 @@ export default function InviteMemberPage() {
     };
     void loadRole();
   }, [supabase]);
+
+  // Recent direct invites, from the mail log — so a sent invite is
+  // checkable (recipient, date, sent/failed) instead of only a toast.
+  useEffect(() => {
+    if (!callerRole || !["owner", "admin"].includes(callerRole)) return;
+    const loadHistory = async () => {
+      const { data } = await supabase
+        .from("email_logs")
+        .select("id, recipient, status, created_at")
+        .eq("type", "invite")
+        .order("created_at", { ascending: false })
+        .limit(10);
+      if (data) setHistory(data);
+    };
+    void loadHistory();
+  }, [callerRole, supabase, saving]);
 
   const assignableRoles = INVITABLE_ROLES.filter((r) =>
     canAssignRole(callerRole, r)
@@ -99,7 +116,7 @@ export default function InviteMemberPage() {
       }
       setName("");
       setEmail("");
-      setRole("field_officer");
+      // Keep the role just chosen, so repeat invites do not need re-picking.
     } catch {
       toast.error("Could not send the invite.");
     }
@@ -138,6 +155,9 @@ export default function InviteMemberPage() {
           <p className="mt-2 text-sm text-text2">
             Only the owner and admins can invite members directly.
           </p>
+          <a href="/dashboard" className="mt-4 inline-block rounded-lg border border-primary bg-primary/10 px-4 py-2 text-sm font-semibold text-primary hover:bg-primary/15">
+            Back to the dashboard
+          </a>
         </div>
       </div>
     );
@@ -154,15 +174,16 @@ export default function InviteMemberPage() {
         <p className="text-text2 mt-2">
           Invite someone straight into IMAT — no application form. They get
           the acceptance email with a link to set their password (valid for
-          24 hours), then they log in. They fill in their matric number and
+          24 hours), then they log in. They fill in their phone number and
           level on their profile afterwards.
         </p>
       </div>
 
       <form onSubmit={handleSubmit} className="space-y-6 bg-bg2 border border-soft rounded-xl p-6 md:p-10">
         <div>
-          <label className="block font-bold text-textDefault mb-2 uppercase tracking-wide font-mono text-xs">Full name</label>
+          <label htmlFor="invite-name" className="block font-bold text-textDefault mb-2 uppercase tracking-wide font-mono text-xs">Full name</label>
           <input
+            id="invite-name"
             required
             type="text"
             maxLength={120}
@@ -174,8 +195,9 @@ export default function InviteMemberPage() {
         </div>
 
         <div>
-          <label className="block font-bold text-textDefault mb-2 uppercase tracking-wide font-mono text-xs">Email address</label>
+          <label htmlFor="invite-email" className="block font-bold text-textDefault mb-2 uppercase tracking-wide font-mono text-xs">Email address</label>
           <input
+            id="invite-email"
             required
             type="email"
             maxLength={254}
@@ -187,8 +209,9 @@ export default function InviteMemberPage() {
         </div>
 
         <div>
-          <label className="block font-bold text-textDefault mb-2 uppercase tracking-wide font-mono text-xs">Role</label>
+          <label htmlFor="invite-role" className="block font-bold text-textDefault mb-2 uppercase tracking-wide font-mono text-xs">Role</label>
           <select
+            id="invite-role"
             required
             className="w-full p-4 bg-bg border border-soft rounded-lg focus:border-primary focus:outline-none text-textDefault transition-colors"
             value={role}
@@ -210,6 +233,26 @@ export default function InviteMemberPage() {
           {saving ? <span className="animate-pulse">Sending invite...</span> : "Send Invite"}
         </button>
       </form>
+
+      {history.length > 0 && (
+        <div className="mt-8 rounded-xl border border-soft bg-bg2 p-6">
+          <h2 className="text-sm font-bold uppercase tracking-wider text-textDefault">Recent invites</h2>
+          <ul className="mt-3 divide-y divide-borderDark/50">
+            {history.map((row) => (
+              <li key={row.id} className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 py-2 text-sm">
+                <span className="min-w-0 break-all text-textDefault">{row.recipient}</span>
+                <span className="flex items-center gap-3 text-xs text-text3">
+                  <span className={row.status === "sent" ? "text-success" : "text-danger"}>
+                    {row.status === "sent" ? "Sent" : "Failed"}
+                  </span>
+                  <span>{new Date(row.created_at).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" })}</span>
+                </span>
+              </li>
+            ))}
+          </ul>
+          <p className="mt-2 text-xs text-text3">Only direct invites appear here. Accepted applications are in the mail log under Acceptance.</p>
+        </div>
+      )}
 
       {manualLink && (
         <div className="mt-6 rounded-xl border border-warning/40 bg-warning/10 p-5">

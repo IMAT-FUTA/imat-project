@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { ImageOff } from "lucide-react";
+import { ImageOff, SearchX } from "lucide-react";
 import Link from "next/link";
 import { createSupabaseClient } from "@/lib/supabase/client";
 import { formatDistanceToNow } from "date-fns";
@@ -9,6 +9,8 @@ import { ExpandableSearch } from "@/components/ExpandableSearch";
 import FilterChips from "@/components/list/FilterChips";
 import DefectStatusBadge from "@/components/defects/DefectStatusBadge";
 import { publicStatusGroup } from "@/lib/defects";
+import EmptyState from "@/components/ui/EmptyState";
+import { markdownToPlainText } from "@/lib/markdown";
 import { Breadcrumbs } from "@/components/layout/Breadcrumbs";
 import { motion } from "framer-motion";
 import { sectionReveal } from "@/lib/animations";
@@ -16,6 +18,7 @@ import { sectionReveal } from "@/lib/animations";
 type Defect = {
   id: string;
   title: string;
+  description: string | null;
   category: string;
   status: string;
   created_at: string;
@@ -35,10 +38,11 @@ export default function IssuesTrackerPage() {
       const { data, error } = await supabase
         .from("defects")
         .select(`
-          id, 
-          title, 
-          category, 
-          status, 
+          id,
+          title,
+          description,
+          category,
+          status,
           created_at,
           photos,
           campus_zones(name)
@@ -58,11 +62,16 @@ export default function IssuesTrackerPage() {
 
   const searchedDefects = useMemo(
     () =>
-      defects.filter(
-        (d) =>
-          d.title.toLowerCase().includes(search.toLowerCase()) ||
-          d.id.toLowerCase().includes(search.toLowerCase()),
-      ),
+      defects.filter((d) => {
+        const q = search.toLowerCase();
+        return (
+          d.title.toLowerCase().includes(q) ||
+          d.id.toLowerCase().includes(q) ||
+          d.category.toLowerCase().includes(q) ||
+          (d.campus_zones?.name ?? "").toLowerCase().includes(q) ||
+          (d.description ?? "").toLowerCase().includes(q)
+        );
+      }),
     [defects, search],
   );
 
@@ -71,6 +80,7 @@ export default function IssuesTrackerPage() {
       all: searchedDefects.length,
       reported: 0,
       under_assessment: 0,
+      escalated: 0,
       acknowledged_by_works: 0,
       resolved: 0,
     };
@@ -116,6 +126,7 @@ export default function IssuesTrackerPage() {
                 { id: "all", label: "All", count: statusCounts.all },
                 { id: "reported", label: "Reported", count: statusCounts.reported },
                 { id: "under_assessment", label: "Under Assessment", count: statusCounts.under_assessment },
+                { id: "escalated", label: "Escalated", count: statusCounts.escalated },
                 { id: "acknowledged_by_works", label: "Works Notified", count: statusCounts.acknowledged_by_works },
                 { id: "resolved", label: "Resolved", count: statusCounts.resolved },
               ]}
@@ -125,7 +136,7 @@ export default function IssuesTrackerPage() {
             />
           </div>
           <ExpandableSearch
-            placeholder="Search issues..."
+            placeholder="Search title, ID, zone, category…"
             value={search}
             onChange={setSearch}
             className="w-full sm:w-[22rem]"
@@ -141,65 +152,87 @@ export default function IssuesTrackerPage() {
       >
         {/* Desktop: table. Phones: stacked cards with a photo thumbnail —
             tapping a card opens the public defect detail view. */}
-        <div className="ticket-card hidden overflow-x-auto rounded-lg md:block">
-        <table className="w-full text-left border-collapse min-w-[700px]">
-          <thead>
-            <tr className="border-b border-borderDark bg-bg font-mono text-xs uppercase tracking-wider text-text3">
-              <th className="p-4 font-medium">Issue ID / Title</th>
-              <th className="p-4 font-medium">Location Zone</th>
-              <th className="p-4 font-medium">Category</th>
-              <th className="p-4 font-medium">Date Reported</th>
-              <th className="p-4 font-medium text-right">Current Status</th>
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-borderDark/50 text-sm text-textDefault">
-            {loading ? (
-              <tr>
-                <td colSpan={5} className="p-12 text-center text-text3 font-mono">
-                  Loading reports...
-                </td>
-              </tr>
-            ) : filteredDefects.length === 0 ? (
-              <tr>
-                <td colSpan={5} className="p-12 text-center border-dashed flex-col items-center justify-center bg-bg/50 text-text3 font-mono">
-                  NO DEFECTS FOUND
-                </td>
-              </tr>
-            ) : (
-              filteredDefects.map(defect => (
-                <tr key={defect.id} className="hover:bg-bg/50 transition-colors">
-                  <td className="p-4">
-                    <div className="font-mono text-xs text-text3 mb-1">{defect.id}</div>
-                    <div className="font-medium text-textDefault max-w-sm truncate">{defect.title}</div>
-                  </td>
-                  <td className="p-4 text-text2">
-                    {defect.campus_zones?.name || <span className="text-text3 italic">Unspecified</span>}
-                  </td>
-                  <td className="p-4">
-                    <span className="px-2 py-1 uppercase tracking-wider text-[10px] font-bold bg-bg3 text-text2 rounded border border-borderDark">
-                      {defect.category}
-                    </span>
-                  </td>
-                  <td className="p-4 text-text2 font-mono text-xs">
-                     {formatDistanceToNow(new Date(defect.created_at), { addSuffix: true })}
-                  </td>
-                  <td className="p-4 text-right">
-                    {getStatusBadge(defect.status)}
-                  </td>
-                </tr>
-              ))
-            )}
-          </tbody>
-        </table>
-      </div>
-
-      <div className="space-y-4 md:hidden">
         {loading ? (
           <div className="p-12 text-center text-text3 font-mono">Loading reports...</div>
         ) : filteredDefects.length === 0 ? (
-          <div className="empty-state">No defects found.</div>
+          <EmptyState
+            icon={SearchX}
+            title="No issues match"
+            body={search || activeStatus !== "all" ? "Try a different search or status filter." : "No issues have been reported yet."}
+            action={
+              (search || activeStatus !== "all") ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSearch("");
+                    setActiveStatus("all");
+                  }}
+                  className="text-sm font-semibold text-primary hover:underline"
+                >
+                  Clear filters
+                </button>
+              ) : undefined
+            }
+          />
         ) : (
-          filteredDefects.map((defect) => {
+          <>
+            <div className="ticket-card hidden overflow-x-auto rounded-lg md:block">
+              <table className="w-full text-left border-collapse min-w-[700px]">
+                <thead>
+                  <tr className="border-b border-borderDark bg-bg font-mono text-xs uppercase tracking-wider text-text3">
+                    <th className="p-4 font-medium">Issue ID / Title</th>
+                    <th className="p-4 font-medium">Location Zone</th>
+                    <th className="p-4 font-medium">Category</th>
+                    <th className="p-4 font-medium">Date Reported</th>
+                    <th className="p-4 font-medium text-right">Current Status</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-borderDark/50 text-sm text-textDefault">
+                  {filteredDefects.map((defect) => (
+                    <tr key={defect.id} className="hover:bg-bg/50 transition-colors">
+                      <td className="p-4">
+                        <Link href={`/issues/${defect.id}`} className="flex items-start gap-3">
+                          {defect.photos?.[0] ? (
+                            // eslint-disable-next-line @next/next/no-img-element
+                            <img src={defect.photos[0]} alt={`${defect.title} — photo`} className="h-12 w-12 shrink-0 rounded-lg border border-soft object-cover" />
+                          ) : (
+                            <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-lg border border-soft bg-bg3 text-text3">
+                              <ImageOff size={16} />
+                            </span>
+                          )}
+                          <span>
+                            <span className="mb-1 block font-mono text-xs text-text3">{defect.id}</span>
+                            <span className="block max-w-sm font-medium text-textDefault hover:text-primary hover:underline">{defect.title}</span>
+                            {defect.description && (
+                              <span className="mt-1 block max-w-sm truncate text-xs text-text2">
+                                {markdownToPlainText(defect.description).slice(0, 120)}
+                              </span>
+                            )}
+                          </span>
+                        </Link>
+                      </td>
+                      <td className="p-4 text-text2">
+                        {defect.campus_zones?.name || <span className="text-text3 italic">Unspecified</span>}
+                      </td>
+                      <td className="p-4">
+                        <span className="px-2 py-1 uppercase tracking-wider text-[10px] font-bold bg-bg3 text-text2 rounded border border-borderDark">
+                          {defect.category}
+                        </span>
+                      </td>
+                      <td className="p-4 text-text2 font-mono text-xs" title={formatDistanceToNow(new Date(defect.created_at), { addSuffix: true })}>
+                        {new Date(defect.created_at).toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric" })}
+                      </td>
+                      <td className="p-4 text-right">
+                        {getStatusBadge(defect.status)}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+
+            <div className="space-y-4 md:hidden">
+              {filteredDefects.map((defect) => {
             const firstPhoto = defect.photos?.[0];
             return (
               <Link
@@ -209,9 +242,9 @@ export default function IssuesTrackerPage() {
               >
                 {firstPhoto ? (
                   // eslint-disable-next-line @next/next/no-img-element
-                  <img src={firstPhoto} alt="" className="h-40 w-full object-cover" />
+                  <img src={firstPhoto} alt={`${defect.title} — photo`} className="h-40 w-full object-cover" />
                 ) : (
-                  <div className="flex h-20 w-full items-center justify-center gap-2 bg-bg3 text-text3">
+                  <div className="flex h-40 w-full items-center justify-center gap-2 bg-bg3 text-text3">
                     <ImageOff size={18} />
                     <span className="text-xs font-mono uppercase tracking-wider">No photo</span>
                   </div>
@@ -223,18 +256,19 @@ export default function IssuesTrackerPage() {
                     </h2>
                     {getStatusBadge(defect.status)}
                   </div>
-                  <div className="mt-2 flex flex-wrap gap-x-4 gap-y-0.5 text-xs text-text2">
-                    <span className="font-mono">{defect.id}</span>
-                    <span>{defect.campus_zones?.name || "Unspecified zone"}</span>
-                    <span className="uppercase tracking-wider">{defect.category}</span>
-                    <span>{formatDistanceToNow(new Date(defect.created_at), { addSuffix: true })}</span>
-                  </div>
+                  <dl className="mt-2 grid grid-cols-2 gap-x-4 gap-y-1 text-xs text-text2">
+                    <div><dt className="font-mono uppercase tracking-wider text-text3">ID</dt><dd className="font-mono">{defect.id}</dd></div>
+                    <div><dt className="font-mono uppercase tracking-wider text-text3">Zone</dt><dd>{defect.campus_zones?.name || "Unspecified zone"}</dd></div>
+                    <div><dt className="font-mono uppercase tracking-wider text-text3">Category</dt><dd className="uppercase tracking-wider">{defect.category}</dd></div>
+                    <div><dt className="font-mono uppercase tracking-wider text-text3">Reported</dt><dd>{new Date(defect.created_at).toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric" })}</dd></div>
+                  </dl>
                 </div>
               </Link>
             );
-          })
+          })}
+            </div>
+          </>
         )}
-      </div>
       </motion.div>
     </div>
   );

@@ -14,6 +14,7 @@ export default function SetPasswordPage() {
   const [isLoading, setIsLoading] = useState(false);
   const [isReady, setIsReady] = useState(false);
   const [tokenError, setTokenError] = useState("");
+  const [formError, setFormError] = useState("");
   const supabase = useMemo(() => createSupabaseClient(), []);
 
   useEffect(() => {
@@ -48,7 +49,7 @@ export default function SetPasswordPage() {
 
         if (!session) {
           setTokenError(
-            "This invite link is missing or has expired. Request a new one — it will be sent to your email automatically."
+            "This invite link is missing or has expired. Request a new one from the resend-invite page — enter your email there and a fresh link will be sent to you."
           );
           return;
         }
@@ -57,7 +58,7 @@ export default function SetPasswordPage() {
       } catch {
         console.error("Set-password session failed.");
         setTokenError(
-          "This invite link is missing or has expired. Request a new one — it will be sent to your email automatically."
+          "This invite link is missing or has expired. Request a new one from the resend-invite page — enter your email there and a fresh link will be sent to you."
         );
       }
     };
@@ -68,15 +69,19 @@ export default function SetPasswordPage() {
   const handleSetPassword = async (e: React.FormEvent) => {
     e.preventDefault();
 
+    // Validation failures show inline on the form (and as a toast),
+    // not only as a transient toast.
     if (password.length < 8) {
-      toast.error("Password must be at least 8 characters.");
+      setFormError("Password must be at least 8 characters.");
       return;
     }
 
     if (password !== confirmPassword) {
-      toast.error("Passwords do not match.");
+      setFormError("Passwords do not match.");
       return;
     }
+
+    setFormError("");
 
     setIsLoading(true);
 
@@ -133,6 +138,12 @@ export default function SetPasswordPage() {
           </div>
         ) : (
           <form onSubmit={handleSetPassword} className="glass-panel rounded-xl p-8 space-y-6">
+            {formError ? (
+              <p role="alert" className="rounded-lg border border-danger/30 bg-danger/10 px-3 py-2.5 text-sm text-danger">
+                {formError}
+              </p>
+            ) : null}
+            <p className="text-xs text-text3">Your password must be at least 8 characters. Both fields must match.</p>
             <PasswordField
               id="password"
               label="New Password"

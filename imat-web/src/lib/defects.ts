@@ -1,12 +1,21 @@
-import { AlertCircle, CheckCircle, Clock, type LucideIcon } from "lucide-react";
+import { AlertCircle, ArrowUpCircle, CheckCircle, Clock, type LucideIcon } from "lucide-react";
 
 /**
- * Shared public-facing defect helpers. The public site never shows internal
- * stage names: assessed and escalated both read as "Under Assessment", and
- * acknowledged_by_works reads as "Works Notified".
+ * Shared public-facing defect helpers. The public site shows plain stage
+ * names — escalated is its own status ("Escalated"), not folded into
+ * "Under Assessment" — and acknowledged_by_works reads as "Works Notified".
  */
+/** Internal status labels, shared by the masterlist and the detail page. */
+export const STATUS_LABEL: Record<string, string> = {
+  reported: "Reported",
+  assessed: "Assessed",
+  escalated: "Escalated",
+  acknowledged_by_works: "Works Notified",
+  resolved: "Resolved",
+};
+
 export function publicStatusGroup(status: string): string {
-  if (status === "assessed" || status === "escalated") return "under_assessment";
+  if (status === "assessed") return "under_assessment";
   return status;
 }
 
@@ -19,8 +28,9 @@ export function publicStatusMeta(status: string): {
     case "reported":
       return { label: "Reported", className: "border-danger/30 bg-danger/10 text-danger", Icon: Clock };
     case "assessed":
-    case "escalated":
       return { label: "Under Assessment", className: "border-warning/35 bg-warning/10 text-warning", Icon: AlertCircle };
+    case "escalated":
+      return { label: "Escalated", className: "border-danger/35 bg-danger/10 text-danger", Icon: ArrowUpCircle };
     case "acknowledged_by_works":
       return { label: "Works Notified", className: "border-primary/35 bg-primary/10 text-primary", Icon: AlertCircle };
     case "resolved":

@@ -12,7 +12,6 @@ type Member = {
   id: string;
   full_name: string;
   role: string;
-  email: string;
   level: number | null;
   avatar_url: string | null;
 };
@@ -25,9 +24,12 @@ export default function MembersPage() {
   useEffect(() => {
     const loadMembers = async () => {
       const supabase = createSupabaseClient();
+      // NOTE: email is deliberately NOT selected — this is a public page
+      // and the Privacy page promises contact details are never shown
+      // publicly.
       const { data } = await supabase
         .from("users")
-        .select("id, full_name, role, email, level, avatar_url")
+        .select("id, full_name, role, level, avatar_url")
         .eq("status", "active")
         .limit(500);
 
@@ -54,13 +56,20 @@ export default function MembersPage() {
        <Breadcrumbs className="mb-8" />
 
       <h1 className="page-title mb-3">IMAT Members</h1>
-      <p className="text-text2 mb-8 max-w-2xl">
+      <p className="text-text2 mb-2 max-w-2xl">
         Meet the active officers and members currently running infrastructure monitoring and advocacy across campus.
       </p>
+      {!loading && (
+        <p className="mb-8 text-sm font-semibold text-text3">
+          {members.length} member{members.length === 1 ? "" : "s"}
+          {search.trim() ? ` · ${filtered.length} matching your search` : ""}
+        </p>
+      )}
 
       <div className="mb-8">
         <GooeyInput
           placeholder="Search by name or role..."
+          ariaLabel="Search members by name or role"
           value={search}
           onChange={setSearch}
           onSearch={setSearch}
@@ -75,7 +84,9 @@ export default function MembersPage() {
         </div>
       ) : filtered.length === 0 ? (
         <div className="rounded-xl border border-borderDark border-dashed bg-surface p-8 text-center text-text3">
-          No members matched your search.
+          {members.length === 0
+            ? "No members are listed yet."
+            : "No members matched your search — try a different name or role."}
         </div>
       ) : (
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
@@ -99,18 +110,18 @@ export default function MembersPage() {
                     )}
                   </div>
                   <div className="min-w-0">
-                    <h2 className="text-lg font-black text-textDefault truncate">{member.full_name}</h2>
+                    <h2 className="text-lg font-black text-textDefault truncate" title={member.full_name}>{member.full_name}</h2>
                     <p className="text-[11px] font-mono uppercase tracking-wider text-primary/90 truncate mt-1">
                       {toRoleLabel(member.role)}
                     </p>
-                    <p className="text-xs text-text3 truncate mt-2">{member.email}</p>
                   </div>
                 </div>
 
-                <div className="mt-4 border-t border-borderDark pt-3 flex items-center justify-between text-xs text-text3">
-                  <span>Level {member.level ?? "N/A"}</span>
-                  <span className="rounded-full border border-borderDark px-2 py-1 uppercase tracking-wider">Active</span>
-                </div>
+                {member.level != null ? (
+                  <div className="mt-4 border-t border-borderDark pt-3 text-xs text-text3">
+                    <span>Level {member.level}</span>
+                  </div>
+                ) : null}
               </article>
             );
           })}

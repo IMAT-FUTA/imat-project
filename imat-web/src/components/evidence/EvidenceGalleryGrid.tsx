@@ -4,7 +4,8 @@ import { useEffect, useRef, useState } from "react";
 import Image from "next/image";
 import Link from "next/link";
 import optimizeCloudinaryUrl from "../../lib/cloudinary";
-import { AlertTriangle, ArrowRight, Camera, CheckCircle, ChevronsLeftRight, Clock, ImageOff, Link2, X } from "lucide-react";
+import { publicStatusMeta } from "../../lib/defects";
+import { AlertTriangle, ArrowRight, CheckCircle, ChevronsLeftRight, Clock, ImageOff, Link2, X } from "lucide-react";
 import { motion } from "framer-motion";
 
 export type EvidenceGalleryItem = {
@@ -19,7 +20,7 @@ export type EvidenceGalleryItem = {
   sort_order?: number;
   is_active?: boolean;
   defect_id?: string | null;
-  defect?: { id: string; title: string } | null;
+  defect?: { id: string; title: string; status?: string } | null;
 };
 
 type EvidenceGalleryGridProps = {
@@ -84,13 +85,20 @@ export function EvidenceImageSlot({
   );
 }
 
+// The ticket id is the real linked defect id when there is one, otherwise
+// the evidence item's own id — never a fabricated #CAT-XXXX number.
 function getTicketId(item: EvidenceGalleryItem) {
-  const prefix = (item.category || "GEN").slice(0, 3).toUpperCase();
-  const suffix = item.id.replace(/-/g, "").slice(-4).toUpperCase() || "0000";
-  return `#${prefix}-${suffix}`;
+  if (item.defect?.id) return item.defect.id;
+  return `EV-${item.id.replace(/-/g, "").slice(0, 8).toUpperCase()}`;
 }
 
 function getEvidenceStatus(item: EvidenceGalleryItem) {
+  // The status is the linked defect's real status. Only unlinked items
+  // fall back to the after-photo heuristic (after photo = repaired).
+  if (item.defect?.status) {
+    const meta = publicStatusMeta(item.defect.status);
+    return { label: meta.label, className: meta.className, Icon: meta.Icon };
+  }
   if (item.after_image_url) {
     return {
       label: "Resolved",
@@ -117,6 +125,7 @@ export default function EvidenceGalleryGrid({
   const [canScrollLeft, setCanScrollLeft] = useState(false);
   const [canScrollRight, setCanScrollRight] = useState(false);
   const [selectedItem, setSelectedItem] = useState<EvidenceGalleryItem | null>(null);
+  const [expandedDescriptions, setExpandedDescriptions] = useState<Set<string>>(new Set());
 
   useEffect(() => {
     if (!mobileHorizontal) return;
@@ -177,12 +186,13 @@ export default function EvidenceGalleryGrid({
         {items.map((item, index) => (
           <motion.article
             key={item.id}
+            id={`evidence-${item.id}`}
             initial={{ opacity: 0, y: 14 }}
             whileInView={{ opacity: 1, y: 0 }}
             viewport={{ once: true, amount: 0.2 }}
             transition={{ delay: index * 0.06, duration: 0.35 }}
             onClick={() => setSelectedItem(item)}
-            className={`group ticket-card shrink-0 snap-start rounded-lg p-4 transition-all hover:-translate-y-0.5 hover:border-accent/60 ${
+            className={`group ticket-card scroll-mt-24 shrink-0 snap-start rounded-lg p-4 transition-all hover:-translate-y-0.5 hover:border-accent/60 ${
               mobileHorizontal ? "w-[82vw] sm:w-[420px] md:w-auto" : "w-full"
             }`}
           >
@@ -216,22 +226,39 @@ export default function EvidenceGalleryGrid({
                       label="Before"
                       src={item.before_image_url}
                       alt={`${item.title} before`}
-                      placeholder="Before image missing"
+                      placeholder="No before photo"
                       caption={item.before_caption}
                     />
                     <EvidenceImageSlot
                       label="After"
                       src={item.after_image_url}
                       alt={`${item.title} after`}
-                      placeholder="After image pending"
+                      placeholder="No after photo yet"
                       caption={item.after_caption}
                     />
                   </div>
 
                   <div className="mt-4 space-y-3">
-                    <p className={`whitespace-pre-wrap text-text2 ${compact ? "text-sm line-clamp-2" : "text-sm line-clamp-3"}`}>
+                    <p className={`whitespace-pre-wrap text-text2 ${expandedDescriptions.has(item.id) ? "text-sm" : compact ? "text-sm line-clamp-2" : "text-sm line-clamp-3"}`}>
                       {item.description}
                     </p>
+                    {item.description.length > 180 && (
+                      <button
+                        type="button"
+                        onClick={(event) => {
+                          event.stopPropagation();
+                          setExpandedDescriptions((current) => {
+                            const next = new Set(current);
+                            if (next.has(item.id)) next.delete(item.id);
+                            else next.add(item.id);
+                            return next;
+                          });
+                        }}
+                        className="text-xs font-semibold text-primary hover:underline"
+                      >
+                        {expandedDescriptions.has(item.id) ? "Show less" : "Read more"}
+                      </button>
+                    )}
                     {item.defect && (
                       <Link
                         href={`/issues/${item.defect.id}`}
@@ -245,26 +272,23 @@ export default function EvidenceGalleryGrid({
                         <ArrowRight size={12} className="ml-auto shrink-0" />
                       </Link>
                     )}
-                    <div className="grid grid-cols-3 gap-2 border-y border-borderDark py-3 text-[9px] font-mono uppercase tracking-[0.12em] text-text3">
+                    <div className="flex flex-wrap gap-x-4 gap-y-1 border-y border-borderDark py-3 text-[10px] font-mono uppercase tracking-[0.12em] text-text3">
                       <span className="flex items-center gap-1"><AlertTriangle size={11} className="text-danger" /> Reported</span>
-                      <span className="flex items-center gap-1"><Camera size={11} className="text-warning" /> Verified</span>
-                      <span className={`flex items-center gap-1 ${item.after_image_url ? "text-success" : "text-text3"}`}>
-                        <CheckCircle size={11} /> {item.after_image_url ? "Resolved" : "Pending"}
+                      <span className={`flex items-center gap-1 ${item.after_image_url ? "text-success" : ""}`}>
+                        <CheckCircle size={11} /> {item.after_image_url ? "Repair done" : "Repair pending"}
                       </span>
                     </div>
-                    <div className="flex items-center justify-between text-[10px] font-mono uppercase tracking-wider text-text3">
-                      <button
-                        type="button"
-                        onClick={(event) => {
-                          event.stopPropagation();
-                          setSelectedItem(item);
-                        }}
-                        className="inline-flex items-center gap-1 rounded border border-borderDark bg-bg px-2.5 py-1.5 text-accent transition-colors hover:border-accent"
-                        aria-label={`View full details for ${item.title}`}
-                      >
-                        Open Ticket <ArrowRight size={12} />
-                      </button>
-                    </div>
+                    {item.defect && (
+                      <div className="flex items-center justify-between text-[10px] font-mono uppercase tracking-wider text-text3">
+                        <Link
+                          href={`/issues/${item.defect.id}`}
+                          onClick={(event) => event.stopPropagation()}
+                          className="inline-flex items-center gap-1 rounded border border-borderDark bg-bg px-2.5 py-1.5 text-accent transition-colors hover:border-accent"
+                        >
+                          View linked issue <ArrowRight size={12} />
+                        </Link>
+                      </div>
+                    )}
                   </div>
                 </>
               );
@@ -294,6 +318,16 @@ export default function EvidenceGalleryGrid({
                   <span className="rounded border border-borderDark bg-bg px-2.5 py-1 text-[10px] font-mono uppercase tracking-wider text-text3">
                     {getTicketId(selectedItem)}
                   </span>
+                  {(() => {
+                    const status = getEvidenceStatus(selectedItem);
+                    const StatusIcon = status.Icon;
+                    return (
+                      <span className={`inline-flex items-center gap-1.5 rounded border px-2.5 py-1 font-mono text-[10px] font-black uppercase tracking-[0.12em] ${status.className}`}>
+                        <StatusIcon size={12} />
+                        {status.label}
+                      </span>
+                    );
+                  })()}
                   <span className="rounded border border-primary/25 bg-primary/10 px-2.5 py-1 text-[10px] font-mono uppercase tracking-wider text-primary">
                     {selectedItem.category}
                   </span>
@@ -316,14 +350,14 @@ export default function EvidenceGalleryGrid({
                   label="Before"
                   src={selectedItem.before_image_url}
                   alt={`${selectedItem.title} before`}
-                  placeholder="Before image missing"
+                  placeholder="No before photo"
                   caption={selectedItem.before_caption}
                 />
                 <EvidenceImageSlot
                   label="After"
                   src={selectedItem.after_image_url}
                   alt={`${selectedItem.title} after`}
-                  placeholder="After image pending"
+                  placeholder="No after photo yet"
                   caption={selectedItem.after_caption}
                 />
               </div>
@@ -343,6 +377,15 @@ export default function EvidenceGalleryGrid({
                     <ArrowRight size={12} className="ml-auto shrink-0" />
                   </Link>
                 )}
+              </div>
+              <div className="mt-5 flex justify-end">
+                <button
+                  type="button"
+                  onClick={() => setSelectedItem(null)}
+                  className="rounded-lg border border-soft px-4 py-2 text-sm font-semibold text-textDefault hover:border-primary hover:text-primary transition-colors"
+                >
+                  Close
+                </button>
               </div>
             </div>
           </motion.div>

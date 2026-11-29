@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { createSupabaseClient } from "@/lib/supabase/client";
 import { FileText, Download, Loader2 } from "lucide-react";
 import { PDFViewer, PDFDownloadLink } from "@react-pdf/renderer";
@@ -9,15 +9,15 @@ import { toast } from "react-hot-toast";
 import { useRouter } from "next/navigation";
 import { logActivityEvent } from "@/lib/activity/logEvent";
 import { Breadcrumbs } from "@/components/layout/Breadcrumbs";
+import ConfirmDialog from "@/components/ui/ConfirmDialog";
+import { boardCategory } from "@/lib/defects";
+import { severityBadgeText } from "@/lib/severity";
 
-function isMobileLikeDevice() {
-  if (typeof navigator === "undefined") return false;
-
-  const mobileUserAgent = /Android|iPhone|iPad|iPod|IEMobile|Mobile/i.test(navigator.userAgent);
-  const hasTouch = navigator.maxTouchPoints > 1;
-  const isTouchMac = navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1;
-
-  return mobileUserAgent || hasTouch || isTouchMac;
+// The inline PDF preview needs a wide viewport. Touch alone does not make a
+// device "mobile" — a touch laptop still shows the preview fine.
+function isNarrowViewport() {
+  if (typeof window === "undefined") return false;
+  return window.innerWidth < 1024;
 }
 
 type DbDefect = {
@@ -28,6 +28,7 @@ type DbDefect = {
   severity: number;
   status: string;
   photos: string[];
+  created_at: string;
   campus_zones: { name: string }[] | { name: string } | null;
 };
 
@@ -39,6 +40,7 @@ type Defect = {
   severity: number;
   status: string;
   photos: string[];
+  created_at: string;
   campus_zones: { name: string } | null;
 };
 
@@ -51,114 +53,191 @@ function normalizeDefect(d: DbDefect): Defect {
   };
 }
 
+function formatPeriodDate(iso: string) {
+  if (!iso) return "";
+  return new Date(`${iso}T00:00:00`).toLocaleDateString(undefined, {
+    month: "short",
+    day: "numeric",
+    year: "numeric",
+  });
+}
+
 export default function ReportGenerator() {
   const router = useRouter();
   const [defects, setDefects] = useState<Defect[]>([]);
+  const [excludedIds, setExcludedIds] = useState<Set<string>>(new Set());
   const [loading, setLoading] = useState(true);
-  const [isMobile, setIsMobile] = useState(false);
-  
-  const [title, setTitle] = useState("Q1 2026 INFRASTRUCTURE ASSESSMENT REPORT");
+  const [fetchError, setFetchError] = useState<string | null>(null);
+  const [isNarrow, setIsNarrow] = useState(false);
+
+  // The title is derived from the chosen period, never a stale hardcoded
+  // quarter. The author can override it; clearing the field falls back to
+  // the derived title.
+  const [title, setTitle] = useState("");
   const [periodStart, setPeriodStart] = useState("");
   const [periodEnd, setPeriodEnd] = useState("");
   const [authorName, setAuthorName] = useState("");
   const [userId, setUserId] = useState<string | null>(null);
 
   const [saving, setSaving] = useState(false);
+  const [formError, setFormError] = useState<string | null>(null);
+  const [confirmPublish, setConfirmPublish] = useState(false);
+
+  const derivedTitle = useMemo(() => {
+    if (!periodStart || !periodEnd) return "Infrastructure Assessment Report";
+    return `Infrastructure Assessment Report — ${formatPeriodDate(periodStart)} to ${formatPeriodDate(periodEnd)}`;
+  }, [periodStart, periodEnd]);
+  const effectiveTitle = title.trim() || derivedTitle;
+
+  const includedDefects = useMemo(
+    () => defects.filter((d) => !excludedIds.has(d.id)),
+    [defects, excludedIds],
+  );
+
+  const fetchDefects = useCallback(async (start: string, end: string) => {
+    const supabase = createSupabaseClient();
+    setFetchError(null);
+    // The period is a real filter now: only defects reported inside it are
+    // included. The end date is inclusive (up to the end of that day).
+    const endExclusive = new Date(`${end}T00:00:00`);
+    endExclusive.setDate(endExclusive.getDate() + 1);
+    const { data, error } = await supabase
+      .from("defects")
+      .select(
+        `
+          id, title, description, category, severity, status, photos, created_at,
+          campus_zones(name)
+        `,
+      )
+      .in("status", ["assessed", "resolved", "escalated"])
+      .gte("created_at", `${start}T00:00:00`)
+      .lt("created_at", endExclusive.toISOString())
+      .order("severity", { ascending: false });
+
+    if (error || !data) {
+      setFetchError("Could not load defects for this period. Check your connection and try again.");
+      setDefects([]);
+    } else {
+      setDefects((data as DbDefect[]).map(normalizeDefect));
+    }
+    setExcludedIds(new Set());
+    setLoading(false);
+  }, []);
 
   useEffect(() => {
-    const updateDeviceState = () => {
-      setIsMobile(isMobileLikeDevice());
-    };
-
-    updateDeviceState();
-    window.addEventListener("resize", updateDeviceState);
+    const updateViewport = () => setIsNarrow(isNarrowViewport());
+    updateViewport();
+    window.addEventListener("resize", updateViewport);
 
     const initData = async () => {
       const supabase = createSupabaseClient();
-      
+
       const { data: { session } } = await supabase.auth.getSession();
       if (session) {
-         setUserId(session.user.id);
-         setAuthorName(session.user.user_metadata?.full_name || "Admin Auth");
+        setUserId(session.user.id);
+        const { data: profile } = await supabase
+          .from("users")
+          .select("full_name, email")
+          .eq("id", session.user.id)
+          .single();
+        // Never let a placeholder name land in the PDF.
+        setAuthorName(
+          profile?.full_name ||
+            session.user.user_metadata?.full_name ||
+            session.user.email?.split("@")[0] ||
+            "IMAT",
+        );
       }
 
-      // Default dates
+      // Default period: the last 3 months.
       const end = new Date();
       const start = new Date();
       start.setMonth(start.getMonth() - 3);
       setPeriodEnd(end.toISOString().split("T")[0]);
       setPeriodStart(start.toISOString().split("T")[0]);
-
-      // Fetch 'assessed' & 'resolved' defects for the last 3 months
-      const { data, error } = await supabase
-        .from("defects")
-        .select(`
-          id, title, description, category, severity, status, photos, 
-          campus_zones(name)
-        `)
-        .in("status", ["assessed", "resolved", "escalated"])
-        .order("severity", { ascending: false });
-
-      if (data && !error) {
-        setDefects((data as DbDefect[]).map(normalizeDefect));
-      }
-      setLoading(false);
     };
 
-    initData();
+    void initData();
 
-    return () => window.removeEventListener("resize", updateDeviceState);
+    return () => window.removeEventListener("resize", updateViewport);
   }, []);
 
-  const saveReportToDatabase = async () => {
-    if (!userId) {
-       toast.error("You must be authenticated to publish a report.");
-       return;
+  // Re-fetch whenever the period changes, so the report only ever contains
+  // defects from inside the chosen dates.
+  useEffect(() => {
+    if (!periodStart || !periodEnd) return;
+    setLoading(true);
+    void fetchDefects(periodStart, periodEnd);
+  }, [periodStart, periodEnd, fetchDefects]);
+
+  const validate = (): string | null => {
+    if (!periodStart || !periodEnd) return "Choose a start and end date for the report period.";
+    if (periodEnd < periodStart) return "The period end date must be on or after the start date.";
+    if (!effectiveTitle) return "Give the report a title.";
+    return null;
+  };
+
+  const saveReportToDatabase = async (status: "draft" | "published") => {
+    const problem = validate();
+    if (problem) {
+      setFormError(problem);
+      toast.error(problem);
+      return;
     }
+    if (!userId) {
+      toast.error("You must be authenticated to save a report.");
+      return;
+    }
+    setFormError(null);
     setSaving(true);
     const supabase = createSupabaseClient();
-    
-     const { data: insertedReport, error } = await supabase.from("reports").insert({
-       title,
-       period_start: periodStart,
-       period_end: periodEnd,
-       authored_by: userId,
-       status: 'published',
-       defects_included: defects.map(d => d.id)
-     }).select("id").single();
+
+    const { data: insertedReport, error } = await supabase.from("reports").insert({
+      title: effectiveTitle,
+      period_start: periodStart,
+      period_end: periodEnd,
+      authored_by: userId,
+      status,
+      defects_included: includedDefects.map((d) => d.id),
+      // Freeze the included defects as they were at publish time, so the
+      // archived report never changes when a defect is later edited or
+      // deleted. The viewer reads this snapshot first and only falls back
+      // to live rows for reports saved before this change.
+      summary_stats: { defects: includedDefects },
+    }).select("id").single();
 
     if (error) {
       toast.error("Failed to save report to database.");
       console.error("Report generation failed.");
     } else {
       await logActivityEvent(supabase, {
-        eventType: "report_published",
+        eventType: status === "published" ? "report_published" : "report_created",
         entityType: "report",
         entityId: insertedReport?.id ?? null,
-        title: `Published report: ${title}`,
+        title: `${status === "published" ? "Published" : "Saved draft"} report: ${effectiveTitle}`,
         actorId: userId,
         details: {
           periodStart,
           periodEnd,
-          includedDefects: defects.length,
+          includedDefects: includedDefects.length,
         },
         isRelevant: true,
       });
 
-      toast.success("Report Master File saved successfully.");
+      toast.success(status === "published" ? "Report published to the masterlist." : "Report saved as a draft.");
       router.push("/dashboard/reports");
     }
     setSaving(false);
   };
 
   if (loading) {
-     return <div className="p-12 flex justify-center"><Loader2 className="animate-spin text-primary" size={32}/></div>;
+    return <div className="p-12 flex justify-center"><Loader2 className="animate-spin text-primary" size={32}/></div>;
   }
 
   return (
     <div className="max-w-7xl mx-auto animate-in fade-in duration-500 pb-20">
       <Breadcrumbs className="mb-8" />
-      
+
       <div className="mb-8">
         <h1 className="text-3xl font-bold text-textDefault flex items-center gap-3">
           <FileText className="text-primary"/> Report Engine Studio
@@ -169,35 +248,41 @@ export default function ReportGenerator() {
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-4 gap-8">
-         
+
          {/* Configuration Sidebar */}
          <div className="lg:col-span-1 space-y-6">
             <div className="bg-bg2 border border-soft rounded-xl p-6">
                <h2 className="text-sm font-bold text-textDefault uppercase font-mono mb-4 border-b border-soft pb-2">Document Settings</h2>
-               
+
                <div className="space-y-4">
                   <div>
-                    <label className="block text-xs font-bold text-text3 uppercase mb-1">Report Title</label>
-                    <input 
-                      type="text" 
+                    <label htmlFor="report-title" className="block text-xs font-bold text-text3 uppercase mb-1">Report Title</label>
+                    <input
+                      id="report-title"
+                      type="text"
                       value={title}
+                      maxLength={160}
+                      placeholder={derivedTitle}
                       onChange={e => setTitle(e.target.value)}
                       className="w-full bg-bg border border-soft rounded p-2 text-sm text-textDefault focus:outline-none focus:border-primary"
                     />
+                    <p className="mt-1 text-xs text-text3">Leave blank to use the period-based title above.</p>
                   </div>
                   <div>
-                    <label className="block text-xs font-bold text-text3 uppercase mb-1">Period Start</label>
-                    <input 
-                      type="date" 
+                    <label htmlFor="period-start" className="block text-xs font-bold text-text3 uppercase mb-1">Period Start *</label>
+                    <input
+                      id="period-start"
+                      type="date"
                       value={periodStart}
                       onChange={e => setPeriodStart(e.target.value)}
                       className="w-full bg-bg border border-soft rounded p-2 text-sm text-textDefault focus:outline-none focus:border-primary"
                     />
                   </div>
                   <div>
-                    <label className="block text-xs font-bold text-text3 uppercase mb-1">Period End</label>
-                    <input 
-                      type="date" 
+                    <label htmlFor="period-end" className="block text-xs font-bold text-text3 uppercase mb-1">Period End *</label>
+                    <input
+                      id="period-end"
+                      type="date"
                       value={periodEnd}
                       onChange={e => setPeriodEnd(e.target.value)}
                       className="w-full bg-bg border border-soft rounded p-2 text-sm text-textDefault focus:outline-none focus:border-primary"
@@ -205,30 +290,99 @@ export default function ReportGenerator() {
                   </div>
                </div>
 
+               {formError && (
+                 <p role="alert" className="mt-4 rounded-lg border border-danger/40 bg-danger/10 px-3 py-2 text-sm text-danger">
+                   {formError}
+                 </p>
+               )}
+
                <div className="mt-8 pt-6 border-t border-soft">
                   <div className="text-xs font-mono text-text3 mb-4">
-                    Included Data: <strong className="text-textDefault">{defects.length} Extracted Anomalies</strong>
+                    Included Data: <strong className="text-textDefault">{includedDefects.length} of {defects.length} defects</strong>
                   </div>
 
                   <div className="space-y-3">
                     <PDFDownloadLink
-                      document={<ReportDocument title={title} periodStart={periodStart} periodEnd={periodEnd} authorName={authorName} defects={defects} />}
+                      document={<ReportDocument title={effectiveTitle} periodStart={periodStart} periodEnd={periodEnd} authorName={authorName} defects={includedDefects} />}
                       fileName={`IMAT_Report_${periodEnd}.pdf`}
-                      className="w-full text-center px-4 py-3 bg-primary/10 text-primary hover:bg-primary/20 font-bold text-sm rounded-lg border border-primary/30 transition-colors flex justify-center items-center gap-2"
+                      className="hidden w-full text-center px-4 py-3 bg-primary/10 text-primary hover:bg-primary/20 font-bold text-sm rounded-lg border border-primary/30 transition-colors lg:flex justify-center items-center gap-2"
                     >
                       {({ loading }) => (loading ? <span>Rendering Component...</span> : <><Download size={16}/> Download PDF File</>)}
                     </PDFDownloadLink>
-                    
-                    <button 
-                      onClick={saveReportToDatabase}
+
+                    <button
+                      onClick={() => void saveReportToDatabase("draft")}
                       disabled={saving}
-                      className="w-full px-4 py-3 bg-primary hover:brightness-110 text-white font-bold text-sm rounded-lg transition-colors flex justify-center items-center gap-2"
+                      className="w-full px-4 py-3 bg-bg border border-soft text-textDefault hover:border-primary font-bold text-sm rounded-lg transition-colors flex justify-center items-center gap-2 disabled:opacity-50"
+                    >
+                      {saving ? <Loader2 size={16} className="animate-spin" /> : <FileText size={16} />}
+                      Save as Draft
+                    </button>
+
+                    <button
+                      onClick={() => setConfirmPublish(true)}
+                      disabled={saving}
+                      className="w-full px-4 py-3 bg-primary hover:brightness-110 text-white font-bold text-sm rounded-lg transition-colors flex justify-center items-center gap-2 disabled:opacity-50"
                     >
                       {saving ? <Loader2 size={16} className="animate-spin" /> : <FileText size={16} />}
                       Publish to Masterlist
                     </button>
                   </div>
                </div>
+            </div>
+
+            {/* Defects in this period — uncheck any that should not be in the report. */}
+            <div className="bg-bg2 border border-soft rounded-xl p-6">
+              <h2 className="text-sm font-bold text-textDefault uppercase font-mono mb-1 border-b border-soft pb-2">
+                Defects in this period ({includedDefects.length})
+              </h2>
+              <p className="mb-4 text-xs text-text3">Only assessed, resolved or escalated defects reported inside the period. Uncheck any to leave it out.</p>
+              {fetchError ? (
+                <div>
+                  <p role="alert" className="rounded-lg border border-danger/40 bg-danger/10 px-3 py-2 text-sm text-danger">{fetchError}</p>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setLoading(true);
+                      void fetchDefects(periodStart, periodEnd);
+                    }}
+                    className="mt-3 rounded-lg border border-primary bg-primary/10 px-3 py-2 text-sm font-semibold text-primary hover:bg-primary/15"
+                  >
+                    Try again
+                  </button>
+                </div>
+              ) : defects.length === 0 ? (
+                <p className="text-sm text-text3">No assessed, resolved or escalated defects were reported in this period.</p>
+              ) : (
+                <ul className="max-h-96 space-y-2 overflow-y-auto pr-1">
+                  {defects.map((defect) => (
+                    <li key={defect.id}>
+                      <label className="flex cursor-pointer items-start gap-2 rounded-lg border border-soft bg-bg px-3 py-2 text-sm hover:border-primary/50">
+                        <input
+                          type="checkbox"
+                          checked={!excludedIds.has(defect.id)}
+                          onChange={(e) => {
+                            const checked = e.target.checked;
+                            setExcludedIds((current) => {
+                              const next = new Set(current);
+                              if (checked) next.delete(defect.id);
+                              else next.add(defect.id);
+                              return next;
+                            });
+                          }}
+                          className="mt-0.5 shrink-0 accent-primary"
+                        />
+                        <span className="min-w-0">
+                          <span className="block truncate font-semibold text-textDefault" title={defect.title}>{defect.title}</span>
+                          <span className="mt-0.5 block text-xs text-text3">
+                            {defect.id} · {boardCategory(defect.category) ?? defect.category} · {severityBadgeText(defect.severity)}
+                          </span>
+                        </span>
+                      </label>
+                    </li>
+                  ))}
+                </ul>
+              )}
             </div>
          </div>
 
@@ -240,13 +394,13 @@ export default function ReportGenerator() {
               </div>
             </div>
 
-            {isMobile ? (
+            {isNarrow ? (
               <div className="flex-grow bg-bg flex items-center justify-center p-6 text-center">
                 <div className="max-w-md space-y-4">
-                  <div className="text-sm font-bold text-textDefault">Live preview is not reliable on mobile browsers.</div>
-                  <p className="text-sm text-text2">Use the download button to open the generated PDF, or switch to desktop for inline preview.</p>
+                  <div className="text-sm font-bold text-textDefault">Live preview is not available on narrow screens.</div>
+                  <p className="text-sm text-text2">Use the download button to open the generated PDF, or switch to a wider screen for inline preview.</p>
                   <PDFDownloadLink
-                    document={<ReportDocument title={title} periodStart={periodStart} periodEnd={periodEnd} authorName={authorName} defects={defects} />}
+                    document={<ReportDocument title={effectiveTitle} periodStart={periodStart} periodEnd={periodEnd} authorName={authorName} defects={includedDefects} />}
                     fileName={`IMAT_Report_${periodEnd}.pdf`}
                     className="inline-flex w-full justify-center px-4 py-3 bg-primary hover:brightness-110 text-white font-bold text-sm rounded-lg transition-colors"
                   >
@@ -257,12 +411,12 @@ export default function ReportGenerator() {
             ) : (
               <div className="flex-grow bg-[#525659]">
                 <PDFViewer width="100%" height="100%" className="border-none">
-                  <ReportDocument 
-                     title={title} 
-                     periodStart={periodStart} 
-                     periodEnd={periodEnd} 
-                     authorName={authorName} 
-                     defects={defects} 
+                  <ReportDocument
+                     title={effectiveTitle}
+                     periodStart={periodStart}
+                     periodEnd={periodEnd}
+                     authorName={authorName}
+                     defects={includedDefects}
                   />
                 </PDFViewer>
               </div>
@@ -270,7 +424,19 @@ export default function ReportGenerator() {
          </div>
 
       </div>
+
+      <ConfirmDialog
+        open={confirmPublish}
+        title="Publish this report?"
+        description={`"${effectiveTitle}" (${formatPeriodDate(periodStart)} to ${formatPeriodDate(periodEnd)}) will be published to the masterlist with ${includedDefects.length} defect${includedDefects.length === 1 ? "" : "s"} included. Published reports are visible to members.`}
+        confirmLabel="Yes, publish"
+        busy={saving}
+        onConfirm={() => {
+          setConfirmPublish(false);
+          void saveReportToDatabase("published");
+        }}
+        onClose={() => setConfirmPublish(false)}
+      />
     </div>
   );
 }
-

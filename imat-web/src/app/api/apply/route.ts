@@ -16,7 +16,13 @@ const bodySchema = z.object({
   email: z.string().email(),
   phone: z.string().min(7).max(20),
   address: z.string().max(200).optional().default(""),
-  cgpa: z.string().max(8),
+  cgpa: z
+    .string()
+    .max(8)
+    .refine((v) => {
+      const n = Number.parseFloat(v);
+      return Number.isFinite(n) && n >= 0 && n <= 5;
+    }, "CGPA must be a number from 0 to 5."),
   graduationYear: z.string().max(4).optional().default(""),
   leadership: z.string().max(10).optional().default(""),
   leadershipDetail: z.string().max(1000).optional().default(""),
@@ -198,17 +204,17 @@ export async function POST(request: NextRequest) {
       console.warn(`GAS submit returned non-OK (${gasResponse.status}).`);
     }
 
-    const { error } = await supabase.from("applications").insert([
+    // The form collects the actual CGPA (out of 5.00); store it and
+    // derive eligibility from it instead of a Yes/No answer.
+    const cgpaValue = Number.parseFloat(parsed.data.cgpa);
+    const { data: inserted, error } = await supabase.from("applications").insert([
       {
         applicant_name: parsed.data.fullName,
         matric_no: parsed.data.matricNumber,
         email: parsed.data.email,
         level: Number.parseInt(parsed.data.level, 10) || 0,
-        // The form only asks "Is your CGPA above 3.00? Yes/No" — there
-        // is no numeric CGPA to store, so cgpa stays NULL and the real
-        // answer lives in cgpa_above_3. Never invent 3.5 / 2.5 again.
-        cgpa: null,
-        cgpa_above_3: parsed.data.cgpa.toLowerCase() === "yes",
+        cgpa: cgpaValue,
+        cgpa_above_3: cgpaValue > 3,
         phone: parsed.data.phone,
         gender: parsed.data.gender,
         address: parsed.data.address || null,
@@ -234,7 +240,9 @@ export async function POST(request: NextRequest) {
         cv_url: "",
         status: "submitted",
       },
-    ]);
+    ])
+      .select("id")
+      .single();
 
     if (error) {
       console.error("Application insert failed.");
@@ -249,7 +257,10 @@ export async function POST(request: NextRequest) {
       console.error("Application-received email failed.", emailError);
     }
 
-    return NextResponse.json({ ok: true }, { status: 201 });
+    // Short reference for the applicant to quote if they ever ask about
+    // their application (first 8 chars of the row id).
+    const reference = inserted?.id ? `IMAT-${String(inserted.id).slice(0, 8).toUpperCase()}` : "";
+    return NextResponse.json({ ok: true, reference }, { status: 201 });
   } catch {
     console.error("Apply API error.");
     return NextResponse.json({ error: "Unexpected server error." }, { status: 500 });

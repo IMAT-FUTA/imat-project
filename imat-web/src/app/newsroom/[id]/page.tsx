@@ -2,7 +2,7 @@ import { createSupabaseClient } from "@/lib/supabase/server";
 import { createClient } from "@supabase/supabase-js";
 import { format } from "date-fns";
 import Link from "next/link";
-import { ArrowLeft, Calendar, Play, User } from "lucide-react";
+import { ArrowLeft, Calendar, RefreshCw, User } from "lucide-react";
 import Image from "next/image";
 import optimizeCloudinaryUrl from "@/lib/cloudinary";
 import { notFound, redirect } from "next/navigation";
@@ -11,6 +11,7 @@ import { markdownToPlainText } from "@/lib/markdown";
 import { parseVideoUrl } from "@/lib/video";
 import { buildPageMetadata, OG_IMAGE_PATH } from "@/lib/seo";
 import ArticleBody from "@/components/news/ArticleBody";
+import CopyLinkButton from "./CopyLinkButton";
 import { Breadcrumbs } from "@/components/layout/Breadcrumbs";
 
 export const dynamic = "force-dynamic";
@@ -200,7 +201,8 @@ export default async function NewsPostPage({ params }: { params: Promise<{ id: s
   const siteUrl = process.env.NEXT_PUBLIC_SITE_URL ?? "https://imat-futa.vercel.app";
   const canonicalUrl = `${siteUrl}${canonicalHref}`;
   const canonicalSegment = canonicalHref.split("/").pop() ?? "";
-  const hasBeenUpdated = new Date(post.updated_at).getTime() > new Date(post.published_at).getTime();
+  const hasBeenUpdated =
+    new Date(post.updated_at).getTime() - new Date(post.published_at).getTime() > 60 * 60 * 1000;
   const video = post.video_url ? parseVideoUrl(post.video_url) : null;
   const authorName = post.author_id
     ? (await contentSupabase.from("users").select("full_name").eq("id", post.author_id).maybeSingle()).data?.full_name ?? "IMAT Official"
@@ -234,6 +236,17 @@ export default async function NewsPostPage({ params }: { params: Promise<{ id: s
     redirect(canonicalHref);
   }
 
+  const { data: relatedRows } = await contentSupabase
+    .from("announcements")
+    .select("id, slug, title, published_at")
+    .eq("status", "published")
+    .eq("visibility", "public")
+    .neq("id", post.id)
+    .eq("topic", post.topic ?? "")
+    .order("published_at", { ascending: false })
+    .limit(3);
+  const relatedPosts = (relatedRows ?? []) as Array<{ id: string; slug: string | null; title: string; published_at: string }>;
+
   return (
     <div className="min-h-screen bg-bg">
       <script
@@ -244,12 +257,6 @@ export default async function NewsPostPage({ params }: { params: Promise<{ id: s
       <div className="bg-bg2 border-b border-borderDark pt-6 pb-10 sm:pt-10 sm:pb-16">
         <div className="mx-auto w-full max-w-3xl px-4 sm:px-6 lg:px-8">
           <Breadcrumbs className="mb-5 sm:mb-8" />
-          <Link
-            href="/newsroom"
-            className="mb-6 inline-flex items-center gap-2 text-xs font-mono text-text3 transition-colors hover:text-primary sm:mb-10 sm:text-sm"
-          >
-            <ArrowLeft size={16} /> Back to Newsroom
-          </Link>
 
           <div className="mb-3 flex items-center gap-3 sm:mb-4">
             <span className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-borderLit/40 bg-bg shadow-sm">
@@ -290,7 +297,7 @@ export default async function NewsPostPage({ params }: { params: Promise<{ id: s
             </div>
             {hasBeenUpdated && (
               <div className="flex items-center gap-2 truncate">
-                <Calendar size={16} />
+                <RefreshCw size={16} />
                 Updated {format(new Date(post.updated_at), "MMMM d, yyyy")}
               </div>
             )}
@@ -306,13 +313,13 @@ export default async function NewsPostPage({ params }: { params: Promise<{ id: s
             <div className="mt-6 overflow-hidden rounded-xl border border-borderDark bg-bg sm:mt-8 sm:rounded-xl">
               <Image
                 src={post.image_url && post.image_url.includes('res.cloudinary.com') ? optimizeCloudinaryUrl(post.image_url, { width: 1400 }) : post.image_url}
-                alt={post.title}
+                alt="Cover photo for this broadcast"
                 width={1400}
                 height={788}
                 unoptimized
                 sizes="(max-width: 768px) 100vw, 960px"
                 quality={80}
-                className="h-auto max-h-[52vh] w-full object-cover sm:max-h-[60vh]"
+                className="h-auto w-full"
                 priority
               />
             </div>
@@ -329,20 +336,12 @@ export default async function NewsPostPage({ params }: { params: Promise<{ id: s
                   allowFullScreen
                 />
               </div>
-              <div className="flex items-center gap-2 bg-bg px-4 py-3 text-xs text-text3">
-                <Play size={14} className="shrink-0 text-primary" />
-                <span className="truncate">
-                  Watch on {video.provider === "youtube" ? "YouTube" : "Vimeo"} —{" "}
-                  <a href={video.watchUrl} target="_blank" rel="noopener noreferrer" className="font-semibold text-primary underline underline-offset-2">
-                    open the video
-                  </a>
-                </span>
-              </div>
             </div>
           )}
 
-          <div className="mt-4 flex items-center gap-3 text-[10px] font-mono text-text3 sm:mt-6 sm:text-xs">
+          <div className="mt-4 flex flex-wrap items-center gap-3 text-[10px] font-mono text-text3 sm:mt-6 sm:text-xs">
             <span className="max-w-full truncate rounded-full border border-borderDark bg-bg px-2.5 py-1 sm:px-3">{canonicalHref}</span>
+            <CopyLinkButton url={canonicalUrl} />
           </div>
         </div>
       </div>
@@ -350,6 +349,34 @@ export default async function NewsPostPage({ params }: { params: Promise<{ id: s
       {/* Body */}
       <div className="mx-auto w-full max-w-3xl px-4 py-8 sm:px-6 sm:py-12 lg:px-8">
         <ArticleBody markdown={post.body} />
+
+        {relatedPosts.length > 0 && (
+          <div className="mt-12 border-t border-borderDark pt-8">
+            <h2 className="mb-4 text-sm font-mono uppercase tracking-wider text-text3">More broadcasts</h2>
+            <ul className="space-y-3">
+              {relatedPosts.map((related) => (
+                <li key={related.id}>
+                  <Link
+                    href={getAnnouncementHref(related.slug ?? related.id)}
+                    className="block rounded-lg border border-soft bg-bg2 px-4 py-3 text-sm font-semibold text-textDefault hover:border-primary hover:text-primary transition-colors"
+                  >
+                    {related.title}
+                    <span className="mt-0.5 block text-xs font-normal text-text3">
+                      {format(new Date(related.published_at), "MMMM d, yyyy")}
+                    </span>
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
+
+        <Link
+          href="/newsroom"
+          className="mt-10 inline-flex items-center gap-2 text-sm font-semibold text-primary hover:underline"
+        >
+          <ArrowLeft size={16} /> Back to the newsroom
+        </Link>
       </div>
     </div>
   );

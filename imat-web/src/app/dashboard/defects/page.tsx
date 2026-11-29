@@ -8,6 +8,8 @@ import FilterChips from "@/components/list/FilterChips";
 import Link from "next/link";
 import { formatDistanceToNow } from "date-fns";
 import { Breadcrumbs } from "@/components/layout/Breadcrumbs";
+import { SEVERITY_LEVELS, severityBadgeClass, severityBadgeText, severityFilterLabel } from "@/lib/severity";
+import { STATUS_LABEL,  boardCategory } from "@/lib/defects";
 
 type DefectRecord = {
   id: string;
@@ -27,7 +29,22 @@ export default function InternalDefectsLogPage() {
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState("");
   const [filterSeverity, setFilterSeverity] = useState("all");
+  const [minSeverity, setMinSeverity] = useState<number | null>(null);
   const [activeStatus, setActiveStatus] = useState("all");
+
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const requested = params.get("status");
+    if (requested && ["reported", "assessed", "escalated", "acknowledged_by_works", "resolved"].includes(requested)) {
+      setActiveStatus(requested);
+    }
+    const searchParam = params.get("search");
+    if (searchParam) setSearch(searchParam);
+    const minSeverity = params.get("minSeverity");
+    if (minSeverity && ["1", "2", "3", "4", "5"].includes(minSeverity)) {
+      setMinSeverity(Number(minSeverity));
+    }
+  }, []);
 
   useEffect(() => {
     const fetchInternalDefects = async () => {
@@ -65,14 +82,13 @@ export default function InternalDefectsLogPage() {
     resolved: "badge-success",
   };
 
-  const getSeverityBadge = (level: number) => {
-    switch(level) {
-      case 5: return <span className="badge badge-severity badge-danger font-mono">LVL 5 (CRITICAL)</span>;
-      case 4: return <span className="badge badge-severity badge-warning font-mono">LVL 4 (HIGH)</span>;
-      case 3: return <span className="badge badge-severity badge-info font-mono">LVL 3 (MODERATE)</span>;
-      default: return <span className="badge badge-severity badge-neutral font-mono">LVL {level} (MINOR)</span>;
-    }
-  };
+  const getSeverityBadge = (level: number) => (
+    <span className={severityBadgeClass(level)}>{severityBadgeText(level)}</span>
+  );
+
+  // The status chip on the filter row says "Works Notified" — the table
+  // badge used to show the raw status "acknowledged by works" instead.
+  // (STATUS_LABEL lives in lib/defects so the detail page uses the same words.)
 
   // Search first, then status — chip counts reflect the current search.
   // The severity dropdown still applies on top of both.
@@ -104,6 +120,7 @@ export default function InternalDefectsLogPage() {
 
   const filteredDefects = searchedDefects.filter((d) => {
     if (activeStatus !== "all" && d.status !== activeStatus) return false;
+    if (minSeverity !== null && d.severity < minSeverity) return false;
     if (filterSeverity === "all") return true;
     return d.severity === parseInt(filterSeverity);
   });
@@ -124,7 +141,7 @@ export default function InternalDefectsLogPage() {
         </div>
         
         <Link href="/dashboard/defects/new" className="bg-warning hover:brightness-110 text-black font-bold px-4 py-2 rounded-lg transition-colors flex items-center gap-2 text-sm">
-          + New Assessment
+          + New Field Assessment
         </Link>
       </div>
 
@@ -140,14 +157,25 @@ export default function InternalDefectsLogPage() {
                  className="w-full bg-transparent border-none focus:outline-none text-textDefault text-sm font-mono appearance-none"
                >
                  <option value="all">All Severities</option>
-                 <option value="5">Level 5 (Emergency)</option>
-                 <option value="4">Level 4 (Critical)</option>
-                 <option value="3">Level 3 (Moderate)</option>
-                 <option value="2">Level 2 (Minor)</option>
-                 <option value="1">Level 1 (Cosmetic)</option>
+                 {SEVERITY_LEVELS.map((sev) => (
+                   <option key={sev.level} value={sev.level}>
+                     {severityFilterLabel(sev.level)}
+                   </option>
+                 ))}
                </select>
             </div>
          </div>
+
+         {minSeverity !== null && (
+           <div className="mb-4 flex items-center gap-2 text-sm">
+             <span className="rounded-full border border-danger/30 bg-danger/10 px-3 py-1 text-xs font-semibold text-danger">
+               Severity {minSeverity} and above
+             </span>
+             <button type="button" onClick={() => setMinSeverity(null)} className="text-xs font-semibold text-primary hover:underline">
+               Clear
+             </button>
+           </div>
+         )}
 
          <div className="mb-6">
            <FilterChips
@@ -168,10 +196,11 @@ export default function InternalDefectsLogPage() {
       {/* Desktop: table. Phones: stacked cards (same pattern as the
           applications page), with the full action as a wide button. */}
       <div className="glass-panel hidden overflow-x-auto rounded-xl md:block">
-        <table className="w-full text-left border-collapse min-w-[900px]">
+        <table className="w-full text-left border-collapse min-w-[820px]">
           <thead>
             <tr className="bg-bg border-b border-soft font-mono text-[10px] uppercase text-text3 tracking-wider">
               <th className="p-4 font-medium">Tracking ID / Title</th>
+              <th className="p-4 font-medium">Category</th>
               <th className="p-4 font-medium">Recorded Severity</th>
               <th className="p-4 font-medium">FUTA Zone</th>
               <th className="p-4 font-medium">Field Officer</th>
@@ -183,14 +212,18 @@ export default function InternalDefectsLogPage() {
           <tbody className="divide-y divide-borderDark/50 text-sm text-textDefault">
             {loading ? (
               <tr>
-                <td colSpan={7} className="p-12 text-center text-text3 font-mono">
+                <td colSpan={8} className="p-12 text-center text-text3 font-mono">
                   Loading secure database records...
                 </td>
               </tr>
             ) : filteredDefects.length === 0 ? (
               <tr>
-                <td colSpan={7} className="p-12 text-center text-text3 font-mono bg-bg/50">
-                  NO INTERNAL RECORDS FOUND
+                <td colSpan={8} className="p-12 text-center bg-bg/50">
+                  <p className="font-semibold text-textDefault">No defects match these filters.</p>
+                  <p className="mt-1 text-sm text-text3">Try a different search or status, or record a new defect.</p>
+                  <Link href="/dashboard/defects/new" className="mt-4 inline-block rounded-lg border border-primary bg-primary/10 px-4 py-2 text-sm font-semibold text-primary hover:bg-primary/15">
+                    Record a defect
+                  </Link>
                 </td>
               </tr>
             ) : (
@@ -198,13 +231,16 @@ export default function InternalDefectsLogPage() {
                 <tr key={defect.id} className="hover:bg-bg/50 transition-colors">
                   <td className="p-4">
                     <div className="font-mono text-xs text-text3 mb-1">{defect.id}</div>
-                    <div className="font-medium max-w-[200px] truncate" title={defect.title}>{defect.title}</div>
-                    <div className="text-[10px] text-text3 mt-1 uppercase">{formatDistanceToNow(new Date(defect.created_at))} ago</div>
+                    <div className="font-medium max-w-[320px] truncate" title={defect.title}>{defect.title}</div>
+                    <div className="text-[10px] text-text3 mt-1 uppercase" title={new Date(defect.created_at).toLocaleString()}>
+                      {formatDistanceToNow(new Date(defect.created_at))} ago
+                    </div>
                   </td>
+                  <td className="p-4 text-text2">{boardCategory(defect.category) ?? "General"}</td>
                   <td className="p-4">
                     {getSeverityBadge(defect.severity)}
                   </td>
-                  <td className="p-4 text-text2 max-w-[150px] truncate">
+                  <td className="p-4 text-text2 max-w-[220px] truncate" title={defect.campus_zones?.name || "Unmapped"}>
                     {defect.campus_zones?.name || "Unmapped"}
                   </td>
                   <td className="p-4 text-text2">
@@ -220,17 +256,17 @@ export default function InternalDefectsLogPage() {
                          <MapIcon size={12}/> View Map
                        </a>
                     ) : (
-                       <span className="text-text3 font-mono text-xs">NO SAT DATA</span>
+                       <span className="text-text3 font-mono text-xs">Location not recorded</span>
                     )}
                   </td>
                   <td className="p-4">
                     <span className={`badge ${STATUS_BADGE[defect.status] ?? "badge-neutral"}`}>
-                      {defect.status.replace(/_/g, " ")}
+                      {STATUS_LABEL[defect.status] ?? defect.status.replace(/_/g, " ")}
                     </span>
                   </td>
                   <td className="p-4 text-right">
                     <Link href={`/dashboard/defects/${defect.id}`} className="text-xs text-text2 hover:text-primary underline flex items-center justify-end gap-1 w-full">
-                       <FileText size={14}/> Assess Full Setup
+                       <FileText size={14}/> Open details
                     </Link>
                   </td>
                 </tr>
@@ -256,32 +292,35 @@ export default function InternalDefectsLogPage() {
                     {defect.title}
                   </h2>
                   <span className={`badge ${STATUS_BADGE[defect.status] ?? "badge-neutral"}`}>
-                    {defect.status.replace(/_/g, " ")}
+                    {STATUS_LABEL[defect.status] ?? defect.status.replace(/_/g, " ")}
                   </span>
                 </div>
                 <div className="mt-2">{getSeverityBadge(defect.severity)}</div>
-                <div className="mt-3 flex flex-wrap gap-x-4 gap-y-1 text-xs text-text2">
-                  <span className="font-mono">{defect.id}</span>
-                  <span>{defect.campus_zones?.name || "Unmapped"}</span>
-                  <span>{defect.assignee?.full_name || "Unassigned"}</span>
-                  <span>{formatDistanceToNow(new Date(defect.created_at))} ago</span>
-                  {defect.location_lat && defect.location_lng ? (
-                    <a
-                      href={`https://www.google.com/maps/search/?api=1&query=${defect.location_lat},${defect.location_lng}`}
-                      target="_blank" rel="noreferrer"
-                      className="inline-flex items-center gap-1 font-mono text-primary hover:underline"
-                    >
-                      <MapIcon size={12} /> View Map
-                    </a>
-                  ) : (
-                    <span className="font-mono text-text3">No GPS data</span>
-                  )}
-                </div>
+                <dl className="mt-3 space-y-1 text-xs text-text2">
+                  <div className="flex gap-2"><dt className="w-16 shrink-0 font-semibold text-text3">ID</dt><dd className="font-mono">{defect.id}</dd></div>
+                  <div className="flex gap-2"><dt className="w-16 shrink-0 font-semibold text-text3">Category</dt><dd>{boardCategory(defect.category) ?? "General"}</dd></div>
+                  <div className="flex gap-2"><dt className="w-16 shrink-0 font-semibold text-text3">Zone</dt><dd>{defect.campus_zones?.name || "Unmapped"}</dd></div>
+                  <div className="flex gap-2"><dt className="w-16 shrink-0 font-semibold text-text3">Officer</dt><dd>{defect.assignee?.full_name || "Unassigned"}</dd></div>
+                  <div className="flex gap-2"><dt className="w-16 shrink-0 font-semibold text-text3">Reported</dt><dd>{new Date(defect.created_at).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" })}</dd></div>
+                  <div className="flex gap-2"><dt className="w-16 shrink-0 font-semibold text-text3">Location</dt><dd>
+                    {defect.location_lat && defect.location_lng ? (
+                      <a
+                        href={`https://www.google.com/maps/search/?api=1&query=${defect.location_lat},${defect.location_lng}`}
+                        target="_blank" rel="noreferrer"
+                        className="inline-flex items-center gap-1 font-mono text-primary hover:underline"
+                      >
+                        <MapIcon size={12} /> View Map
+                      </a>
+                    ) : (
+                      <span className="text-text3">Location not recorded</span>
+                    )}
+                  </dd></div>
+                </dl>
                 <Link
                   href={`/dashboard/defects/${defect.id}`}
                   className="btn btn-outline mt-4 w-full"
                 >
-                  <FileText size={14} /> Assess Full Setup
+                  <FileText size={14} /> Open details
                 </Link>
               </div>
             </article>

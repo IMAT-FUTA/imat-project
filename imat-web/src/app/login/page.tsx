@@ -48,11 +48,13 @@ export default function LoginPage() {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [isLoading, setIsLoading] = useState(false);
+  const [formError, setFormError] = useState("");
   const supabase = useMemo(() => createSupabaseClient(), []);
 
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
     setIsLoading(true);
+    setFormError("");
 
     try {
       const { data: loginData, error } = await supabase.auth.signInWithPassword({
@@ -84,7 +86,16 @@ export default function LoginPage() {
       window.location.assign("/dashboard");
     } catch (error) {
       console.error("Login failed.");
-      toast.error((error as Error).message || "Invalid login credentials. Please try again.");
+      // A failed login used to show only a transient toast (with the raw
+      // Supabase error text). Keep an inline error on the form too, in
+      // plain words, so it stays visible until the next attempt.
+      const raw = (error as Error).message || "Invalid login credentials. Please try again.";
+      setFormError(
+        /invalid login credentials/i.test(raw)
+          ? "That email and password do not match any member account. Check them and try again — or use “Forgot password?” to reset it."
+          : raw
+      );
+      toast.error(raw);
     } finally {
       setIsLoading(false);
     }
@@ -105,19 +116,27 @@ export default function LoginPage() {
             <Lock size={32} />
           </div>
           <h1 className="text-3xl font-black text-textDefault mb-2">Member Portal</h1>
-          <p className="text-text2">Sign in to access your administrative dashboard.</p>
+          <p className="text-text2">Sign in to access your member dashboard.</p>
         </div>
 
         <form onSubmit={handleLogin} className="glass-panel rounded-xl p-8 space-y-6">
+          {formError ? (
+            <p role="alert" className="rounded-lg border border-danger/30 bg-danger/10 px-3 py-2.5 text-sm text-danger">
+              {formError}
+            </p>
+          ) : null}
           <div>
-            <label className="block text-sm font-bold text-textDefault mb-2">School Email Address</label>
-            <input 
-              type="email" 
+            {/* Accounts are created from the email the member applied
+                with (a personal address) — not a school address. */}
+            <label htmlFor="login-email" className="block text-sm font-bold text-textDefault mb-2">Email Address</label>
+            <input
+              id="login-email"
+              type="email"
               value={email}
               onChange={(e) => setEmail(e.target.value)}
-              placeholder="e.g. officer@futa.edu.ng" 
-              required 
-              className="field" 
+              placeholder="The email address you applied with"
+              required
+              className="field"
             />
           </div>
 
@@ -144,8 +163,9 @@ export default function LoginPage() {
           </button>
         </form>
 
-        <div className="mt-8 text-center text-sm text-text3">
+        <div className="mt-8 space-y-2 text-center text-sm text-text3">
           <p>Don&apos;t have an account? <Link href="/apply" className="text-primary hover:underline">Apply to join</Link></p>
+          <p>Accepted but never set a password? <Link href="/auth/resend-invite" className="text-primary hover:underline">Resend your invite link</Link></p>
         </div>
       </div>
     </div>

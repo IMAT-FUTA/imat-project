@@ -3,17 +3,21 @@
 import { useMemo, useState } from "react";
 import Link from "next/link";
 import Image from "next/image";
-import { ArrowRight, Calendar, Check, Edit3, Play, Search, Star, X } from "lucide-react";
+import { ArrowRight, Calendar, Check, Edit3, ImageOff, Megaphone, Play, Search, Star, X } from "lucide-react";
 import { format } from "date-fns";
 import { getAnnouncementHref } from "@/lib/news";
 import optimizeCloudinaryUrl from "@/lib/cloudinary";
 import DeleteAnnouncementButton from "./DeleteAnnouncementButton";
 import FilterChips from "@/components/list/FilterChips";
+import EmptyState from "@/components/ui/EmptyState";
+import ConfirmDialog from "@/components/ui/ConfirmDialog";
+import { markdownToPlainText } from "@/lib/markdown";
 
 type AnnouncementRow = {
   id: string;
   slug: string | null;
   title: string;
+  body: string | null;
   visibility: "public" | "members_only";
   published_at: string | null;
   updated_at: string;
@@ -41,6 +45,27 @@ type ServerAction = (formData: FormData) => void | Promise<void>;
  *   (the editor gate lets authors edit their own drafts and pending items).
  * Everyone sees "View public page" on published items.
  */
+function NewsExcerpt({ excerpt, body }: { excerpt: string | null; body: string | null }) {
+  const [expanded, setExpanded] = useState(false);
+  const text = excerpt?.trim() || markdownToPlainText(body ?? "").slice(0, 400);
+  if (!text) return null;
+  const long = text.length > 180;
+  return (
+    <p className="mt-2 text-sm text-text2">
+      {expanded || !long ? text : `${text.slice(0, 180)}…`}
+      {long && (
+        <button
+          type="button"
+          onClick={() => setExpanded((v) => !v)}
+          className="ml-1 font-semibold text-primary hover:underline"
+        >
+          {expanded ? "Show less" : "Read more"}
+        </button>
+      )}
+    </p>
+  );
+}
+
 export default function NewsManagerList({
   items,
   isApprover,
@@ -66,11 +91,16 @@ export default function NewsManagerList({
 }) {
   const [activeStatus, setActiveStatus] = useState("all");
   const [query, setQuery] = useState("");
+  const [confirmPublish, setConfirmPublish] = useState<AnnouncementRow | null>(null);
 
   const searched = useMemo(() => {
     const q = query.trim().toLowerCase();
     if (!q) return items;
-    return items.filter((item) => item.title.toLowerCase().includes(q));
+    return items.filter((item) =>
+      `${item.title} ${item.excerpt ?? ""} ${item.topic ?? ""} ${item.author?.full_name ?? ""}`
+        .toLowerCase()
+        .includes(q),
+    );
   }, [items, query]);
 
   const statusCounts = useMemo(() => {
@@ -95,7 +125,18 @@ export default function NewsManagerList({
   );
 
   if (items.length === 0) {
-    return <div className="empty-state">No announcements found.</div>;
+    return (
+      <EmptyState
+        icon={Megaphone}
+        title="No broadcasts yet"
+        body="Write the first announcement — a convocation note, a maintenance update, or campus news."
+        action={
+          <Link href="/dashboard/campaigns/new" className="text-sm font-semibold text-primary hover:underline">
+            Write a broadcast
+          </Link>
+        }
+      />
+    );
   }
 
   return (
@@ -122,14 +163,30 @@ export default function NewsManagerList({
           type="search"
           value={query}
           onChange={(event) => setQuery(event.target.value)}
-          placeholder="Search by title…"
-          aria-label="Search broadcasts by title"
+          placeholder="Search title, excerpt, topic, or author…"
+          aria-label="Search broadcasts by title, excerpt, topic, or author"
           className="w-full rounded-lg border border-soft bg-bg p-3 pl-9 text-textDefault placeholder-text3 focus:border-primary focus:outline-none"
         />
       </div>
 
       {visibleItems.length === 0 ? (
-        <div className="empty-state">No broadcasts match these filters.</div>
+        <EmptyState
+          icon={Search}
+          title="No broadcasts match"
+          body="Try a different search or status filter."
+          action={
+            <button
+              type="button"
+              onClick={() => {
+                setQuery("");
+                setActiveStatus("all");
+              }}
+              className="text-sm font-semibold text-primary hover:underline"
+            >
+              Clear filters
+            </button>
+          }
+        />
       ) : (
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
           {visibleItems.map((item) => {
@@ -137,7 +194,7 @@ export default function NewsManagerList({
             const canEditItem =
               isApprover || canManage || (isAuthor && item.status !== "published");
             return (
-            <article key={item.id} className="glass-panel rounded-xl p-6 shadow-lg shadow-black/5">
+            <article key={item.id} id={`announcement-${item.id}`} className="glass-panel scroll-mt-24 rounded-xl p-4 sm:p-6 shadow-lg shadow-black/5">
               <div className="flex items-start justify-between gap-4 mb-4">
                 <div>
                   <div className="mb-3 flex flex-wrap items-center gap-2">
@@ -168,35 +225,36 @@ export default function NewsManagerList({
                         {item.topic}
                       </div>
                     )}
-                    {item.video_url && (
-                      <div className="inline-flex items-center gap-1 rounded-full border border-primary/40 bg-primary/10 px-2.5 py-1 text-[10px] font-mono uppercase tracking-wider text-primary">
-                        <Play size={12} /> Video
+                    {item.is_pinned && (
+                      <div className="inline-flex items-center gap-1 rounded-full border border-accent/40 bg-accent/10 px-2.5 py-1 text-[10px] font-mono uppercase tracking-wider text-accent">
+                        <Star size={12} /> Pinned
                       </div>
                     )}
                   </div>
-                  <h2 className="text-xl font-bold text-textDefault">{item.title}</h2>
-                  {item.excerpt && (
-                    <p className="mt-2 line-clamp-2 text-sm text-text2">{item.excerpt}</p>
-                  )}
-                  {item.status === "draft" && item.review_note && (
+                  <h2 className="text-xl font-bold text-textDefault line-clamp-2">{item.title}</h2>
+                  <NewsExcerpt excerpt={item.excerpt} body={item.body} />
+                  {(item.status === "draft" || item.status === "pending_approval") && item.review_note && (
                     <p className="mt-3 rounded-lg border border-warning/40 bg-warning/10 px-3 py-2 text-sm text-textDefault">
                       <span className="font-semibold">Returned for changes: </span>
                       {item.review_note}
                     </p>
                   )}
                 </div>
-                <div className="w-16 h-16 rounded-xl border border-soft overflow-hidden bg-bg shrink-0">
+                <div className="h-24 w-24 shrink-0 overflow-hidden rounded-xl border border-soft bg-bg">
                   {item.image_url ? (
                     <Image
                       src={item.image_url && item.image_url.includes('res.cloudinary.com') ? optimizeCloudinaryUrl(item.image_url, { width: 256 }) : item.image_url}
                       alt={item.title}
-                      width={64}
-                      height={64}
+                      width={96}
+                      height={96}
                       unoptimized
-                      className="w-full h-full object-cover"
+                      className="h-full w-full object-cover"
                     />
                   ) : (
-                    <div className="w-full h-full flex items-center justify-center text-text3 text-[10px] font-mono">NO IMG</div>
+                    <div className="flex h-full w-full flex-col items-center justify-center gap-1 px-2 text-center text-text3">
+                      <ImageOff size={18} />
+                      <span className="text-[10px] leading-tight">No cover image</span>
+                    </div>
                   )}
                 </div>
               </div>
@@ -204,6 +262,9 @@ export default function NewsManagerList({
               <div className="flex flex-wrap items-center gap-4 text-xs font-mono text-text3 border-t border-soft pt-4 mt-4">
                 <span className="inline-flex items-center gap-2"><Calendar size={14} /> {item.published_at ? `Published ${format(new Date(item.published_at), "MMM d, yyyy")}` : "Not published yet"}</span>
                 <span>Updated {format(new Date(item.updated_at), "MMM d, yyyy")}</span>
+                {item.video_url && (
+                  <span className="inline-flex items-center gap-1 text-primary"><Play size={12} /> Video</span>
+                )}
               </div>
 
               <div className="mt-3 text-sm text-text2">
@@ -249,12 +310,13 @@ export default function NewsManagerList({
 
               {canManage && (
                 <div className="mt-4 flex flex-wrap gap-2">
-                  {pinningAvailable && (
+                  {pinningAvailable && item.status === "published" && (
                     <form action={togglePinnedAnnouncement}>
                       <input type="hidden" name="announcement_id" value={item.id} />
                       <input type="hidden" name="should_pin" value={String(!item.is_pinned)} />
                       <button
                         type="submit"
+                        title={item.is_pinned ? "Remove this broadcast from the top of the newsroom" : "Pin this broadcast to the top of the newsroom"}
                         className={`inline-flex items-center rounded-lg border px-3 py-1.5 text-xs font-semibold transition-colors ${
                           item.is_pinned
                             ? "border-accent bg-accent/10 text-accent"
@@ -266,26 +328,33 @@ export default function NewsManagerList({
                       </button>
                     </form>
                   )}
-                  <form action={toggleAnnouncementVisibility}>
-                    <input type="hidden" name="announcement_id" value={item.id} />
-                    <input type="hidden" name="visibility" value="public" />
-                    <button
-                      type="submit"
-                      className={`inline-flex items-center rounded-lg border px-3 py-1.5 text-xs font-semibold transition-colors ${
-                        item.visibility === "public"
-                          ? "border-primary bg-primary/10 text-primary"
-                          : "border-soft text-text3 hover:border-primary/40 hover:text-primary"
-                      }`}
-                      disabled={item.visibility === "public" && item.status !== "draft"}
-                    >
-                      Set Public
-                    </button>
-                  </form>
+                  <button
+                    type="button"
+                    onClick={() => setConfirmPublish(item)}
+                    title={
+                      item.visibility === "public" && item.status !== "draft"
+                        ? "Already public"
+                        : item.status === "draft"
+                          ? "Publish this draft to the public newsroom"
+                          : item.status === "pending_approval"
+                            ? "Approve and publish this broadcast to the public newsroom"
+                            : "Make this broadcast public"
+                    }
+                    className={`inline-flex items-center rounded-lg border px-3 py-1.5 text-xs font-semibold transition-colors ${
+                      item.visibility === "public"
+                        ? "border-primary bg-primary/10 text-primary"
+                        : "border-soft text-text3 hover:border-primary/40 hover:text-primary"
+                    }`}
+                    disabled={item.visibility === "public" && item.status !== "draft"}
+                  >
+                    Set Public
+                  </button>
                   <form action={toggleAnnouncementVisibility}>
                     <input type="hidden" name="announcement_id" value={item.id} />
                     <input type="hidden" name="visibility" value="members_only" />
                     <button
                       type="submit"
+                      title={item.visibility === "members_only" ? "Already members-only" : "Move this broadcast to members-only"}
                       className={`inline-flex items-center rounded-lg border px-3 py-1.5 text-xs font-semibold transition-colors ${
                         item.visibility === "members_only"
                           ? "border-warning bg-warning/10 text-warning"
@@ -305,10 +374,15 @@ export default function NewsManagerList({
                     <Edit3 size={16} /> Edit
                   </Link>
                 )}
-                {item.status === "published" && (
+                {item.status === "published" && item.visibility === "public" && (
                   <Link href={getAnnouncementHref(item.slug ?? item.id)} className="inline-flex items-center gap-2 rounded-lg border border-soft px-4 py-2 text-sm font-semibold text-text3 hover:border-text3 hover:text-textDefault transition-colors">
                     View public page <ArrowRight size={16} />
                   </Link>
+                )}
+                {item.status === "published" && item.visibility === "members_only" && (
+                  <span className="inline-flex items-center gap-2 rounded-lg border border-soft px-4 py-2 text-sm text-text3">
+                    Members only — no public page
+                  </span>
                 )}
                 {canManage && (
                   <DeleteAnnouncementButton
@@ -323,6 +397,25 @@ export default function NewsManagerList({
           })}
         </div>
       )}
+      <ConfirmDialog
+        open={confirmPublish !== null}
+        title="Publish this broadcast?"
+        description={
+          confirmPublish
+            ? `“${confirmPublish.title}” will go live in the public newsroom and members will be notified by email.`
+            : ""
+        }
+        confirmLabel="Yes, publish"
+        onConfirm={async () => {
+          if (!confirmPublish) return;
+          const formData = new FormData();
+          formData.set("announcement_id", confirmPublish.id);
+          formData.set("visibility", "public");
+          setConfirmPublish(null);
+          await toggleAnnouncementVisibility(formData);
+        }}
+        onClose={() => setConfirmPublish(null)}
+      />
     </>
   );
 }

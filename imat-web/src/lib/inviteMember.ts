@@ -30,6 +30,9 @@ export type InviteMemberInput = {
   name: string;
   email: string;
   role: string;
+  /** Mail-log type for the invite email: "acceptance" (default, for
+   * application acceptances) or "invite" (direct invites). */
+  emailType?: "acceptance" | "invite";
   matricNo?: string | null;
   phone?: string | null;
   level?: number | null;
@@ -131,7 +134,10 @@ export async function inviteMember(
   } else {
     const emailResult = await sendEmail({
       to: email,
-      type: "acceptance",
+      // Direct invites are their own event in the mail log; application
+      // acceptances keep the "acceptance" type. The email itself is the
+      // same acceptance template either way.
+      type: input.emailType ?? "acceptance",
       ...acceptanceEmail(name, inviteLink),
     });
     if (!emailResult.ok) {

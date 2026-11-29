@@ -15,6 +15,7 @@ const ALERTS_STORAGE_KEY = "imat_news_alerts_enabled";
 export default function NewsroomNotificationSettings() {
   const [enabled, setEnabled] = useState(false);
   const [loading, setLoading] = useState(true);
+  const [signedIn, setSignedIn] = useState(false);
 
   useEffect(() => {
     const init = async () => {
@@ -29,9 +30,12 @@ export default function NewsroomNotificationSettings() {
       const { data } = await supabase.auth.getSession();
 
       if (!data.session) {
+        setSignedIn(false);
         setLoading(false);
         return;
       }
+
+      setSignedIn(true);
 
       const { data: profile } = await supabase
         .from("users")
@@ -131,6 +135,11 @@ export default function NewsroomNotificationSettings() {
     <button
       type="button"
       onClick={toggle}
+      title={
+        signedIn
+          ? "Email and in-app alerts for new broadcasts, plus browser notifications on this device"
+          : "Browser notifications only — sign in for email and in-app alerts too"
+      }
       className={`inline-flex items-center gap-2 rounded-full border px-4 py-2 text-xs sm:text-sm font-semibold transition-colors ${
         enabled
           ? "border-primary/40 bg-primary/10 text-primary hover:bg-primary/15"
@@ -138,7 +147,13 @@ export default function NewsroomNotificationSettings() {
       }`}
     >
       {enabled ? <Check size={16} /> : <BellRing size={16} />}
-      {enabled ? "News alerts on" : "Enable news alerts"}
+      {signedIn
+        ? enabled
+          ? "News alerts on"
+          : "Enable news alerts"
+        : enabled
+          ? "Browser alerts on"
+          : "Enable browser alerts"}
       <Sparkles size={14} className="opacity-80" />
     </button>
   );

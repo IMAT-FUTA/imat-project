@@ -137,6 +137,21 @@
       font-size: 16px;
     }
   }
+
+  /* One-off buttons: nearly every button outside the shared .btn*
+     classes had hover only and no press or keyboard-focus response, so
+     on a phone (where hover does nothing) taps showed zero feedback.
+     This gives every button a press shrink and a visible focus ring.
+     The shared .btn* rules above are more specific and keep their own
+     states; buttons that explicitly opt out with focus:outline-none
+     keep opting out. */
+  button:not(:disabled):active {
+    transform: scale(0.99);
+  }
+  button:focus-visible {
+    outline: 2px solid var(--primary);
+    outline-offset: 2px;
+  }
 }
 
 @layer components {
@@ -148,7 +163,8 @@
   .btn-primary,
   .btn-outline,
   .btn-ghost,
-  .btn-dark-ghost {
+  .btn-dark-ghost,
+  .btn-danger {
     display: inline-flex;
     align-items: center;
     justify-content: center;
@@ -167,7 +183,8 @@
   .btn-primary:active,
   .btn-outline:active,
   .btn-ghost:active,
-  .btn-dark-ghost:active {
+  .btn-dark-ghost:active,
+  .btn-danger:active {
     transform: scale(0.97);
     opacity: 0.9;
   }
@@ -176,7 +193,8 @@
   .btn-primary:focus-visible,
   .btn-outline:focus-visible,
   .btn-ghost:focus-visible,
-  .btn-dark-ghost:focus-visible {
+  .btn-dark-ghost:focus-visible,
+  .btn-danger:focus-visible {
     outline: 2px solid var(--primary);
     outline-offset: 2px;
   }
@@ -185,9 +203,26 @@
   .btn-primary:disabled,
   .btn-outline:disabled,
   .btn-ghost:disabled,
-  .btn-dark-ghost:disabled {
+  .btn-dark-ghost:disabled,
+  .btn-danger:disabled {
     cursor: not-allowed;
     opacity: 0.6;
+  }
+  /* Plain .btn had no hover of its own (only the variants did). */
+  .btn:hover {
+    border-color: var(--primary);
+    color: var(--primary);
+  }
+  .btn-danger {
+    border-color: var(--danger);
+    background: var(--danger);
+    color: #fff;
+  }
+  .btn-danger:hover {
+    filter: brightness(1.1);
+  }
+  .btn-danger:focus-visible {
+    outline-color: var(--danger);
   }
   .btn-accent {
     border-color: var(--accent);
@@ -499,8 +534,11 @@
     @apply scale-[0.97] opacity-90;
   }
 
+  /* Was scale-on-focus (wrong): focus must be a visible ring, not a
+     shrink. Keep the press effect on :active only. */
   .btn-press:focus-visible {
-    @apply scale-[0.97];
+    outline: 2px solid var(--primary);
+    outline-offset: 2px;
   }
 
   .text-balance {

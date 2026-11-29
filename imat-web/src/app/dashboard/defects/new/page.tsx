@@ -9,6 +9,8 @@ import { UploadCloud, MapPin, X } from "lucide-react";
 import { Breadcrumbs } from "@/components/layout/Breadcrumbs";
 import Image from "next/image";
 import { sanitizeMultilineText, sanitizePlainText, sanitizeNumericText } from "@/lib/inputSanitizer";
+import { boardCategory } from "@/lib/defects";
+import { severityLabel } from "@/lib/severity";
 
 type Zone = { id: string; name: string };
 
@@ -41,7 +43,12 @@ export default function NewAssessmentPage() {
   
   // Database data
   const [zones, setZones] = useState<Zone[]>([]);
+  const [zonesError, setZonesError] = useState<string | null>(null);
   const [userId, setUserId] = useState<string | null>(null);
+  const [roleChecked, setRoleChecked] = useState(false);
+  const [allowed, setAllowed] = useState(false);
+
+  const [formError, setFormError] = useState<string | null>(null);
 
   // Photos State
   const [selectedPhotos, setSelectedPhotos] = useState<File[]>([]);
@@ -51,16 +58,33 @@ export default function NewAssessmentPage() {
   useEffect(() => {
     async function init() {
       const { data: { session } } = await supabase.auth.getSession();
-      if (session) setUserId(session.user.id);
+      if (!session) {
+        router.push("/login");
+        return;
+      }
+      setUserId(session.user.id);
 
-      const { data: zData } = await supabase.from("campus_zones").select("id, name");
-      if (zData && zData.length > 0) {
+      // Same four roles the dashboard home shows this form to.
+      const { data: profile } = await supabase
+        .from("users")
+        .select("role")
+        .eq("id", session.user.id)
+        .single();
+      setAllowed(["field_officer", "technical_officer", "admin", "owner"].includes(profile?.role ?? ""));
+      setRoleChecked(true);
+
+      const { data: zData, error: zError } = await supabase.from("campus_zones").select("id, name");
+      if (zError) {
+        setZonesError("Could not load campus zones — check your connection and reload the page.");
+      } else if (zData && zData.length > 0) {
         setZones(zData);
         setCampusZoneId(zData[0].id);
+      } else {
+        setZonesError("No campus zones are set up yet — ask an admin to add zones before logging an assessment.");
       }
     }
     init();
-  }, [supabase]);
+  }, [router, supabase]);
 
   // Effect to update defect types when category changes
   useEffect(() => {
@@ -120,9 +144,8 @@ export default function NewAssessmentPage() {
     const uploadPreset = process.env.NEXT_PUBLIC_CLOUDINARY_UPLOAD_PRESET_PHOTOS;
 
     if (!cloudName || !uploadPreset) {
-      toast.error("Cloudinary mapping missing! Using local placeholders.");
       setUploadingPhotos(false);
-      return [];
+      throw new Error("Photo upload is not configured (Cloudinary settings missing). Remove the photos or ask an admin to fix the upload settings, then try again.");
     }
 
     try {
@@ -143,11 +166,10 @@ export default function NewAssessmentPage() {
       }
       setUploadingPhotos(false);
       return uploadedUrls;
-    } catch {
+    } catch (error) {
       console.error("Defect photo upload failed.");
-      toast.error("Failed to upload structural evidence photos.");
       setUploadingPhotos(false);
-      return [];
+      throw error instanceof Error ? error : new Error("Failed to upload structural evidence photos.");
     }
   };
 
@@ -165,7 +187,8 @@ export default function NewAssessmentPage() {
     const safeAffectedArea = sanitizeNumericText(affectedArea, 16);
     
     setLoading(true);
-    
+    setFormError(null);
+
     try {
       const photosArray = await uploadPhotos();
 
@@ -219,18 +242,46 @@ export default function NewAssessmentPage() {
         isRelevant: true,
       });
 
-      toast.success("Field assessment logged successfully!");
-      router.push("/dashboard");
-    } catch {
+      toast.success(`Field assessment logged: ${defect.id}`);
+      router.push(`/dashboard/defects/${defect.id}`);
+    } catch (error) {
       console.error("Defect submission failed.");
-      toast.error("Failed to log assessment.");
+      const message = error instanceof Error ? error.message : "Failed to log assessment.";
+      setFormError(message);
+      toast.error(message);
     } finally {
       setLoading(false);
     }
   };
 
+  if (!roleChecked) {
+    return (
+      <div className="mx-auto max-w-4xl animate-in fade-in duration-500 px-4 pb-20 sm:px-6">
+        <Breadcrumbs className="mb-8" />
+        <p className="text-center text-text3">Loading…</p>
+      </div>
+    );
+  }
+
+  if (!allowed) {
+    return (
+      <div className="mx-auto max-w-4xl animate-in fade-in duration-500 px-4 pb-20 sm:px-6">
+        <Breadcrumbs className="mb-8" />
+        <div className="rounded-xl border border-soft bg-bg2 p-6 md:p-8">
+          <h1 className="text-2xl font-bold text-textDefault">Field officers only</h1>
+          <p className="mt-2 text-text2">
+            Field assessments are strictly for authorized IMAT Field and Technical Officers. If you think you should have access, ask an owner or admin to check your role.
+          </p>
+          <button type="button" onClick={() => router.push("/dashboard")} className="mt-4 rounded-lg bg-primary px-4 py-2 text-sm font-semibold text-white hover:brightness-110 transition-colors">
+            Back to dashboard
+          </button>
+        </div>
+      </div>
+    );
+  }
+
   return (
-    <div className="max-w-4xl mx-auto animate-in fade-in duration-500 pb-20">
+    <div className="max-w-4xl mx-auto animate-in fade-in duration-500 pb-20 px-4 sm:px-6">
       <Breadcrumbs className="mb-8" />
       
       <div className="mb-8">
@@ -244,14 +295,15 @@ export default function NewAssessmentPage() {
 
       <form onSubmit={handleSubmit} className="space-y-8 bg-bg2 border border-soft rounded-xl p-6 md:p-10">
         
-        {/* Core Details */}
         <section className="space-y-6 border-b border-soft pb-8">
+          <h2 className="text-lg font-bold text-textDefault">Core details</h2>
           <div>
-            <label className="block font-bold text-textDefault mb-2 uppercase tracking-wide font-mono text-xs">Defect General Title</label>
+            <label htmlFor="defect-title" className="block font-bold text-textDefault mb-2 uppercase tracking-wide font-mono text-xs">Defect General Title *</label>
             <input 
+              id="defect-title"
               required
               type="text" 
-              maxLength={100}
+              maxLength={120}
               placeholder="e.g. Total collapse of perimeter drainage wall"
               className="w-full p-4 bg-bg border border-soft rounded-lg focus:border-primary focus:outline-none text-textDefault placeholder-text3 transition-colors"
               value={title}
@@ -261,8 +313,9 @@ export default function NewAssessmentPage() {
 
           <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
             <div>
-              <label className="block font-bold text-textDefault mb-2 uppercase tracking-wide font-mono text-xs">Campus Zone</label>
+              <label htmlFor="defect-zone" className="block font-bold text-textDefault mb-2 uppercase tracking-wide font-mono text-xs">Campus Zone *</label>
               <select 
+                id="defect-zone"
                 required
                 className="w-full p-4 bg-bg border border-soft rounded-lg focus:border-primary focus:outline-none text-textDefault transition-colors appearance-none"
                 value={campusZoneId}
@@ -270,6 +323,7 @@ export default function NewAssessmentPage() {
               >
                 {zones.map(z => <option key={z.id} value={z.id}>{z.name}</option>)}
               </select>
+              {zonesError && <p role="alert" className="mt-2 text-sm text-danger">{zonesError}</p>}
             </div>
             
             <div>
@@ -280,29 +334,37 @@ export default function NewAssessmentPage() {
                 disabled={locating}
                 className="w-full p-4 flex items-center justify-center gap-2 bg-primary/10 text-primary hover:bg-primary/20 rounded-lg font-bold transition-colors"
                >
-                 {locating ? "Acquiring SAT lock..." : location ? `LAT: ${location.lat.toFixed(5)} / LNG: ${location.lng.toFixed(5)}` : "Capture Current GPS Coordinates"}
+                 {locating ? "Capturing location…" : location ? `LAT: ${location.lat.toFixed(5)} / LNG: ${location.lng.toFixed(5)} — tap to re-capture` : "Capture Current GPS Coordinates"}
                </button>
+               {location && (
+                 <button type="button" onClick={() => setLocation(null)} className="mt-2 text-sm font-semibold text-text3 hover:text-danger transition-colors">
+                   Clear GPS coordinates
+                 </button>
+               )}
+               <p className="mt-1 text-xs text-text3">Optional — helps Works find the exact spot.</p>
             </div>
           </div>
         </section>
 
-        {/* Technical Data */}
         <section className="space-y-6 border-b border-soft pb-8">
+          <h2 className="text-lg font-bold text-textDefault">Technical data</h2>
           <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
             <div>
-              <label className="block font-bold text-textDefault mb-2 uppercase tracking-wide font-mono text-xs">Category</label>
+              <label htmlFor="defect-category" className="block font-bold text-textDefault mb-2 uppercase tracking-wide font-mono text-xs">Category</label>
               <select 
+                id="defect-category"
                 className="w-full p-4 bg-bg border border-soft rounded-lg focus:border-primary focus:outline-none text-textDefault transition-colors appearance-none"
                 value={category}
                 onChange={e => setCategory(e.target.value)}
               >
-                {CATEGORIES.map(c => <option key={c} value={c} className="capitalize">{c}</option>)}
+                {CATEGORIES.map(c => <option key={c} value={c}>{boardCategory(c) ?? "Other"}</option>)}
               </select>
             </div>
 
             <div>
-              <label className="block font-bold text-textDefault mb-2 uppercase tracking-wide font-mono text-xs">Specific Type</label>
+              <label htmlFor="defect-type" className="block font-bold text-textDefault mb-2 uppercase tracking-wide font-mono text-xs">Specific Type</label>
               <select 
+                id="defect-type"
                 className="w-full p-4 bg-bg border border-soft rounded-lg focus:border-primary focus:outline-none text-textDefault transition-colors appearance-none"
                 value={defectType}
                 onChange={e => setDefectType(e.target.value)}
@@ -312,8 +374,9 @@ export default function NewAssessmentPage() {
             </div>
 
             <div>
-              <label className="block font-bold text-textDefault mb-2 uppercase tracking-wide font-mono text-xs">Affected Area (m²)</label>
+              <label htmlFor="defect-area" className="block font-bold text-textDefault mb-2 uppercase tracking-wide font-mono text-xs">Affected Area (m²)</label>
               <input 
+                id="defect-area"
                 type="number" 
                 step="0.1"
                 min="0"
@@ -322,14 +385,16 @@ export default function NewAssessmentPage() {
                 value={affectedArea}
                 onChange={e => setAffectedArea(e.target.value)}
               />
+              <p className="mt-1 text-xs text-text3">Leave blank if it was not measured.</p>
             </div>
           </div>
 
           <div>
-             <label className="block border-l-4 border-warning pl-3 font-bold text-textDefault mb-2 uppercase tracking-wide font-mono text-xs">
+             <label htmlFor="defect-severity" className="block border-l-4 border-warning pl-3 font-bold text-textDefault mb-2 uppercase tracking-wide font-mono text-xs">
                 Structural Severity Level (1-5)
              </label>
              <input 
+                id="defect-severity"
                 type="range" 
                 min="1" max="5" 
                 value={severity}
@@ -337,38 +402,43 @@ export default function NewAssessmentPage() {
                 className="w-full h-2 bg-borderDark rounded-lg appearance-none cursor-pointer accent-warning" 
              />
              <div className="flex justify-between text-xs text-text3 font-mono mt-2 px-1">
-               <span>1 (Minor)</span>
-               <span>2</span>
-               <span className="font-bold text-warning border-b border-warning">Current: {severity}</span>
-               <span>4</span>
-               <span className="text-danger">5 (Emergency)</span>
+               {[1, 2, 3, 4, 5].map((level) => (
+                 <span key={level} className={Number(severity) === level ? "font-bold text-warning border-b border-warning" : ""}>
+                   {level} · {severityLabel(level)}
+                 </span>
+               ))}
              </div>
+             <p className="mt-2 text-sm font-semibold text-textDefault">Current: Level {severity} — {severityLabel(Number(severity))}</p>
           </div>
 
           <div>
-            <label className="block font-bold text-textDefault mb-2 uppercase tracking-wide font-mono text-xs">Engineering Field Notes & Recommendations</label>
+            <label htmlFor="defect-notes" className="block font-bold text-textDefault mb-2 uppercase tracking-wide font-mono text-xs">Engineering Field Notes & Recommendations *</label>
             <textarea 
+              id="defect-notes"
               required
               rows={4}
+              maxLength={4000}
               placeholder="Provide a detailed engineering observation. Mention surrounding environmental factors, visible stresses, and proposed mitigation..."
               className="w-full p-4 bg-bg border border-soft rounded-lg focus:border-primary focus:outline-none text-textDefault placeholder-text3 transition-colors resize-none"
               value={description}
               onChange={e => setDescription(e.target.value)}
             ></textarea>
+            <p className="mt-1 text-right text-xs text-text3">{description.length.toLocaleString()}/4,000</p>
           </div>
         </section>
 
-        {/* Evidence Upload */}
         <section className="space-y-6">
+          <h2 className="text-lg font-bold text-textDefault">Photographic evidence</h2>
            <div>
-              <label className="block font-bold text-textDefault mb-2 uppercase tracking-wide font-mono text-xs">Photographic Evidence (Max 4)</label>
+              <label className="block font-bold text-textDefault mb-2 uppercase tracking-wide font-mono text-xs">Photographic Evidence ({photoPreviews.length}/4) — optional</label>
               <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
                  {photoPreviews.map((preview, idx) => (
                     <div key={idx} className="relative aspect-square rounded-lg border border-soft overflow-hidden bg-bg">
-                      <Image src={preview} alt="Upload preview" fill className="object-cover" />
+                      <Image src={preview} alt={`Photo ${idx + 1} preview`} fill className="object-cover" />
                       <button 
                         type="button" 
                         onClick={() => removePhoto(idx)}
+                        aria-label={`Remove photo ${idx + 1}`}
                         className="absolute top-2 right-2 p-1 bg-black/50 text-white rounded-full hover:bg-danger transition-colors backdrop-blur-sm"
                       >
                         <X size={14} />
@@ -387,6 +457,12 @@ export default function NewAssessmentPage() {
            </div>
         </section>
 
+        {formError && (
+          <p role="alert" className="rounded-lg border border-danger/40 bg-danger/10 px-3 py-2 text-sm text-danger">
+            {formError}
+          </p>
+        )}
+
         <div className="pt-6">
           <button 
             type="submit" 
@@ -394,7 +470,7 @@ export default function NewAssessmentPage() {
             className="w-full py-4 bg-primary hover:brightness-110 text-white font-bold rounded-lg transition-all flex items-center justify-center gap-2 transform active:scale-[0.99] disabled:opacity-70 disabled:cursor-not-allowed"
           >
             {(loading || uploadingPhotos) ? (
-               <span className="animate-pulse">{uploadingPhotos ? "Encrypting Visual Evidence..." : "Saving Assessment Sequence..."}</span>
+               <span className="animate-pulse">{uploadingPhotos ? "Uploading photos…" : "Saving…"}</span>
             ) : "Submit Field Assessment"}
           </button>
         </div>

@@ -4,9 +4,11 @@ import { useEffect, useMemo, useState } from "react";
 import { createSupabaseClient } from "@/lib/supabase/client";
 import { toast } from "react-hot-toast";
 import { Breadcrumbs } from "@/components/layout/Breadcrumbs";
-import { CheckCircle2, ChevronDown, Download, Eye, GraduationCap, Mail, Search, User, XCircle } from "lucide-react";
+import { CheckCircle2, ChevronDown, Download, Eye, Search, XCircle } from "lucide-react";
 import { ROLE_LABELS } from "@/lib/roleHierarchy";
 import FilterChips from "@/components/list/FilterChips";
+import EmptyState from "@/components/ui/EmptyState";
+import ConfirmDialog from "@/components/ui/ConfirmDialog";
 
 // Only the owner and admins may accept/reject applications or download
 // the CSV. Every logged-in member may view the list and the details.
@@ -80,6 +82,9 @@ export default function ApplicationsPage() {
   const [expandedIds, setExpandedIds] = useState<Set<string>>(new Set());
   const [activeStatus, setActiveStatus] = useState("all");
   const [query, setQuery] = useState("");
+  const [sortMode, setSortMode] = useState<"pending-first" | "newest" | "oldest">("pending-first");
+  const [roleDefaultNote, setRoleDefaultNote] = useState<string | null>(null);
+  const [confirmDecision, setConfirmDecision] = useState<"accept" | "reject" | null>(null);
 
   const supabase = useMemo(() => createSupabaseClient(), []);
 
@@ -91,7 +96,13 @@ export default function ApplicationsPage() {
       (app) =>
         app.applicant_name.toLowerCase().includes(q) ||
         app.email.toLowerCase().includes(q) ||
-        (app.matric_no ?? "").toLowerCase().includes(q),
+        (app.matric_no ?? "").toLowerCase().includes(q) ||
+        (app.department ?? "").toLowerCase().includes(q) ||
+        [app.role_preference_1, app.role_preference_2, app.role_preference_3]
+          .filter(Boolean)
+          .join(" ")
+          .toLowerCase()
+          .includes(q),
     );
   }, [applications, query]);
 
@@ -110,13 +121,22 @@ export default function ApplicationsPage() {
     return counts;
   }, [searched]);
 
-  const visibleApplications = useMemo(
-    () =>
+  const visibleApplications = useMemo(() => {
+    const filtered =
       activeStatus === "all"
         ? searched
-        : searched.filter((app) => app.status === activeStatus),
-    [searched, activeStatus],
-  );
+        : searched.filter((app) => app.status === activeStatus);
+    // Default order: still waiting first, then newest. The sort control
+    // below switches between this, plain newest, and oldest.
+    return [...filtered].sort((a, b) => {
+      if (sortMode === "newest") return new Date(b.created_at).getTime() - new Date(a.created_at).getTime();
+      if (sortMode === "oldest") return new Date(a.created_at).getTime() - new Date(b.created_at).getTime();
+      const aPending = a.status === "submitted" ? 0 : 1;
+      const bPending = b.status === "submitted" ? 0 : 1;
+      if (aPending !== bPending) return aPending - bPending;
+      return new Date(b.created_at).getTime() - new Date(a.created_at).getTime();
+    });
+  }, [searched, activeStatus, sortMode]);
 
   useEffect(() => {
     const fetchData = async () => {
@@ -141,14 +161,7 @@ export default function ApplicationsPage() {
       if (!res.ok) {
         toast.error(payload.error || "Could not load applications.");
       } else if (payload.applications) {
-        // Submitted applications first, then newest first.
-        const sorted = [...(payload.applications as Application[])].sort((a, b) => {
-          const aPending = a.status === "submitted" ? 0 : 1;
-          const bPending = b.status === "submitted" ? 0 : 1;
-          if (aPending !== bPending) return aPending - bPending;
-          return new Date(b.created_at).getTime() - new Date(a.created_at).getTime();
-        });
-        setApplications(sorted);
+        setApplications(payload.applications as Application[]);
       }
       setLoading(false);
     };
@@ -220,7 +233,17 @@ export default function ApplicationsPage() {
 
   const openReview = (app: Application) => {
     const preferred = app.role_preference_1;
-    setSelectedRole(assignableRoles.includes(preferred) ? preferred : assignableRoles[0]);
+    if (assignableRoles.includes(preferred)) {
+      setSelectedRole(preferred);
+      setRoleDefaultNote(null);
+    } else {
+      // Do not silently assign a different role than the one they asked
+      // for — say so in the panel.
+      setSelectedRole(assignableRoles[0]);
+      setRoleDefaultNote(
+        `Their 1st choice was ${ROLE_LABELS_WITH_OWNER[preferred] ?? preferred.replace(/_/g, " ")}, which you cannot assign. Defaulting to ${ROLE_LABELS_WITH_OWNER[assignableRoles[0]] ?? assignableRoles[0]} — pick another role if needed.`
+      );
+    }
     setNotes("");
     setReviewingId(app.id);
   };
@@ -341,9 +364,15 @@ export default function ApplicationsPage() {
       </div>
 
       {applications.length === 0 ? (
-        <div className="empty-state">
-          No applications yet.
-        </div>
+        <EmptyState
+          title="No applications yet"
+          body="New applications appear here once someone applies through the public form. Share the apply link to invite people in."
+          action={
+            <a href="/apply" className="inline-block rounded-lg border border-primary bg-primary/10 px-4 py-2 text-sm font-semibold text-primary hover:bg-primary/15">
+              Open the application form
+            </a>
+          }
+        />
       ) : (
         <>
           <div className="mb-4">
@@ -370,16 +399,17 @@ export default function ApplicationsPage() {
               type="search"
               value={query}
               onChange={(e) => setQuery(e.target.value)}
-              placeholder="Search by name, email or matric number…"
-              aria-label="Search by name, email or matric number"
+              placeholder="Search by name, email, matric, department or role…"
+              aria-label="Search by name, email, matric, department or role"
               className="w-full rounded-lg border border-soft bg-bg p-3 pl-9 text-textDefault placeholder-text3 focus:border-primary focus:outline-none"
             />
           </div>
 
           {visibleApplications.length === 0 ? (
-            <div className="empty-state">
-              No applications match these filters.
-            </div>
+            <EmptyState
+              title="No applications match these filters"
+              body="Try a different search or status."
+            />
           ) : (
           <>
           <div className="mb-4 flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center">
@@ -430,7 +460,20 @@ export default function ApplicationsPage() {
             >
               Collapse all
             </button>
-            <span className="text-xs font-mono text-text3 sm:ml-auto">
+            <label className="flex items-center gap-2 text-xs font-bold text-text2 sm:ml-auto">
+              Sort
+              <select
+                value={sortMode}
+                onChange={(e) => setSortMode(e.target.value as typeof sortMode)}
+                aria-label="Sort applications"
+                className="rounded-lg border border-borderDark bg-surfaceStrong px-2 py-1.5 text-sm font-normal text-textDefault focus:border-primary focus:outline-none"
+              >
+                <option value="pending-first">Still waiting first</option>
+                <option value="newest">Newest first</option>
+                <option value="oldest">Oldest first</option>
+              </select>
+            </label>
+            <span className="text-xs font-mono text-text3">
               {visibleApplications.length} application{visibleApplications.length === 1 ? "" : "s"}
             </span>
           </div>
@@ -440,10 +483,10 @@ export default function ApplicationsPage() {
               const isPending = app.status === "submitted" || app.status === "under_review";
               const isReviewing = reviewingId === app.id;
               const isExpanded = expandedIds.has(app.id);
-              const preferences = [app.role_preference_1, app.role_preference_2, app.role_preference_3]
+              const preferenceLabels = [app.role_preference_1, app.role_preference_2, app.role_preference_3]
                 .filter((r): r is string => Boolean(r))
-                .map((role) => ROLE_LABELS_WITH_OWNER[role] ?? role.replace(/_/g, " "))
-                .join(" · ");
+                .map((role, i) => `${["1st", "2nd", "3rd"][i]}: ${ROLE_LABELS_WITH_OWNER[role] ?? role.replace(/_/g, " ")}`);
+              const preferences = preferenceLabels.join(" · ");
 
               return (
                 <article key={app.id} className="glass-panel rounded-xl overflow-hidden">
@@ -464,11 +507,19 @@ export default function ApplicationsPage() {
                       </span>
                       <span className="mt-1 flex flex-wrap gap-x-4 gap-y-0.5 text-xs text-text2">
                         <span className="min-w-0 break-all">{app.email}</span>
+                        {app.matric_no && <span>{app.matric_no}</span>}
+                        {app.department && <span>{app.department}</span>}
                         {app.level !== null && app.level !== undefined && (
                           <span>Level {app.level}</span>
                         )}
                         <span>Submitted {formatDate(app.created_at)}</span>
                       </span>
+                      {preferenceLabels.length > 0 && (
+                        <span className="mt-1 block text-xs text-text3">
+                          Wants: {preferenceLabels[0]}
+                          {preferenceLabels.length > 1 ? ` (+${preferenceLabels.length - 1} more)` : ""}
+                        </span>
+                      )}
                     </span>
                     <ChevronDown
                       size={18}
@@ -480,47 +531,26 @@ export default function ApplicationsPage() {
                     <div className="border-t border-soft px-4 py-5 sm:px-5 md:px-6">
                       <div className="flex flex-col gap-4">
                         <div>
-                          <div className="flex flex-wrap gap-x-5 gap-y-1 text-sm text-text2">
-                            <span className="flex items-center gap-2">
-                              <Mail size={14} className="shrink-0 text-text3" />
-                              <a href={`mailto:${app.email}`} className="hover:text-primary break-all">
-                                {app.email}
-                              </a>
-                            </span>
+                          <dl className="grid gap-x-6 gap-y-2 text-sm sm:grid-cols-2">
                             {app.matric_no && (
-                              <span className="flex items-center gap-2">
-                                <User size={14} className="shrink-0 text-text3" />
-                                {app.matric_no}
-                              </span>
+                              <div className="flex gap-2"><dt className="w-24 shrink-0 font-semibold text-text3">Matric no.</dt><dd className="text-textDefault">{app.matric_no}</dd></div>
                             )}
-                            <span className="flex items-center gap-2">
-                              <GraduationCap size={14} className="shrink-0 text-text3" />
-                              Level {app.level ?? "—"} · CGPA above 3.00:{" "}
-                              {app.cgpa_above_3 === null || app.cgpa_above_3 === undefined
-                                ? "—"
-                                : app.cgpa_above_3
-                                  ? "Yes"
-                                  : "No"}
-                            </span>
-                            {app.phone && (
-                              <span className="flex items-center gap-2">
-                                <User size={14} className="shrink-0 text-text3" />
-                                {app.phone}
-                              </span>
-                            )}
+                            <div className="flex gap-2"><dt className="w-24 shrink-0 font-semibold text-text3">Level</dt><dd className="text-textDefault">{app.level ? `${app.level}L` : "—"}</dd></div>
+                            <div className="flex gap-2"><dt className="w-24 shrink-0 font-semibold text-text3">CGPA</dt><dd className="text-textDefault">{app.cgpa !== null && app.cgpa !== undefined ? app.cgpa.toFixed(2) : app.cgpa_above_3 === null || app.cgpa_above_3 === undefined ? "—" : app.cgpa_above_3 ? "Above 3.00" : "3.00 or below"}</dd></div>
                             {app.gender && (
-                              <span className="flex items-center gap-2">
-                                <User size={14} className="shrink-0 text-text3" />
-                                {app.gender}
-                              </span>
+                              <div className="flex gap-2"><dt className="w-24 shrink-0 font-semibold text-text3">Gender</dt><dd className="text-textDefault">{app.gender}</dd></div>
                             )}
                             {app.department && (
-                              <span className="flex items-center gap-2">
-                                <User size={14} className="shrink-0 text-text3" />
-                                {app.department}
-                              </span>
+                              <div className="flex gap-2"><dt className="w-24 shrink-0 font-semibold text-text3">Department</dt><dd className="text-textDefault">{app.department}</dd></div>
                             )}
-                          </div>
+                            {canReview && app.phone && (
+                              <div className="flex gap-2"><dt className="w-24 shrink-0 font-semibold text-text3">Phone</dt><dd className="text-textDefault">{app.phone}</dd></div>
+                            )}
+                          </dl>
+                          <p className="mt-3 text-sm text-text2">
+                            <span className="font-bold text-textDefault">Email: </span>
+                            <a href={`mailto:${app.email}`} className="break-all text-primary hover:underline">{app.email}</a>
+                          </p>
                           <p className="mt-2 text-sm text-text2">
                             <span className="font-bold text-textDefault">Role preferences: </span>
                             {preferences || "—"}
@@ -556,20 +586,27 @@ export default function ApplicationsPage() {
                                   {app.leadership}
                                 </p>
                               ) : null}
-                              {app.referee_name || app.referee_email ? (
+                              {canReview && (app.referee_name || app.referee_email) ? (
                                 <p>
                                   <span className="font-bold text-textDefault">Referee: </span>
-                                  {[app.referee_name, app.referee_email]
-                                    .filter((v): v is string => Boolean(v))
-                                    .join(" · ")}
+                                  {app.referee_name ?? "—"}
+                                  {app.referee_email ? (
+                                    <>
+                                      {" — "}
+                                      <a href={`mailto:${app.referee_email}`} className="break-all text-primary hover:underline">{app.referee_email}</a>
+                                    </>
+                                  ) : null}
                                 </p>
                               ) : null}
                             </div>
                           )}
                           {app.motivation_statement && (
-                            <p className="mt-2 whitespace-pre-wrap text-sm leading-relaxed text-text2 break-words">
-                              {app.motivation_statement}
-                            </p>
+                            <div className="mt-3">
+                              <p className="text-sm font-bold text-textDefault">Motivation</p>
+                              <p className="mt-1 whitespace-pre-wrap text-sm leading-relaxed text-text2 break-words">
+                                {app.motivation_statement}
+                              </p>
+                            </div>
                           )}
                           {app.review_notes && (
                             <p className="mt-2 text-sm text-text2">
@@ -577,9 +614,6 @@ export default function ApplicationsPage() {
                               {app.review_notes}
                             </p>
                           )}
-                        </div>
-                        <div className="text-xs font-mono text-text3">
-                          Submitted {formatDate(app.created_at)}
                         </div>
                       </div>
 
@@ -612,6 +646,11 @@ export default function ApplicationsPage() {
                                 </option>
                               ))}
                             </select>
+                            {roleDefaultNote && (
+                              <p className="mt-1 rounded-lg border border-warning/40 bg-warning/10 px-3 py-2 text-xs text-warning">
+                                {roleDefaultNote}
+                              </p>
+                            )}
                             {callerRole !== "owner" && (
                               <p className="mt-1 text-xs text-text3">
                                 Owner and admin roles can only be assigned by the owner.
@@ -627,7 +666,7 @@ export default function ApplicationsPage() {
                               value={notes}
                               onChange={(e) => setNotes(e.target.value)}
                               rows={3}
-                              placeholder="Notes for the record (sent with the decision)..."
+                              placeholder="Notes for the record (optional). Notes on an accept or reject are sent with the decision email; notes on under-review stay on file."
                               className="w-full rounded-lg border border-borderDark bg-surfaceStrong p-3 text-sm text-textDefault transition-colors focus:border-primary focus:outline-none"
                             />
                           </div>
@@ -646,7 +685,7 @@ export default function ApplicationsPage() {
                             <button
                               type="button"
                               disabled={submitting}
-                              onClick={() => handleDecision(app, "accept")}
+                              onClick={() => setConfirmDecision("accept")}
                               className="flex items-center gap-2 rounded-lg bg-success px-4 py-2 text-sm font-bold text-white transition-colors hover:opacity-90 disabled:opacity-50"
                             >
                               <CheckCircle2 size={16} /> Accept
@@ -654,7 +693,7 @@ export default function ApplicationsPage() {
                             <button
                               type="button"
                               disabled={submitting}
-                              onClick={() => handleDecision(app, "reject")}
+                              onClick={() => setConfirmDecision("reject")}
                               className="flex items-center gap-2 rounded-lg bg-danger px-4 py-2 text-sm font-bold text-white transition-colors hover:opacity-90 disabled:opacity-50"
                             >
                               <XCircle size={16} /> Reject
@@ -670,6 +709,24 @@ export default function ApplicationsPage() {
                           </div>
                         </div>
                       )}
+
+                      <ConfirmDialog
+                        open={confirmDecision !== null}
+                        title={confirmDecision === "accept" ? `Accept ${app.applicant_name}?` : `Reject ${app.applicant_name}?`}
+                        description={
+                          confirmDecision === "accept"
+                            ? `${app.applicant_name} will be accepted as ${ROLE_LABELS_WITH_OWNER[selectedRole] ?? selectedRole} and sent an invite link to set their password.`
+                            : `${app.applicant_name} will be rejected${notes.trim() ? " with your note" : ""}. This cannot be undone from this page.`
+                        }
+                        confirmLabel={confirmDecision === "accept" ? "Yes, accept" : "Yes, reject"}
+                        busy={submitting}
+                        onConfirm={() => {
+                          const decision = confirmDecision;
+                          setConfirmDecision(null);
+                          if (decision) void handleDecision(app, decision);
+                        }}
+                        onClose={() => setConfirmDecision(null)}
+                      />
                     </div>
                   )}
                 </article>

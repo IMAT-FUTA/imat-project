@@ -48,6 +48,49 @@ export async function markMessageAsRead(formData: FormData) {
   redirect("/dashboard/contact-messages");
 }
 
+export async function markMessageAsUnread(formData: FormData) {
+  const messageId = String(formData.get("message_id") ?? "").trim();
+  if (!messageId) return;
+
+  const supabase = await createSupabaseClient();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+
+  if (!user) {
+    redirect("/login");
+  }
+
+  const { data: profile } = await supabase
+    .from("users")
+    .select("id")
+    .eq("id", user.id)
+    .single();
+
+  if (!profile) {
+    redirect("/dashboard");
+  }
+
+  // Same service-role path as markMessageAsRead — no UPDATE policy exists
+  // on contact_messages for the user client.
+  try {
+    const admin = createSupabaseAdminClient();
+    const { error } = await admin
+      .from("contact_messages")
+      .update({ is_read: false })
+      .eq("id", messageId);
+
+    if (error) {
+      console.warn("Failed to mark contact message as unread.", error);
+    }
+  } catch (error) {
+    console.warn("Failed to mark contact message as unread.", error);
+  }
+
+  revalidatePath("/dashboard/contact-messages");
+  redirect("/dashboard/contact-messages");
+}
+
 export async function deleteMessage(formData: FormData) {
   const messageId = String(formData.get("message_id") ?? "").trim();
   if (!messageId) return;

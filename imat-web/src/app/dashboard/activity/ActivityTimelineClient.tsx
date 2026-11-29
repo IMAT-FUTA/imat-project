@@ -1,9 +1,11 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { Clock3, Trash2, AlertTriangle, X } from "lucide-react";
-import { formatDistanceToNow } from "date-fns";
+import Link from "next/link";
+import { Clock3, Search, Trash2, AlertTriangle, X } from "lucide-react";
+import { format, formatDistanceToNow, isToday, isYesterday } from "date-fns";
 import FilterChips from "@/components/list/FilterChips";
+import EmptyState from "@/components/ui/EmptyState";
 
 type ActivityLog = {
   id: string;
@@ -16,9 +18,11 @@ type ActivityLog = {
   actor: { full_name: string | null; email: string | null } | null;
 };
 
+export type EntityLink = { label: string; href: string };
+
 type Props = {
   logs: ActivityLog[];
-  defectTitles: Record<string, string>;
+  entityLinks: Record<string, EntityLink>;
   canModerate: boolean;
   deleteActivityLog: (formData: FormData) => void | Promise<void>;
 };
@@ -87,7 +91,7 @@ function entityLabel(entityType: string) {
 }
 
 /** Group event types into the families the owner asked to filter by. */
-function eventFamily(eventType: string) {
+function eventFamily(eventType: string, entityType: string) {
   if (eventType === "defect_status_updated") return "status";
   if (
     eventType === "defect_created" ||
@@ -97,34 +101,112 @@ function eventFamily(eventType: string) {
     return "submissions";
   if (eventType.endsWith("_approved") || eventType.endsWith("_rejected"))
     return "approvals";
+  if (entityType === "announcement" || entityType === "campaign") return "broadcasts";
+  if (entityType === "wiki_page") return "wiki";
+  if (entityType === "evidence") return "evidence";
+  if (entityType === "report") return "reports";
+  if (entityType === "application") return "applications";
+  if (entityType === "user") return "members";
   return "other";
 }
 
-export default function ActivityTimelineClient({ logs, defectTitles, canModerate, deleteActivityLog }: Props) {
+const FAMILY_META: Record<string, { label: string; dot: string; border: string }> = {
+  status: { label: "Status updates", dot: "bg-warning", border: "border-l-warning" },
+  submissions: { label: "Submissions", dot: "bg-primary", border: "border-l-primary" },
+  approvals: { label: "Approvals", dot: "bg-success", border: "border-l-success" },
+  broadcasts: { label: "Broadcasts", dot: "bg-accent", border: "border-l-accent" },
+  wiki: { label: "Wiki", dot: "bg-accent", border: "border-l-accent" },
+  evidence: { label: "Evidence", dot: "bg-warning", border: "border-l-warning" },
+  reports: { label: "Reports", dot: "bg-primary", border: "border-l-primary" },
+  applications: { label: "Applications", dot: "bg-primary", border: "border-l-primary" },
+  members: { label: "Members", dot: "bg-success", border: "border-l-success" },
+  other: { label: "Other", dot: "bg-text3", border: "border-l-text3" },
+};
+
+const FAMILY_ORDER = ["status", "submissions", "approvals", "broadcasts", "wiki", "evidence", "reports", "applications", "members", "other"];
+
+function dateLabel(iso: string) {
+  const date = new Date(iso);
+  if (isToday(date)) return "Today";
+  if (isYesterday(date)) return "Yesterday";
+  return format(date, "MMMM d, yyyy");
+}
+
+/** Render a heading with the entity reference as a link, not a bare code. */
+function HeadingWithLink({ title, entityId, entityLinks }: { title: string; entityId: string | null; entityLinks: Record<string, EntityLink> }) {
+  const text = humanise(title);
+  const link = entityId ? entityLinks[entityId] : undefined;
+  if (link && entityId && text.includes(entityId)) {
+    const parts = text.split(entityId);
+    return (
+      <h2 className="text-base font-semibold text-textDefault">
+        {parts[0]}
+        <Link href={link.href} className="font-semibold text-primary hover:underline" title={link.label}>
+          {entityId}
+        </Link>
+        {parts.slice(1).join(entityId)}
+      </h2>
+    );
+  }
+  // Defect codes in the title that have no resolved link still open the defect.
+  const defMatch = text.match(/DEF-[A-Z0-9]+/);
+  if (defMatch) {
+    const parts = text.split(defMatch[0]);
+    return (
+      <h2 className="text-base font-semibold text-textDefault">
+        {parts[0]}
+        <Link href={`/dashboard/defects/${defMatch[0]}`} className="font-semibold text-primary hover:underline">
+          {defMatch[0]}
+        </Link>
+        {parts.slice(1).join(defMatch[0])}
+      </h2>
+    );
+  }
+  return <h2 className="text-base font-semibold text-textDefault">{text}</h2>;
+}
+
+export default function ActivityTimelineClient({ logs, entityLinks, canModerate, deleteActivityLog }: Props) {
   const [deletingLog, setDeletingLog] = useState<ActivityLog | null>(null);
   const [activeFamily, setActiveFamily] = useState("all");
+  const [query, setQuery] = useState("");
+
+  const searched = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    if (!q) return logs;
+    return logs.filter((log) => {
+      const link = log.entity_id ? entityLinks[log.entity_id] : undefined;
+      return `${log.title} ${log.actor?.full_name ?? ""} ${log.actor?.email ?? ""} ${link?.label ?? ""} ${eventLabel(log.event_type)}`.toLowerCase().includes(q);
+    });
+  }, [logs, query, entityLinks]);
 
   const familyCounts = useMemo(() => {
-    const counts: Record<string, number> = {
-      all: logs.length,
-      status: 0,
-      submissions: 0,
-      approvals: 0,
-      other: 0,
-    };
-    for (const log of logs) {
-      counts[eventFamily(log.event_type)] += 1;
+    const counts: Record<string, number> = { all: searched.length };
+    for (const family of FAMILY_ORDER) counts[family] = 0;
+    for (const log of searched) {
+      counts[eventFamily(log.event_type, log.entity_type)] += 1;
     }
     return counts;
-  }, [logs]);
+  }, [searched]);
 
   const visibleLogs = useMemo(
     () =>
       activeFamily === "all"
-        ? logs
-        : logs.filter((log) => eventFamily(log.event_type) === activeFamily),
-    [logs, activeFamily],
+        ? searched
+        : searched.filter((log) => eventFamily(log.event_type, log.entity_type) === activeFamily),
+    [searched, activeFamily],
   );
+
+  // Group by calendar day, newest day first.
+  const groups = useMemo(() => {
+    const map = new Map<string, ActivityLog[]>();
+    for (const log of visibleLogs) {
+      const label = dateLabel(log.created_at);
+      const list = map.get(label) ?? [];
+      list.push(log);
+      map.set(label, list);
+    }
+    return [...map.entries()];
+  }, [visibleLogs]);
 
   return (
     <>
@@ -132,10 +214,11 @@ export default function ActivityTimelineClient({ logs, defectTitles, canModerate
         <FilterChips
           chips={[
             { id: "all", label: "All", count: familyCounts.all },
-            { id: "status", label: "Status updates", count: familyCounts.status },
-            { id: "submissions", label: "Submissions", count: familyCounts.submissions },
-            { id: "approvals", label: "Approvals", count: familyCounts.approvals },
-            { id: "other", label: "Other", count: familyCounts.other },
+            ...FAMILY_ORDER.filter((family) => familyCounts[family] > 0).map((family) => ({
+              id: family,
+              label: FAMILY_META[family].label,
+              count: familyCounts[family],
+            })),
           ]}
           activeId={activeFamily}
           onChange={setActiveFamily}
@@ -143,48 +226,98 @@ export default function ActivityTimelineClient({ logs, defectTitles, canModerate
         />
       </div>
 
-      {visibleLogs.length === 0 ? (
-        <div className="empty-state">No activity matches this filter.</div>
-      ) : (
-      <div className="space-y-4">
-        {visibleLogs.map((log) => {
-          const title = defectTitles[log.entity_id ?? ""];
-          const entityRef =
-            log.entity_type === "defect" && log.entity_id
-              ? title
-                ? `${log.entity_id} — ${title}`
-                : log.entity_id
-              : "";
-          const actor = log.actor?.full_name || log.actor?.email || "Unknown user";
-          return (
-          <div key={log.id} className="rounded-xl border border-soft bg-bg2 p-5">
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <h2 className="text-base font-semibold text-textDefault">{humanise(log.title)}</h2>
-              <span className="text-xs font-mono text-text3 inline-flex items-center gap-1">
-                <Clock3 size={12} /> {formatDistanceToNow(new Date(log.created_at), { addSuffix: true })}
-              </span>
-            </div>
-
-            <p className="mt-2 text-xs text-text3">
-              {eventLabel(log.event_type)} · {entityLabel(log.entity_type)}
-              {entityRef ? ` · ${entityRef}` : ""} · by {actor}
-            </p>
-
-            {canModerate ? (
-              <div className="mt-4 flex flex-wrap gap-2">
-                <button
-                  type="button"
-                  onClick={() => setDeletingLog(log)}
-                  className="inline-flex items-center gap-2 rounded-lg border border-danger/40 bg-danger/10 px-3 py-1.5 text-xs font-semibold text-danger hover:bg-danger/20 transition-colors"
-                >
-                  <Trash2 size={14} /> Delete
-                </button>
-              </div>
-            ) : null}
-          </div>
-          );
-        })}
+      <div className="relative mb-6">
+        <Search
+          size={16}
+          className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-text3"
+        />
+        <input
+          type="search"
+          value={query}
+          onChange={(event) => setQuery(event.target.value)}
+          placeholder="Search activity, people, or items…"
+          aria-label="Search activity"
+          className="w-full rounded-lg border border-soft bg-bg p-3 pl-9 text-textDefault placeholder-text3 focus:border-primary focus:outline-none"
+        />
       </div>
+
+      {visibleLogs.length === 0 ? (
+        <EmptyState
+          icon={Search}
+          title="No activity matches"
+          body="Try a different search or family filter."
+          action={
+            <button
+              type="button"
+              onClick={() => {
+                setQuery("");
+                setActiveFamily("all");
+              }}
+              className="text-sm font-semibold text-primary hover:underline"
+            >
+              Clear filters
+            </button>
+          }
+        />
+      ) : (
+        <div className="space-y-8">
+          {groups.map(([label, groupLogs]) => (
+            <section key={label} aria-label={label}>
+              <h2 className="mb-3 text-sm font-mono uppercase tracking-wider text-text3">{label}</h2>
+              <div className="space-y-4">
+                {groupLogs.map((log) => {
+                  const family = eventFamily(log.event_type, log.entity_type);
+                  const meta = FAMILY_META[family];
+                  const link = log.entity_id ? entityLinks[log.entity_id] : undefined;
+                  // The heading already names the entity when the title
+                  // contains its id — the meta line then only carries the
+                  // event, the actor and the date, so nothing repeats.
+                  const headingHasEntity = log.entity_id ? humanise(log.title).includes(log.entity_id) : false;
+                  const actor = log.actor?.full_name || log.actor?.email || "Unknown user";
+                  return (
+                    <div key={log.id} className={`rounded-xl border border-soft border-l-4 ${meta.border} bg-bg2 p-5`}>
+                      <div className="flex flex-wrap items-center justify-between gap-3">
+                        <span className="flex min-w-0 items-start gap-2">
+                          <span className={`mt-1.5 h-2.5 w-2.5 shrink-0 rounded-full ${meta.dot}`} aria-hidden />
+                          <HeadingWithLink title={log.title} entityId={log.entity_id} entityLinks={entityLinks} />
+                        </span>
+                        <span className="inline-flex items-center gap-1 text-xs font-mono text-text3" title={format(new Date(log.created_at), "MMMM d, yyyy 'at' h:mm a")}>
+                          <Clock3 size={12} /> {formatDistanceToNow(new Date(log.created_at), { addSuffix: true })} · {format(new Date(log.created_at), "MMM d, yyyy")}
+                        </span>
+                      </div>
+
+                      <p className="mt-2 text-xs text-text3">
+                        {eventLabel(log.event_type)} · {entityLabel(log.entity_type)}
+                        {!headingHasEntity && link ? (
+                          <>
+                            {" · "}
+                            <Link href={link.href} className="font-semibold text-primary hover:underline">
+                              {link.label}
+                            </Link>
+                          </>
+                        ) : null}
+                        {" · by "}
+                        {actor}
+                      </p>
+
+                      {canModerate ? (
+                        <div className="mt-4 flex flex-wrap gap-2">
+                          <button
+                            type="button"
+                            onClick={() => setDeletingLog(log)}
+                            className="inline-flex items-center gap-2 rounded-lg border border-danger/40 bg-danger/10 px-3 py-1.5 text-xs font-semibold text-danger hover:bg-danger/20 transition-colors"
+                          >
+                            <Trash2 size={14} /> Delete
+                          </button>
+                        </div>
+                      ) : null}
+                    </div>
+                  );
+                })}
+              </div>
+            </section>
+          ))}
+        </div>
       )}
 
       {deletingLog ? (
@@ -237,4 +370,3 @@ export default function ActivityTimelineClient({ logs, defectTitles, canModerate
     </>
   );
 }
-

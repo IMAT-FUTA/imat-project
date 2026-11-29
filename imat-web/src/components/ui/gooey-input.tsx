@@ -5,6 +5,7 @@ import { useEffect, useMemo, useState } from "react";
 
 type GooeyInputProps = {
   placeholder?: string;
+  ariaLabel?: string;
   className?: string;
   value?: string;
   onChange?: (value: string) => void;
@@ -13,6 +14,7 @@ type GooeyInputProps = {
 
 export function GooeyInput({
   placeholder = "Search...",
+  ariaLabel,
   className,
   value,
   onChange,
@@ -55,6 +57,7 @@ export function GooeyInput({
 
         <input
           value={resolvedValue}
+          aria-label={ariaLabel ?? placeholder}
           onChange={(event) => updateValue(event.target.value)}
           onKeyDown={(event) => {
             if (event.key === "Enter") {

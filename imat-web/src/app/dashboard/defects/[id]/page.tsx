@@ -10,6 +10,9 @@ import { toast } from "react-hot-toast";
 import { logActivityEvent } from "@/lib/activity/logEvent";
 import { useParams } from "next/navigation";
 import { Breadcrumbs } from "@/components/layout/Breadcrumbs";
+import Link from "next/link";
+import { severityBadgeText } from "@/lib/severity";
+import { STATUS_LABEL } from "@/lib/defects";
 
 type DetailedDefect = {
   id: string;
@@ -75,7 +78,12 @@ export default function DefectDetailsPage() {
   }, [defectId]);
 
   if (loading) {
-    return <div className="p-12 text-center text-text3 font-mono">Decrypting structural data logs...</div>;
+    return (
+      <div className="mx-auto max-w-4xl px-4 pb-20 sm:px-6">
+        <Breadcrumbs className="mb-8" />
+        <p className="p-12 text-center text-text3">Loading defect…</p>
+      </div>
+    );
   }
 
   const handleUpdateStatus = async (newStatus: string) => {
@@ -123,7 +131,23 @@ export default function DefectDetailsPage() {
   };
 
   if (!defect) {
-    return <div className="p-12 text-center text-danger font-mono border border-danger/20 bg-danger/5 rounded-xl">ERROR: Defect record not found in database.</div>;
+    return (
+      <div className="mx-auto max-w-4xl px-4 pb-20 sm:px-6">
+        <Breadcrumbs className="mb-8" />
+        <div className="rounded-xl border border-danger/20 bg-danger/5 p-8 text-center">
+          <p className="font-semibold text-textDefault">This defect could not be found.</p>
+          <p className="mt-1 text-sm text-text2">It may have been deleted, or the link is wrong.</p>
+          <div className="mt-4 flex flex-wrap justify-center gap-3">
+            <Link href="/dashboard/defects" className="rounded-lg bg-primary px-4 py-2 text-sm font-semibold text-white hover:brightness-110 transition-colors">
+              Back to defects
+            </Link>
+            <button type="button" onClick={() => window.location.reload()} className="rounded-lg border border-soft px-4 py-2 text-sm font-semibold text-textDefault hover:border-text3 transition-colors">
+              Try again
+            </button>
+          </div>
+        </div>
+      </div>
+    );
   }
 
   return (
@@ -141,20 +165,22 @@ export default function DefectDetailsPage() {
                       {defect.id}
                    </span>
                    <span className="px-2 py-1 uppercase tracking-wider text-[10px] font-bold bg-primary/10 text-primary rounded border border-primary/20">
-                      {defect.status.replace(/_/g, ' ')}
+                      {STATUS_LABEL[defect.status] ?? defect.status.replace(/_/g, ' ')}
                    </span>
                 </div>
-                <h1 className="text-2xl md:text-3xl font-bold text-textDefault capitalize">{defect.title}</h1>
+                <h1 className="text-2xl md:text-3xl font-bold text-textDefault">{defect.title}</h1>
+                <p className="mt-2 text-sm font-semibold text-text2 capitalize">{defect.category} › {defect.defect_type}{defect.campus_zones?.name ? ` · ${defect.campus_zones.name}` : ""}</p>
                 <div className="flex items-center gap-2 mt-2 text-text3 text-xs font-mono">
-                  <Clock size={12} /> Reported {formatDistanceToNow(new Date(defect.created_at), { addSuffix: true })}
+                  <Clock size={12} />
+                  <span title={new Date(defect.created_at).toLocaleString()}>
+                    Reported {formatDistanceToNow(new Date(defect.created_at), { addSuffix: true })} · {new Date(defect.created_at).toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric" })}
+                  </span>
                 </div>
               </div>
 
               <div className="flex flex-col items-start text-left md:items-end md:text-right shrink-0">
                  <div className="text-[10px] text-text3 font-mono uppercase tracking-wider mb-1">Structural Severity</div>
-                 {defect.severity === 5 ? <span className="bg-danger/20 text-danger border border-danger/30 px-3 py-1.5 rounded font-bold font-mono text-sm shadow-[0_0_15px_rgba(239,68,68,0.2)]">LVL 5 EMERGENCY</span> :
-                  defect.severity === 4 ? <span className="bg-warning/20 text-warning border border-warning/30 px-3 py-1.5 rounded font-bold font-mono text-sm">LVL 4 CRITICAL</span> :
-                  <span className="bg-bg3 text-text2 border border-soft px-3 py-1.5 rounded font-bold font-mono text-sm">LEVEL {defect.severity}</span>}
+                 <span className={`px-3 py-1.5 rounded font-bold font-mono text-sm border ${defect.severity >= 5 ? "bg-danger/20 text-danger border-danger/30" : defect.severity === 4 ? "bg-warning/20 text-warning border-warning/30" : "bg-bg3 text-text2 border-soft"}`}>{severityBadgeText(defect.severity)}</span>
               </div>
             </div>
          </div>
@@ -174,9 +200,9 @@ export default function DefectDetailsPage() {
                          <div className="text-xs text-text2 capitalize">{defect.category} &gt; {defect.defect_type}</div>
                        </div>
                     </div>
-                    {defect.location_lat && defect.location_lng && (
+                    {defect.location_lat && defect.location_lng ? (
                       <div className="pt-3 border-t border-soft">
-                        <div className="text-xs text-text3 font-mono mb-2">VECTOR: {defect.location_lat}, {defect.location_lng}</div>
+                        <div className="text-xs text-text3 font-mono mb-2">GPS: {defect.location_lat}, {defect.location_lng}</div>
                         <a 
                           href={`https://www.google.com/maps/search/?api=1&query=${defect.location_lat},${defect.location_lng}`}
                           target="_blank" rel="noreferrer"
@@ -184,6 +210,10 @@ export default function DefectDetailsPage() {
                         >
                           Launch in Maps
                         </a>
+                      </div>
+                    ) : (
+                      <div className="pt-3 border-t border-soft">
+                        <p className="text-xs text-text3">No GPS recorded for this defect.</p>
                       </div>
                     )}
                   </div>
@@ -193,25 +223,38 @@ export default function DefectDetailsPage() {
                   <h3 className="text-xs font-mono uppercase tracking-wider text-text3 mb-3 border-b border-soft pb-1">Personnel Info</h3>
                   <div className="bg-bg rounded-lg border border-soft p-4 space-y-4">
                      <div>
+                       <div className="text-[10px] text-text3 uppercase tracking-wider mb-1">Reported by</div>
+                       <div className="text-sm font-semibold text-textDefault">
+                         {defect.reporter?.full_name || "Unknown"}
+                       </div>
+                     </div>
+                     <div>
                        <div className="text-[10px] text-text3 uppercase tracking-wider mb-1">Assigned Supervising Officer</div>
                        <div className="flex items-center gap-2">
                          <div className="w-6 h-6 rounded-full bg-primary/20 text-primary flex items-center justify-center text-xs font-bold border border-primary/30">
                            {defect.assignee?.full_name ? defect.assignee.full_name.charAt(0) : "?"}
                          </div>
-                         <div className="text-sm font-semibold text-textDefault">
-                           {defect.assignee?.full_name || "Unassigned"}
+                         <div>
+                           <div className="text-sm font-semibold text-textDefault">
+                             {defect.assignee?.full_name || "Unassigned"}
+                           </div>
+                           {defect.assignee?.role && (
+                             <div className="text-xs capitalize text-text3">{defect.assignee.role.replace(/_/g, " ")}</div>
+                           )}
                          </div>
                        </div>
                      </div>
                   </div>
                </div>
 
-               {defect.affected_area_sqm && (
-                 <div>
-                   <h3 className="text-xs font-mono uppercase tracking-wider text-text3 mb-3 border-b border-soft pb-1">Measurements</h3>
+               <div>
+                 <h3 className="text-xs font-mono uppercase tracking-wider text-text3 mb-3 border-b border-soft pb-1">Measurements</h3>
+                 {defect.affected_area_sqm ? (
                    <div className="text-xl font-bold font-mono text-textDefault">{defect.affected_area_sqm} <span className="text-text3 text-sm">m²</span></div>
-                 </div>
-               )}
+                 ) : (
+                   <p className="text-sm text-text3">Affected area not recorded.</p>
+                 )}
+               </div>
             </div>
 
             {/* RIGHT COLUMN: Notes & Photos */}
@@ -230,18 +273,18 @@ export default function DefectDetailsPage() {
 
                <div>
                   <h3 className="text-xs font-mono uppercase tracking-wider text-text3 mb-3 border-b border-soft pb-1 flex items-center gap-2">
-                    <Camera size={14} /> Photographic Evidence
+                    <Camera size={14} /> Photographic Evidence{defect.photos && defect.photos.length > 0 ? ` (${defect.photos.length})` : ""}
                   </h3>
                   
                   {defect.photos && defect.photos.length > 0 ? (
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                       {defect.photos.map((url, i) => (
-                        <div key={i} className="relative aspect-video rounded-lg border border-soft overflow-hidden bg-black group">
-                          <Image src={url && url.includes('res.cloudinary.com') ? optimizeCloudinaryUrl(url) : url} alt={`Evidence ${i+1}`} fill className="object-cover group-hover:scale-105 transition-transform duration-500" />
-                          <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/80 to-transparent p-3 opacity-0 group-hover:opacity-100 transition-opacity">
-                            <span className="text-xs text-white/70 font-mono">IMG_STRUCTURAL_{i+1}</span>
-                          </div>
-                        </div>
+                        <a key={i} href={url} target="_blank" rel="noreferrer" className="relative block aspect-video rounded-lg border border-soft overflow-hidden bg-black group" aria-label={`Open photo ${i + 1} full size`}>
+                          <Image src={url && url.includes('res.cloudinary.com') ? optimizeCloudinaryUrl(url) : url} alt={`Defect photo ${i + 1}`} fill className="object-cover group-hover:scale-105 transition-transform duration-500" />
+                          <span className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/80 to-transparent p-3 text-xs text-white/90 font-mono">
+                            Photo {i + 1} — tap to open full size
+                          </span>
+                        </a>
                       ))}
                     </div>
                   ) : (
@@ -261,11 +304,11 @@ export default function DefectDetailsPage() {
                        <div key={item.id} className="rounded-lg border border-soft bg-bg p-4">
                          <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
                            <h4 className="text-sm font-bold text-textDefault">{item.title}</h4>
-                           <a href="/evidence" className="text-xs font-semibold text-accent hover:text-accent2">
+                           <a href={`/evidence#evidence-${item.id}`} className="text-xs font-semibold text-accent hover:text-accent2">
                              View in the evidence gallery →
                            </a>
                          </div>
-                         <div className="grid grid-cols-2 gap-3">
+                         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                            <div>
                              <span className="mb-1.5 block text-[10px] font-mono uppercase tracking-wider text-text3">Before</span>
                              <div className="relative aspect-[4/3] overflow-hidden rounded-md border border-soft bg-black">
@@ -328,8 +371,17 @@ export default function DefectDetailsPage() {
                disabled={updating || defect.status === 'acknowledged_by_works'}
                className="px-4 py-2 bg-accent/10 border border-accent/20 hover:border-accent hover:text-accent text-accent text-sm font-bold rounded-lg transition-colors flex items-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed"
              >
-               <Wrench size={16}/> Acknowledge
+               <Wrench size={16}/> Notify Works
              </button>
+             {defect.status === 'resolved' && (
+               <button
+                 onClick={() => handleUpdateStatus('reported')}
+                 disabled={updating}
+                 className="px-4 py-2 bg-warning/10 border border-warning/20 hover:border-warning hover:text-warning text-warning text-sm font-bold rounded-lg transition-colors flex items-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed"
+               >
+                 <ArrowUpCircle size={16}/> Reopen
+               </button>
+             )}
              <button 
                onClick={() => handleUpdateStatus('resolved')}
                disabled={updating || defect.status === 'resolved'}

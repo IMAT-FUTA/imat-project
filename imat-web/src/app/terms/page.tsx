@@ -12,6 +12,7 @@ export default function TermsPage() {
   return (
     <LegalPage
       title="Terms of Use"
+      lastUpdated="28 November 2026"
       intro="By using the IMAT FUTA website you agree to these terms. They exist to keep campus reporting honest and the platform safe for everyone."
     >
       <section>

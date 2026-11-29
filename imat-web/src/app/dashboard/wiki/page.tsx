@@ -1,10 +1,11 @@
 import Link from "next/link";
-import { BookOpen, Clock3 } from "lucide-react";
+import { BookOpen, Clock3, Search } from "lucide-react";
 import { createSupabaseClient } from "@/lib/supabase/server";
 import { formatDistanceToNow } from "date-fns";
 import { Breadcrumbs } from "@/components/layout/Breadcrumbs";
 import { canApproveContent, isMemberAuthor } from "@/lib/access";
-import { approveWikiPage, rejectWikiPage } from "./actions";
+import { markdownToPlainText } from "@/lib/markdown";
+import EmptyState from "@/components/ui/EmptyState";
 
 export const dynamic = "force-dynamic";
 
@@ -17,10 +18,18 @@ type WikiPage = {
   status: "draft" | "pending_approval" | "published" | null;
   review_note: string | null;
   author_id: string | null;
+  content_markdown: string | null;
   author: { full_name: string } | null;
 };
 
-export default async function WikiIndexPage() {
+const CATEGORIES = ["SOPs", "Assessment Guides", "Past Reports", "Decisions", "Operations"];
+
+export default async function WikiIndexPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ q?: string; category?: string }>;
+}) {
+  const { q = "", category = "" } = await searchParams;
   const supabase = await createSupabaseClient();
 
   const {
@@ -46,15 +55,24 @@ export default async function WikiIndexPage() {
   // drafts/pending for authors and everything for approvers.
   const { data, error } = await supabase
     .from("wiki_pages")
-    .select("id, title, slug, category, updated_at, status, review_note, author_id, author:users!wiki_pages_author_id_fkey(full_name)")
+    .select("id, title, slug, category, updated_at, status, review_note, author_id, content_markdown, author:users!wiki_pages_author_id_fkey(full_name)")
     .order("updated_at", { ascending: false });
 
-  const pages = (data ?? []) as unknown as WikiPage[];
-  const pendingCount = pages.filter((page) => page.status === "pending_approval").length;
+  const allPages = (data ?? []) as unknown as WikiPage[];
+  const pendingCount = allPages.filter((page) => page.status === "pending_approval").length;
 
-   return (
-     <div className="mx-auto max-w-6xl animate-in fade-in duration-500 px-4 py-6 sm:px-6">
-       <Breadcrumbs className="mb-8" />
+  // Search + category filter (server-side, via the URL).
+  const query = q.trim().toLowerCase();
+  const pages = allPages.filter((page) => {
+    if (category && page.category !== category) return false;
+    if (!query) return true;
+    const haystack = `${page.title} ${page.category} ${page.author?.full_name ?? ""} ${markdownToPlainText(page.content_markdown ?? "")}`.toLowerCase();
+    return haystack.includes(query);
+  });
+
+  return (
+    <div className="mx-auto max-w-6xl animate-in fade-in duration-500 px-4 py-6 sm:px-6">
+      <Breadcrumbs className="mb-8" />
 
       <div className="mb-8 flex flex-col gap-3">
         <div className="inline-flex items-center gap-2 text-primary font-mono text-sm uppercase tracking-wider bg-primary/10 px-3 py-1 rounded-full border border-primary/20 w-fit">
@@ -62,15 +80,18 @@ export default async function WikiIndexPage() {
         </div>
         <h1 className="text-2xl md:text-3xl font-bold text-textDefault">Operational wiki and internal guides</h1>
         <p className="text-text2 max-w-2xl">Reference notes, procedures, and internal knowledge pages for IMAT members.</p>
+        <p className="text-sm text-text3">
+          {pages.length} of {allPages.length} page{allPages.length === 1 ? "" : "s"}
+        </p>
         {isApprover && pendingCount > 0 && (
-          <p className="w-fit rounded-full border border-warning/40 bg-warning/10 px-3 py-1 text-xs font-semibold text-warning">
-            {pendingCount} page{pendingCount === 1 ? "" : "s"} awaiting review
-          </p>
-        )}
-        {isApprover && (
-          <Link href="/dashboard/approvals" className="block w-fit text-sm font-semibold text-primary hover:underline">
-            View all approvals →
-          </Link>
+          <>
+            <p className="w-fit rounded-full border border-warning/40 bg-warning/10 px-3 py-1 text-xs font-semibold text-warning">
+              {pendingCount} page{pendingCount === 1 ? "" : "s"} awaiting review
+            </p>
+            <Link href="/dashboard/approvals" className="block w-fit text-sm font-semibold text-primary hover:underline">
+              View all approvals →
+            </Link>
+          </>
         )}
         {canWrite && (
           <div>
@@ -81,67 +102,119 @@ export default async function WikiIndexPage() {
         )}
       </div>
 
-      {error || pages.length === 0 ? (
-        <div className="glass-panel rounded-xl border border-soft border-dashed p-8 text-center">
-          <BookOpen size={40} className="mx-auto text-text3 mb-4" />
-          <h3 className="text-lg font-bold text-textDefault mb-2">No articles yet</h3>
-          <p className="text-text3 text-sm">No articles yet. Ask a documentation officer or an admin to add the first guide.</p>
+      {/* Search + category filter */}
+      <form method="get" className="mb-6 flex flex-col gap-3 sm:flex-row sm:items-center">
+        <div className="relative flex-1">
+          <Search size={16} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-text3" />
+          <input
+            type="search"
+            name="q"
+            defaultValue={q}
+            placeholder="Search titles, content, or author"
+            aria-label="Search wiki pages"
+            className="w-full rounded-lg border border-soft bg-bg2 py-2.5 pl-9 pr-3 text-sm text-textDefault placeholder:text-text3 focus:border-primary focus:outline-none"
+          />
         </div>
+        <select
+          name="category"
+          defaultValue={category}
+          aria-label="Filter by category"
+          className="rounded-lg border border-soft bg-bg2 px-3 py-2.5 text-sm text-textDefault focus:border-primary focus:outline-none"
+        >
+          <option value="">All categories</option>
+          {CATEGORIES.map((item) => (
+            <option key={item} value={item}>{item}</option>
+          ))}
+        </select>
+        <button type="submit" className="rounded-lg bg-primary px-4 py-2.5 text-sm font-semibold text-white hover:brightness-110 transition-colors">
+          Search
+        </button>
+        {(q || category) && (
+          <Link href="/dashboard/wiki" className="text-center text-sm font-semibold text-primary hover:underline">
+            Clear
+          </Link>
+        )}
+      </form>
+
+      {error ? (
+        <EmptyState
+          icon={BookOpen}
+          title="Could not load the wiki"
+          body="Something went wrong while loading the pages. Check your connection and try again."
+          action={
+            <Link href="/dashboard/wiki" className="text-sm font-semibold text-primary hover:underline">
+              Try again
+            </Link>
+          }
+        />
+      ) : pages.length === 0 ? (
+        allPages.length === 0 ? (
+          <EmptyState
+            icon={BookOpen}
+            title="No articles yet"
+            body={canWrite ? "Be the first to document a procedure or decision — create the first guide." : "No guides have been published yet. Ask a documentation officer or an admin to add the first one."}
+            action={canWrite ? (
+              <Link href="/dashboard/wiki/new" className="text-sm font-semibold text-primary hover:underline">
+                Create the first guide
+              </Link>
+            ) : undefined}
+          />
+        ) : (
+          <EmptyState
+            icon={BookOpen}
+            title="No pages match"
+            body="Try a different search or category."
+            action={
+              <Link href="/dashboard/wiki" className="text-sm font-semibold text-primary hover:underline">
+                Clear search
+              </Link>
+            }
+          />
+        )
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-6">
-          {pages.map((page) => (
-            <article key={page.id} className="group glass-panel rounded-xl p-6 transition-colors hover:border-primary shadow-lg shadow-black/5">
-              <Link href={`/dashboard/wiki/${page.slug}`} className="block">
-                <div className="text-xs font-mono uppercase tracking-wider text-text3 mb-3 flex flex-wrap items-center gap-2">
-                  <span>{page.category}</span>
-                  {page.status === "pending_approval" && (
-                    <span className="rounded-full border border-warning/40 bg-warning/10 px-2 py-0.5 text-[10px] font-semibold text-warning">Pending approval</span>
+          {pages.map((page) => {
+            const excerpt = markdownToPlainText(page.content_markdown ?? "").slice(0, 140);
+            return (
+              <article key={page.id} className="group flex flex-col glass-panel rounded-xl p-6 transition-colors hover:border-primary shadow-lg shadow-black/5">
+                <Link href={`/dashboard/wiki/${page.slug}`} className="flex flex-1 flex-col">
+                  <div className="text-xs font-mono uppercase tracking-wider text-text3 mb-3 flex flex-wrap items-center gap-2">
+                    <span>{page.category}</span>
+                    {page.status === "pending_approval" && (
+                      <span className="rounded-full border border-warning/40 bg-warning/10 px-2 py-0.5 text-[10px] font-semibold text-warning">Pending approval</span>
+                    )}
+                    {page.status === "draft" && (
+                      <span className="rounded-full border border-soft bg-bg px-2 py-0.5 text-[10px] font-semibold text-text3">Draft</span>
+                    )}
+                  </div>
+                  <h2 className="text-xl font-bold text-textDefault group-hover:text-primary transition-colors mb-3 line-clamp-2">{page.title}</h2>
+                  {excerpt && (
+                    <p className="mb-6 text-sm text-text2 leading-relaxed line-clamp-2">{excerpt}</p>
                   )}
-                  {page.status === "draft" && (
-                    <span className="rounded-full border border-soft bg-bg px-2 py-0.5 text-[10px] font-semibold text-text3">Draft</span>
-                  )}
-                </div>
-                <h2 className="text-xl font-bold text-textDefault group-hover:text-primary transition-colors mb-3 line-clamp-2">{page.title}</h2>
-                <div className="flex items-center justify-between gap-4 text-xs text-text3 font-mono mt-6 pt-4 border-t border-soft">
-                  <span className="flex items-center gap-2"><Clock3 size={14} /> {formatDistanceToNow(new Date(page.updated_at), { addSuffix: true })}</span>
-                  <span>{page.author?.full_name ?? "IMAT"}</span>
-                </div>
-              </Link>
-              {page.status === "draft" && page.review_note && page.author_id === user?.id && (
-                <p className="mt-4 rounded-lg border border-warning/40 bg-warning/10 px-3 py-2 text-xs text-textDefault">
-                  <span className="font-semibold">Returned for changes: </span>
-                  {page.review_note}
-                </p>
-              )}
-              {page.status === "pending_approval" && isApprover && (
-                <div className="mt-4 space-y-3 border-t border-soft pt-4">
-                  <form action={approveWikiPage}>
-                    <input type="hidden" name="wiki_page_id" value={page.id} />
-                    <button type="submit" className="w-full rounded-lg bg-primary px-4 py-2 text-sm font-semibold text-white hover:brightness-110 transition-colors">
-                      Approve & publish
-                    </button>
-                  </form>
-                  <form action={rejectWikiPage} className="space-y-2">
-                    <input type="hidden" name="wiki_page_id" value={page.id} />
-                    <textarea
-                      name="review_note"
-                      required
-                      maxLength={500}
-                      rows={2}
-                      placeholder="Short note for the author (required)"
-                      className="w-full rounded-lg border border-soft bg-bg px-3 py-2 text-sm text-textDefault focus:outline-none focus:border-primary"
-                    />
-                    <button type="submit" className="w-full rounded-lg border border-danger/40 bg-danger/10 px-4 py-2 text-sm font-semibold text-danger hover:bg-danger/20 transition-colors">
-                      Reject — back to draft
-                    </button>
-                  </form>
-                </div>
-              )}
-              {page.status === "pending_approval" && !isApprover && page.author_id === user?.id && (
-                <p className="mt-4 text-xs text-text3">Waiting for an owner or admin to review this page.</p>
-              )}
-            </article>
-          ))}
+                  <div className="flex items-center justify-between gap-4 text-xs text-text3 font-mono mt-auto pt-4 border-t border-soft">
+                    <span className="flex items-center gap-2"><Clock3 size={14} /> {formatDistanceToNow(new Date(page.updated_at), { addSuffix: true })}</span>
+                    <span>{page.author?.full_name ?? "Unknown author"}</span>
+                  </div>
+                </Link>
+                {page.status === "draft" && page.review_note && (page.author_id === user?.id || isApprover) && (
+                  <p className="mt-4 rounded-lg border border-warning/40 bg-warning/10 px-3 py-2 text-xs text-textDefault">
+                    <span className="font-semibold">Returned for changes: </span>
+                    {page.review_note}
+                  </p>
+                )}
+                {page.status === "pending_approval" && isApprover && (
+                  <div className="mt-4 border-t border-soft pt-4">
+                    <Link href="/dashboard/approvals" className="text-sm font-semibold text-primary hover:underline">
+                      Review in approvals →
+                    </Link>
+                  </div>
+                )}
+                {page.status === "pending_approval" && !isApprover && page.author_id === user?.id && (
+                  <p className="mt-4 text-xs text-text3">Waiting for an owner or admin to review this page.</p>
+                )}
+              </article>
+            );
+          })}
         </div>
       )}
     </div>

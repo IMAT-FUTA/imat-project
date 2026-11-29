@@ -18,6 +18,18 @@ export async function GET() {
   }
 
   const admin = createSupabaseAdminClient();
+
+  // Personal data (phone, referee details) is for reviewers only. Every
+  // signed-in member may view the list, but non-reviewers get the rows
+  // with those fields stripped — the page hides them too, but the API
+  // must not leak them either.
+  const { data: profile } = await admin
+    .from("users")
+    .select("role")
+    .eq("id", user.id)
+    .single();
+  const isReviewer = profile?.role === "owner" || profile?.role === "admin";
+
   const { data, error } = await admin
     .from("applications")
     .select("*")
@@ -31,5 +43,11 @@ export async function GET() {
     );
   }
 
-  return NextResponse.json({ applications: data ?? [] });
+  const applications = (data ?? []).map((row) => {
+    if (isReviewer) return row;
+    const { phone: _phone, referee_name: _refereeName, referee_email: _refereeEmail, ...rest } = row;
+    return rest;
+  });
+
+  return NextResponse.json({ applications });
 }

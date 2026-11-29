@@ -72,6 +72,16 @@ export default async function WikiPageDetail({ params }: { params: Promise<{ slu
   if (error || !data) notFound();
 
   const page = data as unknown as WikiPage;
+
+  const { data: relatedData } = await supabase
+    .from("wiki_pages")
+    .select("id, title, slug, category, updated_at")
+    .eq("category", page.category)
+    .eq("status", "published")
+    .neq("id", page.id)
+    .order("updated_at", { ascending: false })
+    .limit(3);
+  const relatedPages = (relatedData ?? []) as { id: string; title: string; slug: string }[];
   const isPageAuthor = user?.id != null && page.author_id === user.id;
   // Authors may open the editor for their own pages at any status — editing
   // a published page sends it back for approval (see the edit page).
@@ -81,10 +91,10 @@ export default async function WikiPageDetail({ params }: { params: Promise<{ slu
   const contentLines = page.content_markdown ? null : extractText(page.content_tiptap_json);
 
   return (
-    <div className="max-w-4xl mx-auto animate-in fade-in duration-500 pb-20">
+    <div className="max-w-4xl mx-auto animate-in fade-in duration-500 px-4 sm:px-6 pb-20">
       <Breadcrumbs className="mb-8" />
 
-      <div className="bg-bg2 border border-soft rounded-xl p-8">
+      <div className="bg-bg2 border border-soft rounded-xl p-5 sm:p-8">
         <div className="inline-flex items-center gap-2 text-primary font-mono text-xs uppercase tracking-wider bg-primary/10 px-3 py-1 rounded-full border border-primary/20 mb-5 w-fit">
           <BookOpen size={14} /> {page.category}
         </div>
@@ -106,10 +116,10 @@ export default async function WikiPageDetail({ params }: { params: Promise<{ slu
           </p>
         )}
         <div className="flex flex-wrap items-center gap-4 text-sm text-text3 font-mono border-b border-soft pb-4 mb-6">
-          <span className="flex items-center gap-2"><User size={14} /> {page.author?.full_name ?? "IMAT"}</span>
+          <span className="flex items-center gap-2"><User size={14} /> {page.author?.full_name ?? "Unknown author"}</span>
           <span>{format(new Date(page.updated_at), "MMMM d, yyyy")}</span>
           {canEdit && (
-            <Link href={`/dashboard/wiki/${page.slug}/edit`} className="ml-auto px-3 py-1.5 rounded border border-soft hover:border-primary hover:text-primary transition-colors text-xs font-semibold">
+            <Link href={`/dashboard/wiki/${page.slug}/edit`} className="ml-auto inline-flex items-center gap-1.5 rounded-lg bg-primary px-4 py-2 text-sm font-semibold text-white hover:brightness-110 transition-colors">
               Edit Page
             </Link>
           )}
@@ -126,6 +136,26 @@ export default async function WikiPageDetail({ params }: { params: Promise<{ slu
         ) : (
           <p className="italic text-text3">This page does not yet have content.</p>
         )}
+      </div>
+
+      <div className="mt-8 flex flex-col gap-6">
+        {relatedPages.length > 0 && (
+          <div>
+            <h2 className="mb-3 text-sm font-mono uppercase tracking-wider text-text3">More in {page.category}</h2>
+            <ul className="space-y-2">
+              {relatedPages.map((related) => (
+                <li key={related.id}>
+                  <Link href={`/dashboard/wiki/${related.slug}`} className="block rounded-lg border border-soft bg-bg2 px-4 py-3 text-sm font-semibold text-textDefault hover:border-primary hover:text-primary transition-colors">
+                    {related.title}
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
+        <Link href="/dashboard/wiki" className="w-fit text-sm font-semibold text-primary hover:underline">
+          ← Back to all wiki pages
+        </Link>
       </div>
     </div>
   );

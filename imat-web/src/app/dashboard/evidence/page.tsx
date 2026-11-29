@@ -8,7 +8,10 @@ import { logActivityEvent } from "@/lib/activity/logEvent";
 import { toast } from "react-hot-toast";
 import { Check, Edit3, Loader2, Plus, Trash2, Upload } from "lucide-react";
 import Link from "next/link";
-import EvidenceGalleryGrid, { type EvidenceGalleryItem } from "@/components/evidence/EvidenceGalleryGrid";
+import Image from "next/image";
+import type { EvidenceGalleryItem } from "@/components/evidence/EvidenceGalleryGrid";
+import EmptyState from "@/components/ui/EmptyState";
+import optimizeCloudinaryUrl from "@/lib/cloudinary";
 import { Breadcrumbs } from "@/components/layout/Breadcrumbs";
 import ConfirmDialog from "@/components/ui/ConfirmDialog";
 import { sanitizeMarkdown, sanitizePlainText, sanitizeUrl } from "@/lib/inputSanitizer";
@@ -52,21 +55,24 @@ export default function DashboardEvidencePage() {
   const [newItem, setNewItem] = useState<ManagerEvidenceItem>(emptyItem);
   const [pendingDeleteItem, setPendingDeleteItem] = useState<ManagerEvidenceItem | null>(null);
   const [defectOptions, setDefectOptions] = useState<Array<{ id: string; title: string }>>([]);
+  const [defectSearch, setDefectSearch] = useState("");
+  const [showAddForm, setShowAddForm] = useState(false);
+  const [newItemError, setNewItemError] = useState<string | null>(null);
+  const [saveErrors, setSaveErrors] = useState<Record<string, string>>({});
 
   const isEditor = canEditEvidenceGallery(role);
   const isApprover = canApproveContent(role);
   const pendingCount = items.filter((item) => item.status === "pending_approval").length;
 
-  // Attach the linked defect title to each item so the gallery preview can
-  // show which issue an evidence item documents.
-  const itemsWithDefects = useMemo(
-    () =>
-      items.map((item) => ({
-        ...item,
-        defect: item.defect_id ? defectOptions.find((d) => d.id === item.defect_id) ?? null : null,
-      })),
-    [items, defectOptions]
-  );
+  // The defect id IS the DEF- reference (defects.id is text). Filter the
+  // dropdown options by the search box so a long list stays usable.
+  const filteredDefects = useMemo(() => {
+    const q = defectSearch.trim().toLowerCase();
+    if (!q) return defectOptions;
+    return defectOptions.filter((d) => `${d.id} ${d.title}`.toLowerCase().includes(q));
+  }, [defectOptions, defectSearch]);
+  const defectTitle = (defectId: string | null) =>
+    defectId ? defectOptions.find((d) => d.id === defectId)?.title ?? null : null;
 
   // Editors and approvers can edit any item; other members can only edit
   // their own drafts and pending submissions — never a published item.
@@ -108,7 +114,7 @@ export default function DashboardEvidencePage() {
         .from("defects")
         .select("id, title")
         .order("created_at", { ascending: false })
-        .limit(50);
+        .limit(200);
       setDefectOptions((defects ?? []) as Array<{ id: string; title: string }>);
       setLoading(false);
     };
@@ -184,9 +190,14 @@ export default function DashboardEvidencePage() {
     const safeAfterCaption = sanitizePlainText(item.after_caption ?? "", 200);
 
     if (!safeTitle || !safeDescription || !safeBeforeImageUrl) {
-      toast.error("Title, description, and before image are required.");
+      const message = "Title, description, and a before photo are all required.";
+      if (isNew) setNewItemError(message);
+      else setSaveErrors((current) => ({ ...current, [item.id]: message }));
+      toast.error(message);
       return;
     }
+    if (isNew) setNewItemError(null);
+    else setSaveErrors((current) => ({ ...current, [item.id]: "" }));
 
     setSaving(item.id);
 
@@ -340,13 +351,7 @@ export default function DashboardEvidencePage() {
    return (
      <div className="mx-auto max-w-6xl space-y-8 px-4 pb-16 pt-6 animate-in fade-in duration-500 sm:px-6">
        <Breadcrumbs className="mb-8" />
-       <div className="flex flex-wrap items-center justify-end gap-4">
-        <Link href="/evidence" className="text-sm font-semibold text-accent hover:text-accent2 transition-colors">
-          View public gallery
-        </Link>
-      </div>
-
-      <div className="glass-panel space-y-3 rounded-xl p-6 md:p-8">
+       <div className="glass-panel space-y-3 rounded-xl p-6 md:p-8">
         <div className="inline-flex items-center gap-2 rounded-full border border-primary/20 bg-primary/10 px-3 py-1 text-xs font-mono uppercase tracking-wider text-primary">
           <Edit3 size={14} /> Evidence Gallery Manager
         </div>
@@ -366,16 +371,33 @@ export default function DashboardEvidencePage() {
             View all approvals →
           </Link>
         )}
+        <Link href="/evidence" className="block w-fit text-sm font-semibold text-accent hover:text-accent2 transition-colors">
+          View public gallery →
+        </Link>
       </div>
 
       <div className="glass-panel space-y-4 rounded-xl p-6 shadow-lg shadow-black/5">
-        <h2 className="text-lg font-bold text-textDefault">Add new evidence item</h2>
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <h2 className="text-lg font-bold text-textDefault">Add new evidence item</h2>
+          <button
+            type="button"
+            onClick={() => setShowAddForm((v) => !v)}
+            aria-expanded={showAddForm}
+            className="inline-flex items-center gap-2 rounded-lg border border-primary/40 bg-primary/10 px-4 py-2 text-sm font-semibold text-primary hover:bg-primary/20 transition-colors"
+          >
+            <Plus size={16} /> {showAddForm ? "Hide form" : "Add an item"}
+          </button>
+        </div>
+        {showAddForm && (
+        <>
+        <p className="text-sm text-text2">Fields marked * are required. A before photo is required; the after photo can be added later, once the repair is done.</p>
         <div className="grid gap-4 md:grid-cols-2">
           <label className="space-y-2">
-            <span className="text-xs font-mono uppercase tracking-wider text-text3">Title</span>
+            <span className="text-xs font-mono uppercase tracking-wider text-text3">Title *</span>
             <input
               value={newItem.title}
               onChange={(event) => setNewItem((current) => ({ ...current, title: event.target.value }))}
+              maxLength={120}
               className="w-full rounded-lg border border-soft bg-bg px-3 py-2 text-sm text-textDefault focus:border-primary focus:outline-none"
               placeholder="Blocked Drain Grate"
             />
@@ -392,37 +414,57 @@ export default function DashboardEvidencePage() {
               ))}
             </select>
           </label>
-          <label className="space-y-2">
-            <span className="text-xs font-mono uppercase tracking-wider text-text3">Related defect (optional)</span>
+          <div className="space-y-2">
+            <label htmlFor="new-defect-search" className="text-xs font-mono uppercase tracking-wider text-text3">Related defect (optional)</label>
+            <input
+              id="new-defect-search"
+              type="search"
+              value={defectSearch}
+              onChange={(event) => setDefectSearch(event.target.value)}
+              placeholder="Search defects by ID or title…"
+              aria-label="Search defects"
+              className="w-full rounded-lg border border-soft bg-bg px-3 py-2 text-sm text-textDefault placeholder:text-text3 focus:border-primary focus:outline-none"
+            />
             <select
               value={newItem.defect_id ?? ""}
               onChange={(event) => setNewItem((current) => ({ ...current, defect_id: event.target.value || null }))}
+              aria-label="Related defect"
               className="w-full rounded-lg border border-soft bg-bg px-3 py-2 text-sm text-textDefault focus:border-primary focus:outline-none"
             >
               <option value="">None — standalone evidence</option>
-              {defectOptions.map((defect) => (
+              {filteredDefects.map((defect) => (
                 <option key={defect.id} value={defect.id}>{defect.id} — {defect.title}</option>
               ))}
             </select>
-          </label>
+            {defectSearch.trim() && (
+              <p className="text-xs text-text3">{filteredDefects.length} of {defectOptions.length} defects match</p>
+            )}
+          </div>
           <label className="space-y-2 md:col-span-2">
-            <span className="text-xs font-mono uppercase tracking-wider text-text3">Description</span>
+            <span className="text-xs font-mono uppercase tracking-wider text-text3">Description *</span>
             <textarea
               value={newItem.description}
               onChange={(event) => setNewItem((current) => ({ ...current, description: event.target.value }))}
               rows={3}
+              maxLength={4000}
               className="w-full rounded-lg border border-soft bg-bg px-3 py-2 text-sm text-textDefault focus:border-primary focus:outline-none"
               placeholder="Short context for the evidence item"
             />
+            <span className="block text-right text-xs text-text3">{newItem.description.length.toLocaleString()}/4,000</span>
           </label>
-          <label className="space-y-2">
-            <span className="text-xs font-mono uppercase tracking-wider text-text3">Before image URL</span>
+          <div className="space-y-2">
+            <span className="text-xs font-mono uppercase tracking-wider text-text3">Before image URL *</span>
             <input
               value={newItem.before_image_url}
               onChange={(event) => setNewItem((current) => ({ ...current, before_image_url: event.target.value }))}
               className="w-full rounded-lg border border-soft bg-bg px-3 py-2 text-sm text-textDefault focus:border-primary focus:outline-none"
               placeholder="https://..."
             />
+            {newItem.before_image_url.trim() && (
+              <div className="relative h-28 w-40 overflow-hidden rounded-lg border border-soft">
+                <Image src={optimizeCloudinaryUrl(newItem.before_image_url.trim(), { width: 320 })} alt="Before photo preview" fill unoptimized className="object-cover" />
+              </div>
+            )}
             <div className="flex flex-wrap items-center gap-3">
               <label className="inline-flex cursor-pointer items-center gap-2 rounded-lg border border-primary/40 bg-primary/10 px-3 py-2 text-xs font-semibold text-primary hover:bg-primary/20 transition-colors">
                 <Upload size={14} /> Upload before
@@ -430,7 +472,7 @@ export default function DashboardEvidencePage() {
               </label>
               {uploading === "new-before" && <span className="text-xs text-text3">Uploading...</span>}
             </div>
-          </label>
+          </div>
           <label className="space-y-2">
             <span className="text-xs font-mono uppercase tracking-wider text-text3">Before photo caption</span>
             <input
@@ -441,14 +483,19 @@ export default function DashboardEvidencePage() {
               maxLength={200}
             />
           </label>
-          <label className="space-y-2">
+          <div className="space-y-2">
             <span className="text-xs font-mono uppercase tracking-wider text-text3">After image URL</span>
             <input
               value={newItem.after_image_url ?? ""}
               onChange={(event) => setNewItem((current) => ({ ...current, after_image_url: event.target.value || null }))}
               className="w-full rounded-lg border border-soft bg-bg px-3 py-2 text-sm text-textDefault focus:border-primary focus:outline-none"
-              placeholder="Optional"
+              placeholder="Optional — add it once the repair is done"
             />
+            {newItem.after_image_url?.trim() && (
+              <div className="relative h-28 w-40 overflow-hidden rounded-lg border border-soft">
+                <Image src={optimizeCloudinaryUrl(newItem.after_image_url.trim(), { width: 320 })} alt="After photo preview" fill unoptimized className="object-cover" />
+              </div>
+            )}
             <div className="flex flex-wrap items-center gap-3">
               <label className="inline-flex cursor-pointer items-center gap-2 rounded-lg border border-primary/40 bg-primary/10 px-3 py-2 text-xs font-semibold text-primary hover:bg-primary/20 transition-colors">
                 <Upload size={14} /> Upload after
@@ -456,7 +503,7 @@ export default function DashboardEvidencePage() {
               </label>
               {uploading === "new-after" && <span className="text-xs text-text3">Uploading...</span>}
             </div>
-          </label>
+          </div>
           <label className="space-y-2">
             <span className="text-xs font-mono uppercase tracking-wider text-text3">After photo caption</span>
             <input
@@ -481,6 +528,7 @@ export default function DashboardEvidencePage() {
               className="w-full rounded-lg border border-soft bg-bg px-3 py-2 text-sm text-textDefault focus:border-primary focus:outline-none"
               placeholder="Auto (next position)"
             />
+            <span className="block text-xs text-text3">Lower numbers show first in the gallery.</span>
           </label>
           <label className="space-y-2 flex items-end">
             <span className="sr-only">Create new item</span>
@@ -497,21 +545,45 @@ export default function DashboardEvidencePage() {
         {!isEditor && !isApprover && (
           <p className="text-xs text-text3">Submitting sends your item to an owner or admin for approval — it only appears on the public board once they approve it.</p>
         )}
+        {newItemError && (
+          <p role="alert" className="rounded-lg border border-danger/40 bg-danger/10 px-3 py-2 text-sm text-danger">
+            {newItemError}
+          </p>
+        )}
+        </>
+        )}
       </div>
 
       {items.length === 0 ? (
-        <div className="empty-state">
-          No evidence items found.
-        </div>
+        <EmptyState
+          icon={Edit3}
+          title="No evidence items yet"
+          body="Add the first before-and-after item — or wait for a member to submit one for approval."
+        />
       ) : (
-        <div className="space-y-6">
-          <EvidenceGalleryGrid items={itemsWithDefects.filter((item) => item.status === "published")} mobileHorizontal compact className="md:overflow-visible" />
-
-          <div className="grid gap-6">
-            {items.map((item) => (
-              <div key={item.id} className="rounded-xl border border-soft bg-bg2 p-5 space-y-4 shadow-lg shadow-black/5">
+        <div className="space-y-10">
+          {([
+            ["pending_approval", "Awaiting review"],
+            ["draft", "Drafts"],
+            ["published", "Published on the public board"],
+          ] as const).map(([status, heading]) => {
+            const group = items.filter((item) => item.status === status);
+            if (group.length === 0) return null;
+            return (
+              <section key={status} aria-label={heading}>
+                <h2 className="mb-4 text-lg font-bold text-textDefault">
+                  {heading} <span className="text-sm font-semibold text-text3">({group.length})</span>
+                </h2>
+                <div className="grid gap-6">
+                  {group.map((item) => (
+              <div key={item.id} id={`evidence-${item.id}`} className="scroll-mt-24 rounded-xl border border-soft bg-bg2 p-5 space-y-4 shadow-lg shadow-black/5">
                 <div className="flex flex-wrap items-center gap-2">
                   <span className="text-xs font-mono uppercase tracking-wider text-text3">{item.category}</span>
+                  {item.defect_id && (
+                    <Link href={`/dashboard/defects/${item.defect_id}`} className="text-xs font-semibold text-primary hover:underline">
+                      {item.defect_id}{defectTitle(item.defect_id) ? ` — ${defectTitle(item.defect_id)}` : ""}
+                    </Link>
+                  )}
                   {item.status === "pending_approval" && (
                     <span className="rounded-full border border-warning/40 bg-warning/10 px-2 py-0.5 text-[10px] font-semibold text-warning">Pending approval</span>
                   )}
@@ -610,6 +682,7 @@ export default function DashboardEvidencePage() {
                           className="w-full rounded-lg border border-soft bg-bg px-3 py-2 text-sm text-textDefault focus:border-primary focus:outline-none"
                           placeholder="Keep existing"
                         />
+                        <span className="block text-xs text-text3">Lower numbers show first.</span>
                       </label>
                       <label className="flex items-end gap-2 rounded-lg border border-soft bg-bg px-3 py-2 text-sm text-textDefault">
                         <input
@@ -626,24 +699,33 @@ export default function DashboardEvidencePage() {
                       <select
                         value={item.defect_id ?? ""}
                         onChange={(event) => updateItem(item.id, { defect_id: event.target.value || null })}
+                        aria-label={`Related defect for ${item.title || "this item"}`}
                         className="w-full rounded-lg border border-soft bg-bg px-3 py-2 text-sm text-textDefault focus:border-primary focus:outline-none"
                       >
                         <option value="">None — standalone evidence</option>
-                        {defectOptions.map((defect) => (
+                        {filteredDefects.map((defect) => (
                           <option key={defect.id} value={defect.id}>{defect.id} — {defect.title}</option>
                         ))}
                       </select>
+                      {defectSearch.trim() && (
+                        <p className="text-xs text-text3">{filteredDefects.length} of {defectOptions.length} defects match your search</p>
+                      )}
                     </label>
                   </div>
 
                   <div className="space-y-4">
-                    <label className="space-y-2 block">
-                      <span className="text-xs font-mono uppercase tracking-wider text-text3">Before image URL</span>
+                    <div className="space-y-2">
+                      <span className="text-xs font-mono uppercase tracking-wider text-text3">Before image URL *</span>
                       <input
                         value={item.before_image_url}
                         onChange={(event) => updateItem(item.id, { before_image_url: event.target.value })}
                         className="w-full rounded-lg border border-soft bg-bg px-3 py-2 text-sm text-textDefault focus:border-primary focus:outline-none"
                       />
+                      {item.before_image_url.trim() && (
+                        <div className="relative h-28 w-40 overflow-hidden rounded-lg border border-soft">
+                          <Image src={optimizeCloudinaryUrl(item.before_image_url.trim(), { width: 320 })} alt={`Before photo for ${item.title || "this item"}`} fill unoptimized className="object-cover" />
+                        </div>
+                      )}
                       <div className="flex flex-wrap items-center gap-3">
                         <label className="inline-flex cursor-pointer items-center gap-2 rounded-lg border border-primary/40 bg-primary/10 px-3 py-2 text-xs font-semibold text-primary hover:bg-primary/20 transition-colors">
                           <Upload size={14} /> Upload before
@@ -651,7 +733,7 @@ export default function DashboardEvidencePage() {
                         </label>
                         {uploading === `item-before-${item.id}` && <span className="text-xs text-text3">Uploading...</span>}
                       </div>
-                    </label>
+                    </div>
                     <label className="space-y-2 block">
                       <span className="text-xs font-mono uppercase tracking-wider text-text3">Before photo caption</span>
                       <input
@@ -662,13 +744,18 @@ export default function DashboardEvidencePage() {
                         maxLength={200}
                       />
                     </label>
-                    <label className="space-y-2 block">
+                    <div className="space-y-2">
                       <span className="text-xs font-mono uppercase tracking-wider text-text3">After image URL</span>
                       <input
                         value={item.after_image_url ?? ""}
                         onChange={(event) => updateItem(item.id, { after_image_url: event.target.value || null })}
                         className="w-full rounded-lg border border-soft bg-bg px-3 py-2 text-sm text-textDefault focus:border-primary focus:outline-none"
                       />
+                      {item.after_image_url?.trim() && (
+                        <div className="relative h-28 w-40 overflow-hidden rounded-lg border border-soft">
+                          <Image src={optimizeCloudinaryUrl(item.after_image_url.trim(), { width: 320 })} alt={`After photo for ${item.title || "this item"}`} fill unoptimized className="object-cover" />
+                        </div>
+                      )}
                       <div className="flex flex-wrap items-center gap-3">
                         <label className="inline-flex cursor-pointer items-center gap-2 rounded-lg border border-primary/40 bg-primary/10 px-3 py-2 text-xs font-semibold text-primary hover:bg-primary/20 transition-colors">
                           <Upload size={14} /> Upload after
@@ -676,7 +763,7 @@ export default function DashboardEvidencePage() {
                         </label>
                         {uploading === `item-after-${item.id}` && <span className="text-xs text-text3">Uploading...</span>}
                       </div>
-                    </label>
+                    </div>
                     <label className="space-y-2 block">
                       <span className="text-xs font-mono uppercase tracking-wider text-text3">After photo caption</span>
                       <input
@@ -687,6 +774,11 @@ export default function DashboardEvidencePage() {
                         maxLength={200}
                       />
                     </label>
+                    {saveErrors[item.id] && (
+                      <p role="alert" className="rounded-lg border border-danger/40 bg-danger/10 px-3 py-2 text-sm text-danger">
+                        {saveErrors[item.id]}
+                      </p>
+                    )}
                     <div className="flex flex-wrap gap-3 pt-2">
                       <button
                         type="button"
@@ -712,6 +804,28 @@ export default function DashboardEvidencePage() {
                 ) : (
                 <div className="space-y-3">
                   <h3 className="text-lg font-bold text-textDefault">{item.title}</h3>
+                  <div className="grid grid-cols-2 gap-3">
+                    <figure>
+                      <div className="relative aspect-[4/3] overflow-hidden rounded-lg border border-soft">
+                        {item.before_image_url ? (
+                          <Image src={optimizeCloudinaryUrl(item.before_image_url, { width: 480 })} alt={item.before_caption ?? `Before photo for ${item.title}`} fill unoptimized className="object-cover" />
+                        ) : (
+                          <span className="flex h-full items-center justify-center text-xs text-text3">No before photo</span>
+                        )}
+                      </div>
+                      <figcaption className="mt-1 text-xs text-text3">{item.before_caption ?? "Before"}</figcaption>
+                    </figure>
+                    <figure>
+                      <div className="relative aspect-[4/3] overflow-hidden rounded-lg border border-soft">
+                        {item.after_image_url ? (
+                          <Image src={optimizeCloudinaryUrl(item.after_image_url, { width: 480 })} alt={item.after_caption ?? `After photo for ${item.title}`} fill unoptimized className="object-cover" />
+                        ) : (
+                          <span className="flex h-full items-center justify-center text-xs text-text3">No after photo yet</span>
+                        )}
+                      </div>
+                      <figcaption className="mt-1 text-xs text-text3">{item.after_caption ?? "After — pending"}</figcaption>
+                    </figure>
+                  </div>
                   <p className="text-sm leading-relaxed text-text2">{item.description}</p>
                   <p className="text-xs text-text3">
                     {item.status === "published"
@@ -731,8 +845,11 @@ export default function DashboardEvidencePage() {
                 </div>
                 )}
               </div>
-            ))}
-          </div>
+                  ))}
+                </div>
+              </section>
+            );
+          })}
         </div>
       )}
 

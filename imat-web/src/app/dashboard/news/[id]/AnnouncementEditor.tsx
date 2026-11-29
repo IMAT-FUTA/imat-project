@@ -83,27 +83,25 @@ export default function AnnouncementEditor({
     }
   };
 
-  const handleSave = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setSaving(true);
-
+  // Validate + persist the form fields. Returns the saved values, or null
+  // when validation/save fails (the error toast is already shown). The
+  // Publish / Submit / Approve actions call this FIRST, so unsaved edits
+  // are never discarded by acting on the stale saved row.
+  const saveFormFields = async () => {
     const safeTitle = sanitizePlainText(title, 120);
     const safeTopic = ANNOUNCEMENT_TOPICS.includes(topic as (typeof ANNOUNCEMENT_TOPICS)[number]) ? topic : "General";
     const safeExcerpt = sanitizePlainText(excerpt, 200);
     const safeBody = sanitizeMarkdown(body, 20000);
     const safeImageUrl = sanitizeUrl(imageUrl.trim());
     const safeVideoUrl = video ? video.watchUrl : "";
-    const safeNotificationBody = markdownToPlainText(safeBody).slice(0, 180) || safeTitle;
 
     if (!safeTitle || !safeBody) {
       toast.error("Headline and body are required.");
-      setSaving(false);
-      return;
+      return null;
     }
     if (videoInvalid) {
       toast.error("That video link is not a YouTube or Vimeo URL.");
-      setSaving(false);
-      return;
+      return null;
     }
 
     const { error } = await supabase
@@ -121,9 +119,30 @@ export default function AnnouncementEditor({
 
     if (error) {
       toast.error(error.message || "Failed to update announcement.");
+      return null;
+    }
+
+    return {
+      safeTitle,
+      safeTopic,
+      safeExcerpt,
+      safeBody,
+      safeImageUrl,
+      safeVideoUrl,
+      safeNotificationBody: markdownToPlainText(safeBody).slice(0, 180) || safeTitle,
+    };
+  };
+
+  const handleSave = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setSaving(true);
+
+    const saved = await saveFormFields();
+    if (!saved) {
       setSaving(false);
       return;
     }
+    const { safeTitle, safeNotificationBody } = saved;
 
     // Keep existing in-app rows in sync and fan out to newly eligible members.
     // Both run server-side: the old user-client notification writes silently
@@ -215,12 +234,16 @@ export default function AnnouncementEditor({
   // Approvers only — enforced again by RLS and the notify route.
   const handlePublishDraft = async () => {
     if (announcement.status !== "draft" || !isApprover) return;
-    if (videoInvalid) {
-      toast.error("That video link is not a YouTube or Vimeo URL.");
+
+    // Save the form first — publishing the saved row would discard any
+    // unsaved headline/body/image edits.
+    setPublishing(true);
+    const saved = await saveFormFields();
+    if (!saved) {
+      setPublishing(false);
       return;
     }
 
-    setPublishing(true);
     const now = new Date().toISOString();
 
     const { error } = await supabase
@@ -272,7 +295,7 @@ export default function AnnouncementEditor({
       eventType: "announcement_published",
       entityType: "announcement",
       entityId: announcement.id,
-      title: `Published broadcast: ${title}`,
+      title: `Published broadcast: ${saved.safeTitle}`,
       actorId: currentUserId,
       details: { slug: announcement.slug, visibility },
       isRelevant: true,
@@ -281,6 +304,32 @@ export default function AnnouncementEditor({
     toast.success("Broadcast published!");
     router.replace(`/dashboard/news/${announcement.slug ?? announcement.id}`);
     router.refresh();
+  };
+
+  const handleSubmitForApproval = async () => {
+    setPublishing(true);
+    const saved = await saveFormFields();
+    if (!saved) {
+      setPublishing(false);
+      return;
+    }
+    const formData = new FormData();
+    formData.set("announcement_id", announcement.id);
+    await submitAnnouncementForApproval(formData);
+    setPublishing(false);
+  };
+
+  const handleApproveAndPublish = async () => {
+    setPublishing(true);
+    const saved = await saveFormFields();
+    if (!saved) {
+      setPublishing(false);
+      return;
+    }
+    const formData = new FormData();
+    formData.set("announcement_id", announcement.id);
+    await approveAnnouncement(formData);
+    setPublishing(false);
   };
 
   const handleDelete = async () => {
@@ -336,7 +385,7 @@ export default function AnnouncementEditor({
             </div>
           )}
         </div>
-        <h1 className="text-3xl font-bold text-textDefault mb-2">{announcement.title}</h1>
+        <h1 className="text-3xl font-bold text-textDefault mb-2">{title.trim() || announcement.title}</h1>
         <p className="text-text2">Update the text, image, or visibility. The public link stays stable while timestamps and notifications are refreshed.</p>
         {announcement.status === "draft" && announcement.review_note && (
           <p className="mt-4 rounded-xl border border-warning/40 bg-warning/10 px-4 py-3 text-sm text-textDefault">
@@ -355,12 +404,15 @@ export default function AnnouncementEditor({
         <div className="mb-6 space-y-3 rounded-xl border border-warning/40 bg-warning/5 p-5">
           <p className="text-sm font-semibold text-textDefault">Waiting for your approval — publishing notifies members and sends the announcement email.</p>
           <div className="flex flex-wrap gap-2">
-            <form action={approveAnnouncement}>
-              <input type="hidden" name="announcement_id" value={announcement.id} />
-              <button type="submit" className="inline-flex items-center gap-2 rounded-lg bg-primary px-4 py-2 text-sm font-semibold text-white hover:brightness-110 transition-colors">
-                <Check size={16} /> Approve & publish
-              </button>
-            </form>
+            <button
+              type="button"
+              onClick={() => void handleApproveAndPublish()}
+              disabled={publishing || saving}
+              className="inline-flex items-center gap-2 rounded-lg bg-primary px-4 py-2 text-sm font-semibold text-white hover:brightness-110 transition-colors disabled:opacity-70"
+            >
+              {publishing ? <Loader2 size={16} className="animate-spin" /> : <Check size={16} />} Approve & publish
+            </button>
+            <p className="w-full text-xs text-text3">Your edits above are saved first, then the broadcast is published.</p>
           </div>
           <form action={rejectAnnouncement} className="space-y-2">
             <input type="hidden" name="announcement_id" value={announcement.id} />
@@ -385,22 +437,24 @@ export default function AnnouncementEditor({
 
       <form onSubmit={handleSave} className="space-y-6 rounded-xl border border-soft bg-bg2 p-6 md:p-8">
         <div>
-          <label className="block text-xs font-mono uppercase tracking-wider text-text3 mb-2">Headline</label>
-          <input value={title} onChange={(e) => setTitle(e.target.value)} className="w-full rounded-lg border border-soft bg-bg px-4 py-3 text-textDefault focus:outline-none focus:border-primary" required />
+          <label htmlFor="broadcast-headline" className="block text-xs font-mono uppercase tracking-wider text-text3 mb-2">Headline *</label>
+          <input id="broadcast-headline" value={title} onChange={(e) => setTitle(e.target.value)} maxLength={120} className="w-full rounded-lg border border-soft bg-bg px-4 py-3 text-textDefault focus:outline-none focus:border-primary" required />
+          <p className="mt-1 text-right text-xs text-text3">{title.length}/120</p>
         </div>
 
         <div className="grid gap-4 sm:grid-cols-2">
           <div>
-            <label className="block text-xs font-mono uppercase tracking-wider text-text3 mb-2">Topic</label>
-            <select value={topic} onChange={(e) => setTopic(e.target.value)} className="w-full rounded-lg border border-soft bg-bg px-4 py-3 text-textDefault focus:outline-none focus:border-primary">
+            <label htmlFor="broadcast-topic" className="block text-xs font-mono uppercase tracking-wider text-text3 mb-2">Topic</label>
+            <select id="broadcast-topic" value={topic} onChange={(e) => setTopic(e.target.value)} className="w-full rounded-lg border border-soft bg-bg px-4 py-3 text-textDefault focus:outline-none focus:border-primary">
               {ANNOUNCEMENT_TOPICS.map((item) => (
                 <option key={item} value={item}>{item}</option>
               ))}
             </select>
           </div>
           <div>
-            <label className="block text-xs font-mono uppercase tracking-wider text-text3 mb-2">Standfirst (short intro)</label>
-            <input value={excerpt} onChange={(e) => setExcerpt(e.target.value)} placeholder="One or two sentences that sum up the story." maxLength={200} className="w-full rounded-lg border border-soft bg-bg px-4 py-3 text-textDefault focus:outline-none focus:border-primary" />
+            <label htmlFor="broadcast-excerpt" className="block text-xs font-mono uppercase tracking-wider text-text3 mb-2">Standfirst (short intro)</label>
+            <input id="broadcast-excerpt" value={excerpt} onChange={(e) => setExcerpt(e.target.value)} placeholder="One or two sentences that sum up the story." maxLength={200} className="w-full rounded-lg border border-soft bg-bg px-4 py-3 text-textDefault focus:outline-none focus:border-primary" />
+            <p className="mt-1 text-right text-xs text-text3">{excerpt.length}/200</p>
           </div>
         </div>
 
@@ -413,6 +467,7 @@ export default function AnnouncementEditor({
           required
           hint="Formatting: ## heading, **bold**, *italic*, - list, 1. numbered list, > quote, [text](https://…) link. Use the Image button to add a photo — type its caption right after upload."
         />
+        <p className="mt-1 text-right text-xs text-text3">{body.length.toLocaleString()}/20,000 characters</p>
 
         <div>
           <label className="block text-xs font-mono uppercase tracking-wider text-text3 mb-2">Cover Image</label>
@@ -451,6 +506,17 @@ export default function AnnouncementEditor({
           <label className="mb-2 flex items-center gap-2 text-xs font-mono uppercase tracking-wider text-text3"><Video size={14} /> Video — YouTube or Vimeo link</label>
           <input value={videoUrl} onChange={(e) => setVideoUrl(e.target.value)} placeholder="e.g. https://www.youtube.com/watch?v=..." className="w-full rounded-lg border border-soft bg-bg px-4 py-3 text-textDefault focus:outline-none focus:border-primary" />
           {videoInvalid && <p className="mt-1.5 text-sm text-danger">That link is not a YouTube or Vimeo video URL.</p>}
+          {video && (
+            <div className="mt-3 overflow-hidden rounded-xl border border-soft bg-bg">
+              <iframe
+                src={video.embedUrl}
+                title="Video preview"
+                className="aspect-video w-full"
+                allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+                allowFullScreen
+              />
+            </div>
+          )}
         </div>
 
         <div>
@@ -475,8 +541,11 @@ export default function AnnouncementEditor({
 
         <div className="flex flex-col gap-2 rounded-xl border border-soft bg-bg p-4 text-sm text-text3">
           <div>Published by {announcement.author?.full_name ?? "IMAT Official"}</div>
-          <div>Updated on {new Date(announcement.updated_at).toLocaleDateString()}</div>
-          <div>Slug: {announcement.slug ?? announcement.id}</div>
+          {announcement.published_at && (
+            <div>Published on {new Date(announcement.published_at).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" })}</div>
+          )}
+          <div>Updated on {new Date(announcement.updated_at).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" })}</div>
+          <div>Slug: {announcement.slug ?? "not set yet"}</div>
         </div>
 
         <div className="flex flex-col-reverse gap-3 sm:flex-row sm:justify-between sm:items-center pt-2">
@@ -494,7 +563,7 @@ export default function AnnouncementEditor({
           </div>
 
           <div className="flex flex-col sm:flex-row gap-3 sm:ml-auto">
-            {announcement.status === "published" && (
+            {announcement.status === "published" && visibility === "public" && (
               <Link href={`/newsroom/${announcement.slug ?? announcement.id}`} className="rounded-lg border border-soft px-4 py-3 text-center text-text3 hover:text-textDefault hover:border-text3 transition-colors">
                 View public page
               </Link>
@@ -510,16 +579,14 @@ export default function AnnouncementEditor({
               </button>
             )}
             {announcement.status === "draft" && !isApprover && isAuthor && (
-              <form action={submitAnnouncementForApproval}>
-                <input type="hidden" name="announcement_id" value={announcement.id} />
-                <button
-                  type="submit"
-                  disabled={saving || publishing || deleting}
-                  className="inline-flex items-center justify-center gap-2 rounded-lg bg-accent px-5 py-3 font-semibold text-white hover:brightness-110 transition-colors disabled:opacity-70"
-                >
-                  <Send size={16} /> Submit for approval
-                </button>
-              </form>
+              <button
+                type="button"
+                onClick={() => void handleSubmitForApproval()}
+                disabled={saving || publishing || deleting}
+                className="inline-flex items-center justify-center gap-2 rounded-lg bg-accent px-5 py-3 font-semibold text-white hover:brightness-110 transition-colors disabled:opacity-70"
+              >
+                {publishing ? <Loader2 size={16} className="animate-spin" /> : <Send size={16} />} Submit for approval
+              </button>
             )}
             <button type="submit" disabled={saving || publishing || deleting} className="inline-flex items-center justify-center gap-2 rounded-lg bg-primary px-5 py-3 font-semibold text-white hover:brightness-110 transition-colors disabled:opacity-70">
               {saving ? <Loader2 size={16} className="animate-spin" /> : <Save size={16} />} Save Changes

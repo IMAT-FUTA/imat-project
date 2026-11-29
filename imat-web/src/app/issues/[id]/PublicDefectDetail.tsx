@@ -1,10 +1,11 @@
 "use client";
 
-import { ArrowLeft, Camera, Clock, ImageOff, MapPin } from "lucide-react";
+import { Camera, Clock, ImageOff, MapPin, Ruler } from "lucide-react";
 import Link from "next/link";
 import { formatDistanceToNow } from "date-fns";
 import { Breadcrumbs } from "@/components/layout/Breadcrumbs";
 import DefectStatusBadge from "@/components/defects/DefectStatusBadge";
+import optimizeCloudinaryUrl from "@/lib/cloudinary";
 
 // Public read-only defect detail view. Shows only public information:
 // no severity numbers, no officer assignments, no internal notes.
@@ -18,6 +19,7 @@ export type PublicDefect = {
   status: string;
   created_at: string;
   photos: string[] | null;
+  campus_zone_id: string | null;
   campus_zones: { name: string } | null;
 };
 
@@ -46,13 +48,6 @@ export default function PublicDefectDetail({
     <div className="mx-auto min-h-screen max-w-4xl px-4 py-12 sm:px-6">
       <Breadcrumbs className="mb-8" />
 
-      <Link
-        href="/issues"
-        className="mb-6 inline-flex items-center gap-2 text-sm font-bold text-text2 transition-colors hover:text-primary"
-      >
-        <ArrowLeft size={16} /> Back to the tracker
-      </Link>
-
       <div className="card overflow-hidden">
         <div className="border-b border-soft p-5 sm:p-7">
           <div className="mb-3 flex flex-wrap items-center gap-2">
@@ -74,13 +69,25 @@ export default function PublicDefectDetail({
             <span className="inline-flex items-center gap-1.5">
               <Clock size={13} /> Reported {formatDistanceToNow(new Date(defect.created_at), { addSuffix: true })}
             </span>
+            <span>Type: {defect.defect_type}</span>
             {defect.affected_area_sqm ? (
-              <span>{defect.affected_area_sqm} m² affected</span>
+              <span className="inline-flex items-center gap-1.5">
+                <Ruler size={13} /> Affected area: {defect.affected_area_sqm} m²
+              </span>
             ) : null}
           </div>
         </div>
 
         <div className="space-y-8 p-5 sm:p-7">
+          <div>
+            <h2 className="mb-3 text-xs font-mono uppercase tracking-wider text-text3">
+              What was reported
+            </h2>
+            <p className="whitespace-pre-wrap text-sm leading-relaxed text-text2 sm:text-base">
+              {defect.description}
+            </p>
+          </div>
+
           <div>
             <h2 className="mb-3 flex items-center gap-2 text-xs font-mono uppercase tracking-wider text-text3">
               <Camera size={14} /> Photographic evidence
@@ -91,7 +98,7 @@ export default function PublicDefectDetail({
                   // eslint-disable-next-line @next/next/no-img-element
                   <img
                     key={i}
-                    src={url}
+                    src={url.includes("res.cloudinary.com") ? optimizeCloudinaryUrl(url, { width: 900 }) : url}
                     alt={`Evidence ${i + 1} for ${defect.title}`}
                     className="aspect-video w-full rounded-lg border border-soft object-cover"
                   />
@@ -109,60 +116,49 @@ export default function PublicDefectDetail({
               <h2 className="mb-3 flex items-center gap-2 text-xs font-mono uppercase tracking-wider text-text3">
                 <Camera size={14} /> Repair evidence
               </h2>
-              <div className="space-y-4">
+              <div className="space-y-3">
                 {linkedEvidence.map((item) => (
-                  <div key={item.id} className="rounded-lg border border-soft bg-bg p-4">
-                    <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-                      <h3 className="text-sm font-bold text-textDefault">{item.title}</h3>
-                      <Link href="/evidence" className="text-xs font-semibold text-accent hover:text-accent2">
-                        View in the evidence gallery →
-                      </Link>
-                    </div>
-                    <div className="grid grid-cols-2 gap-3">
-                      <div>
-                        <span className="mb-1.5 block text-[10px] font-mono uppercase tracking-wider text-text3">Before</span>
-                        {/* eslint-disable-next-line @next/next/no-img-element */}
-                        <img src={item.before_image_url} alt={`${item.title} before`} className="aspect-[4/3] w-full rounded-md border border-soft object-cover" />
-                        {item.before_caption ? (
-                          <p className="mt-1.5 text-xs leading-relaxed text-text2">{item.before_caption}</p>
-                        ) : null}
-                      </div>
-                      <div>
-                        <span className="mb-1.5 block text-[10px] font-mono uppercase tracking-wider text-text3">After</span>
-                        {item.after_image_url ? (
-                          // eslint-disable-next-line @next/next/no-img-element
-                          <img src={item.after_image_url} alt={`${item.title} after`} className="aspect-[4/3] w-full rounded-md border border-soft object-cover" />
-                        ) : (
-                          <div className="flex aspect-[4/3] w-full items-center justify-center rounded-md border border-dashed border-soft bg-bg3 text-xs text-text3">
-                            After photo pending
-                          </div>
-                        )}
-                        {item.after_caption ? (
-                          <p className="mt-1.5 text-xs leading-relaxed text-text2">{item.after_caption}</p>
-                        ) : null}
-                      </div>
-                    </div>
-                    <p className="mt-3 whitespace-pre-wrap text-sm leading-relaxed text-text2">{item.description}</p>
-                  </div>
+                  <Link
+                    key={item.id}
+                    href={`/evidence#evidence-${item.id}`}
+                    className="flex items-center gap-3 rounded-lg border border-soft bg-bg p-3 transition-colors hover:border-accent/50"
+                  >
+                    <span className="flex shrink-0 gap-1.5">
+                      {/* eslint-disable-next-line @next/next/no-img-element */}
+                      <img
+                        src={item.before_image_url.includes("res.cloudinary.com") ? optimizeCloudinaryUrl(item.before_image_url, { width: 160 }) : item.before_image_url}
+                        alt={`${item.title} before`}
+                        className="h-12 w-16 rounded-md border border-soft object-cover"
+                      />
+                      {item.after_image_url ? (
+                        // eslint-disable-next-line @next/next/no-img-element
+                        <img
+                          src={item.after_image_url.includes("res.cloudinary.com") ? optimizeCloudinaryUrl(item.after_image_url, { width: 160 }) : item.after_image_url}
+                          alt={`${item.title} after`}
+                          className="h-12 w-16 rounded-md border border-soft object-cover"
+                        />
+                      ) : (
+                        <span className="flex h-12 w-16 items-center justify-center rounded-md border border-dashed border-soft bg-bg3 text-center text-[10px] text-text3">
+                          After pending
+                        </span>
+                      )}
+                    </span>
+                    <span className="min-w-0">
+                      <span className="block truncate text-sm font-bold text-textDefault">{item.title}</span>
+                      <span className="block truncate text-xs text-text2">{item.description}</span>
+                      <span className="mt-0.5 block text-xs font-semibold text-accent">View in the evidence gallery →</span>
+                    </span>
+                  </Link>
                 ))}
               </div>
             </div>
           )}
 
-          <div>
-            <h2 className="mb-3 text-xs font-mono uppercase tracking-wider text-text3">
-              What was reported
-            </h2>
-            <p className="whitespace-pre-wrap text-sm leading-relaxed text-text2 sm:text-base">
-              {defect.description}
-            </p>
-            <p className="mt-3 text-xs text-text3">
-              {defect.category} &gt; {defect.defect_type}
-            </p>
-          </div>
-
           <div className="flex flex-col gap-3 sm:flex-row">
-            <Link href="/report" className="btn btn-accent w-full sm:w-auto">
+            <Link
+              href={`/report?category=${encodeURIComponent(defect.category)}${defect.campus_zone_id ? `&zone=${encodeURIComponent(defect.campus_zone_id)}` : ""}&title=${encodeURIComponent(defect.title)}`}
+              className="btn btn-accent w-full sm:w-auto"
+            >
               Report a similar issue
             </Link>
             <Link href="/issues" className="btn btn-outline w-full sm:w-auto">

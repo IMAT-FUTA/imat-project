@@ -1,7 +1,6 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Loader2, PlusCircle } from "lucide-react";
 import { createSupabaseClient } from "@/lib/supabase/client";
@@ -11,6 +10,7 @@ import { sanitizeMarkdown, sanitizePlainText } from "@/lib/inputSanitizer";
 import { canEditWiki, isMemberAuthor } from "@/lib/access";
 import { Breadcrumbs } from "@/components/layout/Breadcrumbs";
 import MarkdownEditor from "@/components/content/MarkdownEditor";
+import ConfirmDialog from "@/components/ui/ConfirmDialog";
 
 const CATEGORIES = ["SOPs", "Assessment Guides", "Past Reports", "Decisions", "Operations"];
 
@@ -36,6 +36,8 @@ export default function NewWikiPage() {
   const [slug, setSlug] = useState("");
   const [category, setCategory] = useState(CATEGORIES[0]);
   const [content, setContent] = useState("");
+  const [formError, setFormError] = useState<string | null>(null);
+  const [confirmCancel, setConfirmCancel] = useState(false);
 
   useEffect(() => {
     const setup = async () => {
@@ -86,9 +88,16 @@ export default function NewWikiPage() {
     const safeContent = sanitizeMarkdown(content, 20000);
 
     if (!safeTitle || !safeSlug) {
+      setFormError("Title and slug are required.");
       toast.error("Title and slug are required.");
       return;
     }
+    if (!safeContent) {
+      setFormError("Write some content first — an empty page cannot be created.");
+      toast.error("Write some content first — an empty page cannot be created.");
+      return;
+    }
+    setFormError(null);
 
     setSaving(true);
 
@@ -163,18 +172,21 @@ export default function NewWikiPage() {
       <form onSubmit={handleSave} className="space-y-6 rounded-xl border border-soft bg-bg2 p-6 md:p-8">
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
           <div>
-            <label className="block text-xs font-mono uppercase tracking-wider text-text3 mb-2">Title</label>
+            <label htmlFor="wiki-title" className="block text-xs font-mono uppercase tracking-wider text-text3 mb-2">Title *</label>
             <input
+              id="wiki-title"
               value={title}
               onChange={(e) => setTitle(e.target.value)}
+              maxLength={160}
               className="w-full rounded-lg border border-soft bg-bg px-4 py-3 text-textDefault focus:outline-none focus:border-primary"
               placeholder="e.g. Newsroom publishing runbook"
               required
             />
+            <p className="mt-1 text-right text-xs text-text3">{title.length}/160</p>
           </div>
           <div>
-            <label className="block text-xs font-mono uppercase tracking-wider text-text3 mb-2">Category</label>
-            <select value={category} onChange={(e) => setCategory(e.target.value)} className="w-full rounded-lg border border-soft bg-bg px-4 py-3 text-textDefault focus:outline-none focus:border-primary">
+            <label htmlFor="wiki-category" className="block text-xs font-mono uppercase tracking-wider text-text3 mb-2">Category</label>
+            <select id="wiki-category" value={category} onChange={(e) => setCategory(e.target.value)} className="w-full rounded-lg border border-soft bg-bg px-4 py-3 text-textDefault focus:outline-none focus:border-primary">
               {CATEGORIES.map((item) => (
                 <option key={item} value={item}>{item}</option>
               ))}
@@ -183,8 +195,9 @@ export default function NewWikiPage() {
         </div>
 
         <div>
-          <label className="block text-xs font-mono uppercase tracking-wider text-text3 mb-2">Slug (optional)</label>
+          <label htmlFor="wiki-slug" className="block text-xs font-mono uppercase tracking-wider text-text3 mb-2">Slug (optional)</label>
           <input
+            id="wiki-slug"
             value={slug}
             onChange={(e) => setSlug(e.target.value)}
             className="w-full rounded-lg border border-soft bg-bg px-4 py-3 text-textDefault focus:outline-none focus:border-primary"
@@ -201,9 +214,35 @@ export default function NewWikiPage() {
           placeholder="Write the context, decisions, and implementation notes here..."
           hint="Formatting: ## heading, **bold**, *italic*, - list, 1. numbered list, > quote, [text](https://…) link. Use the Image button to add a photo — type its caption right after upload."
         />
+        <p className="mt-1 text-right text-xs text-text3">{content.length.toLocaleString()}/20,000 characters</p>
+        {formError && (
+          <p role="alert" className="mt-3 rounded-lg border border-danger/40 bg-danger/10 px-3 py-2 text-sm text-danger">
+            {formError}
+          </p>
+        )}
 
         <div className="pt-2 flex flex-col sm:flex-row gap-3 sm:justify-end">
-          <Link href="/dashboard/wiki" className="px-5 py-3 rounded-lg border border-soft text-text3 hover:text-textDefault hover:border-text3 text-center">Cancel</Link>
+          <button
+            type="button"
+            onClick={() => {
+              if (title.trim() || content.trim()) setConfirmCancel(true);
+              else router.push("/dashboard/wiki");
+            }}
+            className="px-5 py-3 rounded-lg border border-soft text-text3 hover:text-textDefault hover:border-text3 text-center"
+          >
+            Cancel
+          </button>
+          <ConfirmDialog
+            open={confirmCancel}
+            title="Discard this page?"
+            description="Your title and content are not saved yet. Leaving now throws them away."
+            confirmLabel="Yes, discard"
+            onConfirm={() => {
+              setConfirmCancel(false);
+              router.push("/dashboard/wiki");
+            }}
+            onClose={() => setConfirmCancel(false)}
+          />
           <button type="button" onClick={(e) => void handleSave(e, "draft")} disabled={saving} className="px-5 py-3 rounded-lg border border-soft text-textDefault font-semibold hover:border-text3 transition-colors disabled:opacity-70">
             Save as draft
           </button>

@@ -111,7 +111,7 @@ export default async function ApprovalsPage() {
       .select("id, full_name")
       .in("id", authorIds);
     for (const author of (authors ?? []) as Array<{ id: string; full_name: string | null }>) {
-      authorNames.set(author.id, author.full_name ?? "IMAT");
+      authorNames.set(author.id, author.full_name ?? "Unknown author");
     }
   }
 
@@ -136,9 +136,9 @@ export default async function ApprovalsPage() {
       title: row.title,
       excerpt: row.excerpt ?? "",
       detail: row.topic ?? "Broadcast",
-      authorName: row.author_id ? authorNames.get(row.author_id) ?? "IMAT" : "IMAT",
+      authorName: row.author_id ? authorNames.get(row.author_id) ?? "Unknown author" : "Unknown author",
       updatedAt: row.updated_at,
-      managerHref: "/dashboard/news",
+      managerHref: `/dashboard/news#announcement-${row.id}`,
       body: row.body,
       imageUrl: row.image_url,
       videoUrl: row.video_url,
@@ -149,7 +149,7 @@ export default async function ApprovalsPage() {
       title: row.title,
       excerpt: "",
       detail: row.category,
-      authorName: row.author_id ? authorNames.get(row.author_id) ?? "IMAT" : "IMAT",
+      authorName: row.author_id ? authorNames.get(row.author_id) ?? "Unknown author" : "Unknown author",
       updatedAt: row.updated_at,
       managerHref: `/dashboard/wiki/${row.slug}`,
       markdown: row.content_markdown ?? null,
@@ -161,9 +161,9 @@ export default async function ApprovalsPage() {
       title: row.title,
       excerpt: row.description,
       detail: row.category,
-      authorName: row.created_by ? authorNames.get(row.created_by) ?? "IMAT" : "IMAT",
+      authorName: row.created_by ? authorNames.get(row.created_by) ?? "Unknown author" : "Unknown author",
       updatedAt: row.updated_at,
-      managerHref: "/dashboard/evidence",
+      managerHref: `/dashboard/evidence#evidence-${row.id}`,
       beforeImageUrl: row.before_image_url,
       afterImageUrl: row.after_image_url,
       beforeCaption: row.before_caption ?? null,
@@ -184,7 +184,7 @@ export default async function ApprovalsPage() {
         </div>
         <h1 className="mb-2 text-2xl font-bold text-textDefault md:text-3xl">Review queue</h1>
         <p className="max-w-2xl text-text2">
-          Everything waiting for approval across news, wiki and evidence, in one place.
+          Everything waiting for approval across broadcasts, wiki and evidence, in one place.
           Open a row to read it in full before you decide — approving publishes it,
           rejecting sends it back to its author as a draft with your note.
         </p>

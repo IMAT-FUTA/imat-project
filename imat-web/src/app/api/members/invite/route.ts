@@ -186,7 +186,7 @@ export async function POST(request: NextRequest) {
     // Shared accept steps (auth user, member row, invite link,
     // acceptance mail) — the same helper the application accept route
     // uses.
-    const result = await inviteMember(admin, { name, email, role });
+    const result = await inviteMember(admin, { name, email, role, emailType: "invite" });
 
     if (!result.ok) {
       return NextResponse.json({ error: result.error }, { status: 500 });

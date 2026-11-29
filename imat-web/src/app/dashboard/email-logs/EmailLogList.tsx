@@ -2,6 +2,7 @@
 
 import { useMemo, useState } from "react";
 import { ChevronDown, Search } from "lucide-react";
+import { toast } from "react-hot-toast";
 import { format } from "date-fns";
 import FilterChips from "@/components/list/FilterChips";
 
@@ -20,7 +21,7 @@ const TYPE_LABELS: Record<string, string> = {
   application_received: "Application received",
   acceptance: "Acceptance",
   rejection: "Rejection",
-  invite: "Invite (resent)",
+  invite: "Invite",
   password_reset: "Password reset",
   announcement: "Announcement",
   contact_received: "Contact confirmation",
@@ -54,7 +55,8 @@ function categoryOf(type: string): Exclude<CategoryId, "all"> {
   if (
     type === "acceptance" ||
     type === "rejection" ||
-    type === "application_received"
+    type === "application_received" ||
+    type === "invite"
   )
     return "applications";
   if (type === "password_reset") return "password_resets";
@@ -114,6 +116,7 @@ export default function EmailLogList({ logs }: { logs: EmailLogRow[] }) {
   const [activeCategory, setActiveCategory] = useState<CategoryId>("all");
   const [query, setQuery] = useState("");
   const [expandedKeys, setExpandedKeys] = useState<Set<string>>(new Set());
+  const [visibleCount, setVisibleCount] = useState(100);
 
   const searched = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -121,24 +124,28 @@ export default function EmailLogList({ logs }: { logs: EmailLogRow[] }) {
     return logs.filter(
       (log) =>
         log.recipient.toLowerCase().includes(q) ||
-        log.subject.toLowerCase().includes(q),
+        log.subject.toLowerCase().includes(q) ||
+        log.status.toLowerCase().includes(q) ||
+        (log.error ?? "").toLowerCase().includes(q),
     );
   }, [logs, query]);
 
+  // Chip counts are the true totals per category — they do not shrink
+  // as you type (the visible list is what the search filters).
   const counts = useMemo(() => {
     const result: Record<CategoryId, number> = {
-      all: searched.length,
+      all: logs.length,
       announcements: 0,
       applications: 0,
       password_resets: 0,
       contact: 0,
       other: 0,
     };
-    for (const log of searched) {
+    for (const log of logs) {
       result[categoryOf(log.type)] += 1;
     }
     return result;
-  }, [searched]);
+  }, [logs]);
 
   const groups = useMemo(() => {
     const filtered =
@@ -200,7 +207,7 @@ export default function EmailLogList({ logs }: { logs: EmailLogRow[] }) {
               : ", all sent."}
           </>
         ) : (
-          "Nothing here yet — entries appear here from the moment this page went live."
+          "No emails have been sent yet — entries appear here as the site sends mail. Mail logging started on 27 November 2026."
         )}
       </p>
 
@@ -228,8 +235,8 @@ export default function EmailLogList({ logs }: { logs: EmailLogRow[] }) {
           type="search"
           value={query}
           onChange={(event) => setQuery(event.target.value)}
-          placeholder="Search by recipient email or subject…"
-          aria-label="Search by recipient email or subject"
+          placeholder="Search by recipient, subject, status or error…"
+          aria-label="Search by recipient, subject, status or error"
           className="w-full rounded-lg border border-soft bg-bg p-3 pl-9 text-textDefault placeholder-text3 focus:border-primary focus:outline-none"
         />
       </div>
@@ -261,7 +268,7 @@ export default function EmailLogList({ logs }: { logs: EmailLogRow[] }) {
           </div>
 
           <div className="mt-4 space-y-3">
-            {groups.map((group) => {
+            {groups.slice(0, visibleCount).map((group) => {
               const isExpanded = expandedKeys.has(group.key);
               const isGrouped = group.rows.length > 1;
               const hasFailure = group.rows.some(
@@ -284,6 +291,11 @@ export default function EmailLogList({ logs }: { logs: EmailLogRow[] }) {
                         hasFailure ? "bg-danger" : "bg-success"
                       }`}
                     />
+                    {hasFailure && (
+                      <span className="shrink-0 rounded-full border border-danger/30 bg-danger/10 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-danger">
+                        Failed
+                      </span>
+                    )}
                     <span className="min-w-0 flex-1">
                       <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
                         <span className="inline-flex items-center rounded-full border border-soft bg-bg px-2.5 py-1 text-[10px] font-mono uppercase tracking-wider text-text3">
@@ -317,14 +329,7 @@ export default function EmailLogList({ logs }: { logs: EmailLogRow[] }) {
 
                   {isExpanded && (
                     <div className="border-t border-soft px-4 py-4 sm:px-5">
-                      <p className="break-words text-sm font-semibold text-textDefault">
-                        {group.subject}
-                      </p>
-                      <p className="mt-1 text-xs text-text3">
-                        {formatWhen(group.createdAt)} ·{" "}
-                        {statusSummary(group.rows)}
-                      </p>
-                      <ul className="mt-3 space-y-3">
+                      <ul className="space-y-3">
                         {group.rows.map((row) => (
                           <li
                             key={row.id}
@@ -345,8 +350,23 @@ export default function EmailLogList({ logs }: { logs: EmailLogRow[] }) {
                               )}
                             </span>
                             {row.resend_id && (
-                              <span className="mt-1 block break-all font-mono text-[11px] text-text3">
-                                {row.resend_id}
+                              <span className="mt-1 flex items-center gap-2 break-all font-mono text-[11px] text-text3">
+                                <span className="min-w-0 break-all">{row.resend_id}</span>
+                                <button
+                                  type="button"
+                                  onClick={async (e) => {
+                                    e.stopPropagation();
+                                    try {
+                                      await navigator.clipboard.writeText(row.resend_id as string);
+                                      toast.success("Resend ID copied.");
+                                    } catch {
+                                      toast.error("Could not copy the Resend ID.");
+                                    }
+                                  }}
+                                  className="shrink-0 rounded border border-soft px-1.5 py-0.5 font-sans text-[10px] font-semibold text-text2 hover:border-primary hover:text-primary"
+                                >
+                                  Copy
+                                </button>
                               </span>
                             )}
                             {row.status === "failed" && row.error && (
@@ -363,6 +383,16 @@ export default function EmailLogList({ logs }: { logs: EmailLogRow[] }) {
               );
             })}
           </div>
+
+          {groups.length > visibleCount && (
+            <button
+              type="button"
+              onClick={() => setVisibleCount((c) => c + 100)}
+              className="btn btn-outline mt-4 w-full"
+            >
+              Show more ({groups.length - visibleCount} remaining)
+            </button>
+          )}
         </>
       )}
     </div>

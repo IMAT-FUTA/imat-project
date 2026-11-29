@@ -64,7 +64,7 @@ export default function ResendInvitePage() {
           <div className="glass-panel rounded-xl p-8 space-y-6 text-center">
             <p className="text-sm text-textDefault">{GENERIC_SUCCESS}</p>
             <p className="text-sm text-text2">The link is valid for 24 hours. Check your inbox (and spam folder) for it.</p>
-            <p className="text-sm text-text2">Already signed in before? Use <Link href="/auth/forgot-password" className="text-primary hover:underline">Forgot password</Link> on the login page instead.</p>
+            <p className="text-sm text-text2">Already signed in before? Use <Link href="/auth/forgot-password" className="text-primary hover:underline">Forgot password</Link> instead.</p>
             <Link href="/login" className="inline-block px-8 py-4 bg-primary text-white font-bold rounded-lg hover:brightness-110 transition-colors">
               Back to Login
             </Link>
@@ -72,12 +72,14 @@ export default function ResendInvitePage() {
         ) : (
           <form onSubmit={handleSubmit} className="glass-panel rounded-xl p-8 space-y-6">
             <div>
-              <label className="block text-sm font-bold text-textDefault mb-2">School Email Address</label>
+              {/* Applicants applied with a personal email address. */}
+              <label htmlFor="resend-email" className="block text-sm font-bold text-textDefault mb-2">Email Address</label>
               <input
+                id="resend-email"
                 type="email"
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
-                placeholder="e.g. officer@futa.edu.ng"
+                placeholder="The email address you applied with"
                 required
                 autoComplete="email"
                 className="field"

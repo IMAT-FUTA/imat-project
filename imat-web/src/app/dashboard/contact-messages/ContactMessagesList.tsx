@@ -1,10 +1,12 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { Calendar, ChevronDown, MailOpen, Search, Trash2 } from "lucide-react";
+import { ChevronDown, Mail, MailOpen, Reply, Search, Trash2 } from "lucide-react";
 import { format } from "date-fns";
-import { deleteMessage, markMessageAsRead } from "./actions";
+import { deleteMessage, markMessageAsRead, markMessageAsUnread } from "./actions";
 import FilterChips from "@/components/list/FilterChips";
+import ConfirmDialog from "@/components/ui/ConfirmDialog";
+import EmptyState from "@/components/ui/EmptyState";
 
 export type ContactMessageRow = {
   id: string;
@@ -41,6 +43,7 @@ export default function ContactMessagesList({
   const [expandedIds, setExpandedIds] = useState<Set<string>>(new Set());
   const [activeFilter, setActiveFilter] = useState("all");
   const [query, setQuery] = useState("");
+  const [pendingDelete, setPendingDelete] = useState<ContactMessageRow | null>(null);
 
   // Search first, then the chip — counts reflect the current search.
   const searched = useMemo(() => {
@@ -54,9 +57,11 @@ export default function ContactMessagesList({
     );
   }, [messages, query]);
 
+  // Purposes come from the whole inbox, not just the current search —
+  // otherwise a search can hide the chip you need. Unread sits first.
   const purposes = useMemo(
-    () => [...new Set(searched.map((message) => message.purpose))],
-    [searched],
+    () => [...new Set(messages.map((message) => message.purpose))],
+    [messages],
   );
 
   const counts = useMemo(() => {
@@ -95,7 +100,13 @@ export default function ContactMessagesList({
   };
 
   if (messages.length === 0) {
-    return <div className="empty-state">No contact messages yet.</div>;
+    return (
+    <EmptyState
+      icon={Mail}
+      title="No contact messages yet"
+      body="Messages sent through the public contact form will show up here."
+    />
+  );
   }
 
   return (
@@ -104,12 +115,12 @@ export default function ContactMessagesList({
         <FilterChips
           chips={[
             { id: "all", label: "All", count: counts.all },
+            { id: "unread", label: "Unread", count: counts.unread },
             ...purposes.map((purpose) => ({
               id: purpose,
               label: formatPurpose(purpose),
               count: counts[purpose] ?? 0,
             })),
-            { id: "unread", label: "Unread", count: counts.unread },
           ]}
           activeId={activeFilter}
           onChange={setActiveFilter}
@@ -125,14 +136,30 @@ export default function ContactMessagesList({
           type="search"
           value={query}
           onChange={(event) => setQuery(event.target.value)}
-          placeholder="Search by sender or subject…"
-          aria-label="Search by sender or subject"
+          placeholder="Search by name, email, or subject…"
+          aria-label="Search by name, email, or subject"
           className="w-full rounded-lg border border-soft bg-bg p-3 pl-9 text-textDefault placeholder-text3 focus:border-primary focus:outline-none"
         />
       </div>
 
       {visibleMessages.length === 0 ? (
-        <div className="empty-state">No messages match these filters.</div>
+        <EmptyState
+          icon={Search}
+          title="No messages match"
+          body="Try a different search or purpose filter."
+          action={
+            <button
+              type="button"
+              onClick={() => {
+                setQuery("");
+                setActiveFilter("all");
+              }}
+              className="text-sm font-semibold text-primary hover:underline"
+            >
+              Clear filters
+            </button>
+          }
+        />
       ) : (
       <>
       <div className="mb-4 flex flex-wrap items-center gap-2">
@@ -168,11 +195,10 @@ export default function ContactMessagesList({
                         New
                       </span>
                     )}
-                    <span className="font-bold text-textDefault break-words">{message.subject}</span>
                   </span>
-                  <span className="mt-1 flex flex-wrap gap-x-4 gap-y-0.5 text-xs text-text2">
+                  <span className="mt-1.5 block font-bold text-textDefault break-words">{message.subject}</span>
+                  <span className="mt-0.5 flex flex-wrap gap-x-4 gap-y-0.5 text-xs text-text2">
                     <span className="font-semibold text-textDefault break-words">{message.name}</span>
-                    <span className="min-w-0 break-all">{message.email}</span>
                     <span>{format(new Date(message.created_at), "MMM d, yyyy 'at' h:mm a")}</span>
                   </span>
                 </span>
@@ -184,22 +210,35 @@ export default function ContactMessagesList({
 
               {isExpanded && (
                 <div className="border-t border-soft px-4 py-5 sm:px-5 md:px-6">
-                  <p className="whitespace-pre-wrap break-words text-sm text-text2">
+                  <p className="text-sm text-text2">
+                    <span className="font-semibold text-textDefault">From: </span>
+                    {message.name}{" "}
+                    <a href={`mailto:${message.email}`} className="font-semibold text-primary hover:underline break-all">
+                      {message.email}
+                    </a>
+                  </p>
+                  <p className="mt-3 whitespace-pre-wrap break-words text-sm text-text2">
                     {message.message}
                   </p>
 
-                  <div className="flex flex-wrap items-center gap-4 text-xs font-mono text-text3 border-t border-soft pt-4 mt-4">
-                    <span className="inline-flex items-center gap-2">
-                      <Calendar size={14} />{" "}
-                      {format(new Date(message.created_at), "MMM d, yyyy 'at' h:mm a")}
-                    </span>
-                    <span className="inline-flex items-center gap-2 rounded-full border border-soft bg-bg px-2.5 py-1 text-[10px] font-mono uppercase tracking-wider text-text3">
-                      {formatPurpose(message.purpose)}
-                    </span>
-                  </div>
-
                   <div className="mt-4 flex flex-wrap gap-2">
-                    {!message.is_read && (
+                    <a
+                      href={`mailto:${message.email}?subject=${encodeURIComponent(`Re: ${message.subject}`)}`}
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-primary/40 bg-primary/10 px-3 py-1.5 text-xs font-semibold text-primary transition-colors hover:bg-primary/20"
+                    >
+                      <Reply size={14} /> Reply by email
+                    </a>
+                    {message.is_read ? (
+                      <form action={markMessageAsUnread}>
+                        <input type="hidden" name="message_id" value={message.id} />
+                        <button
+                          type="submit"
+                          className="inline-flex items-center gap-1.5 rounded-lg border border-soft px-3 py-1.5 text-xs font-semibold text-text3 transition-colors hover:border-primary/40 hover:text-primary"
+                        >
+                          <Mail size={14} /> Mark unread
+                        </button>
+                      </form>
+                    ) : (
                       <form action={markMessageAsRead}>
                         <input type="hidden" name="message_id" value={message.id} />
                         <button
@@ -211,15 +250,13 @@ export default function ContactMessagesList({
                       </form>
                     )}
                     {isOwner && (
-                      <form action={deleteMessage}>
-                        <input type="hidden" name="message_id" value={message.id} />
-                        <button
-                          type="submit"
-                          className="inline-flex items-center gap-1.5 rounded-lg border border-danger/30 px-3 py-1.5 text-xs font-semibold text-danger transition-colors hover:bg-danger/10"
-                        >
-                          <Trash2 size={14} /> Delete
-                        </button>
-                      </form>
+                      <button
+                        type="button"
+                        onClick={() => setPendingDelete(message)}
+                        className="inline-flex items-center gap-1.5 rounded-lg border border-danger/30 px-3 py-1.5 text-xs font-semibold text-danger transition-colors hover:bg-danger/10"
+                      >
+                        <Trash2 size={14} /> Delete
+                      </button>
                     )}
                   </div>
                 </div>
@@ -230,6 +267,24 @@ export default function ContactMessagesList({
       </div>
       </>
       )}
+      <ConfirmDialog
+        open={pendingDelete !== null}
+        title="Delete this message?"
+        description={
+          pendingDelete
+            ? `This will permanently remove the message “${pendingDelete.subject}” from ${pendingDelete.name}.`
+            : ""
+        }
+        confirmLabel="Yes, delete"
+        onConfirm={async () => {
+          if (!pendingDelete) return;
+          const formData = new FormData();
+          formData.set("message_id", pendingDelete.id);
+          setPendingDelete(null);
+          await deleteMessage(formData);
+        }}
+        onClose={() => setPendingDelete(null)}
+      />
     </>
   );
 }

@@ -34,12 +34,11 @@ import {
   Video,
 } from "lucide-react";
 import { toast } from "react-hot-toast";
+import ConfirmDialog from "@/components/ui/ConfirmDialog";
 
 const SAMPLE_OUTLINE = `## What happened
 
 ## What this means for students
-
-> 
 
 ## What's next
 `;
@@ -101,6 +100,8 @@ export default function CampaignForm({ userId, authorName, canPublish }: { userI
   const [isUploadingInline, setIsUploadingInline] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [activeTab, setActiveTab] = useState<Tab>("write");
+  const [formError, setFormError] = useState<string | null>(null);
+  const [confirmCancel, setConfirmCancel] = useState(false);
 
   const bodyRef = useRef<HTMLTextAreaElement | null>(null);
   const inlineImageInputRef = useRef<HTMLInputElement | null>(null);
@@ -178,9 +179,11 @@ export default function CampaignForm({ userId, authorName, canPublish }: { userI
     const safeVideoUrl = video ? video.watchUrl : "";
 
     if (!safeTitle || !safeBody) {
+      setFormError("Headline and body are required — fill in both before saving.");
       toast.error("Headline and body are required");
       return;
     }
+    setFormError(null);
     if (videoInvalid) {
       toast.error("That video link is not a YouTube or Vimeo URL.");
       return;
@@ -229,7 +232,11 @@ export default function CampaignForm({ userId, authorName, canPublish }: { userI
         details: { visibility, topic: safeTopic },
         isRelevant: true,
       });
-      toast.success("Draft saved. Publish it from the news manager when ready.");
+      toast.success(
+        canPublish
+          ? "Draft saved. Publish it from the news manager when ready."
+          : "Draft saved. Submit it for approval from the news manager when ready.",
+      );
       router.push("/dashboard/news");
       router.refresh();
       return;
@@ -350,7 +357,7 @@ export default function CampaignForm({ userId, authorName, canPublish }: { userI
           <div className="grid gap-4 sm:grid-cols-[1fr_220px]">
             <div>
               <label htmlFor="broadcast-title" className="mb-1.5 block text-xs font-mono uppercase tracking-wider text-text3">
-                Headline
+                Headline *
               </label>
               <input
                 id="broadcast-title"
@@ -403,7 +410,7 @@ export default function CampaignForm({ userId, authorName, canPublish }: { userI
           <div>
             <div className="mb-1.5 flex flex-wrap items-center justify-between gap-2">
               <label htmlFor="broadcast-body" className="text-xs font-mono uppercase tracking-wider text-text3">
-                Story body
+                Story body *
               </label>
               <button
                 type="button"
@@ -422,23 +429,23 @@ export default function CampaignForm({ userId, authorName, canPublish }: { userI
                   <Heading3 size={14} /> H3
                 </button>
                 <span className="mx-1 hidden h-5 w-px bg-borderDark sm:block" />
-                <button type="button" onClick={() => insertAtCursor("**", "**", "bold text")} className={toolbarButton} title="Bold">
-                  <Bold size={14} />
+                <button type="button" onClick={() => insertAtCursor("**", "**", "bold text")} className={toolbarButton} title="Bold" aria-label="Bold">
+                  <Bold size={14} /> Bold
                 </button>
-                <button type="button" onClick={() => insertAtCursor("*", "*", "italic text")} className={toolbarButton} title="Italic">
-                  <Italic size={14} />
+                <button type="button" onClick={() => insertAtCursor("*", "*", "italic text")} className={toolbarButton} title="Italic" aria-label="Italic">
+                  <Italic size={14} /> Italic
                 </button>
-                <button type="button" onClick={() => insertAtCursor("\n- ", "", "List item")} className={toolbarButton} title="Bullet list">
-                  <List size={14} />
+                <button type="button" onClick={() => insertAtCursor("\n- ", "", "List item")} className={toolbarButton} title="Bullet list" aria-label="Bullet list">
+                  <List size={14} /> List
                 </button>
-                <button type="button" onClick={() => insertAtCursor("\n1. ", "", "List item")} className={toolbarButton} title="Numbered list">
-                  <ListOrdered size={14} />
+                <button type="button" onClick={() => insertAtCursor("\n1. ", "", "List item")} className={toolbarButton} title="Numbered list" aria-label="Numbered list">
+                  <ListOrdered size={14} /> Numbered
                 </button>
-                <button type="button" onClick={() => insertAtCursor("\n> ", "", "Quote")} className={toolbarButton} title="Quote">
-                  <Quote size={14} />
+                <button type="button" onClick={() => insertAtCursor("\n> ", "", "Quote")} className={toolbarButton} title="Quote" aria-label="Quote">
+                  <Quote size={14} /> Quote
                 </button>
-                <button type="button" onClick={() => insertAtCursor("[", "](https://)", "link text")} className={toolbarButton} title="Link">
-                  <Link2 size={14} />
+                <button type="button" onClick={() => insertAtCursor("[", "](https://)", "link text")} className={toolbarButton} title="Link" aria-label="Link">
+                  <Link2 size={14} /> Link
                 </button>
                 <button
                   type="button"
@@ -470,9 +477,17 @@ export default function CampaignForm({ userId, authorName, canPublish }: { userI
                 required
               />
             </div>
-            <p className="mt-1.5 text-xs text-text3">
-              Formatting: ## heading, **bold**, *italic*, - list, 1. numbered list, &gt; quote, [text](https://…) link, ![caption](image url) image.
-            </p>
+            <div className="mt-1.5 flex flex-wrap items-baseline justify-between gap-2">
+              <p className="text-xs text-text3">
+                Formatting: ## heading, **bold**, *italic*, - list, 1. numbered list, &gt; quote, [text](https://…) link, ![caption](image url) image.
+              </p>
+              <p className="text-xs text-text3">{body.length.toLocaleString()}/20,000 characters</p>
+            </div>
+            {formError && (
+              <p role="alert" className="mt-3 rounded-lg border border-danger/40 bg-danger/10 px-3 py-2 text-sm text-danger">
+                {formError}
+              </p>
+            )}
           </div>
 
           {/* Cover image */}
@@ -604,7 +619,8 @@ export default function CampaignForm({ userId, authorName, canPublish }: { userI
       {activeTab === "preview" && (
         <div className="overflow-hidden rounded-xl border border-soft bg-bg">
           <div className="border-b border-soft bg-bg2 px-5 py-3">
-            <p className="text-xs font-mono uppercase tracking-wider text-text3">Newsroom preview — exactly how the post will read</p>
+            <p className="text-xs font-mono uppercase tracking-wider text-text3">Newsroom preview — how the post will read</p>
+            <p className="mt-1 text-xs text-text3">The date below is today&apos;s; the published post will show its actual publish date.</p>
           </div>
           <div className="mx-auto w-full max-w-3xl px-4 py-8 sm:px-6">
             <div className="mb-3 flex items-center gap-3">
@@ -703,7 +719,7 @@ export default function CampaignForm({ userId, authorName, canPublish }: { userI
                 </div>
               )}
               <div className="mb-4">
-                <span className="inline-block rounded-md bg-[#0f766e] px-5 py-2.5 text-sm font-bold text-white">Read the full post</span>
+                <a href="/newsroom" target="_blank" rel="noreferrer" className="inline-block rounded-md bg-[#0f766e] px-5 py-2.5 text-sm font-bold text-white">Read the full post</a>
               </div>
               <p className="text-[13px] text-[#666]">Members receive this email when the broadcast is published.</p>
             </div>
@@ -732,12 +748,26 @@ export default function CampaignForm({ userId, authorName, canPublish }: { userI
         </button>
         <button
           type="button"
-          onClick={() => router.back()}
+          onClick={() => {
+            if (title.trim() || body.trim() || excerpt.trim()) setConfirmCancel(true);
+            else router.back();
+          }}
           className="px-6 py-3 text-center text-text3 hover:text-textDefault font-medium transition-colors"
           disabled={busy}
         >
           Cancel
         </button>
+        <ConfirmDialog
+          open={confirmCancel}
+          title="Discard this broadcast?"
+          description="Your headline, story and images are not saved yet. Leaving now throws them away."
+          confirmLabel="Yes, discard"
+          onConfirm={() => {
+            setConfirmCancel(false);
+            router.back();
+          }}
+          onClose={() => setConfirmCancel(false)}
+        />
         {canPublish ? (
           <button
             type="button"

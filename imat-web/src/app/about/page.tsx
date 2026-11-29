@@ -70,6 +70,9 @@ export default function AboutPage() {
                 <dd className="text-textDefault font-medium">Maximum 25 members per intake cycle</dd>
               </div>
             </dl>
+            <a href="/apply" className="btn btn-primary mt-6 w-full sm:w-auto">
+              Apply to join IMAT
+            </a>
           </div>
         </div>
       </div>
@@ -92,15 +95,16 @@ export default function AboutPage() {
           <div className="ml-8 sm:ml-16 border-l-2 border-primary/30 pl-4">
             <div className="grid grid-cols-2 lg:grid-cols-3 gap-3 w-full">
               {[
-                "Documentation Officer",
-                "Field Officer",
-                "Advocacy Officer",
-                "Technical Officer",
-                "Works Dept Liaison",
-                "Admin",
-              ].map((role) => (
+                { role: "Documentation Officer", what: "Keeps the wiki, records and evidence library in order" },
+                { role: "Field Officer", what: "Reports and verifies defects on the ground" },
+                { role: "Advocacy Officer", what: "Runs campaigns and speaks for students on infrastructure" },
+                { role: "Technical Officer", what: "Assesses defects and reviews the engineering detail" },
+                { role: "Works Dept Liaison", what: "Carries verified reports to the Works Department" },
+                { role: "Admin", what: "Manages members, content and the platform day to day" },
+              ].map(({ role, what }) => (
                 <div key={role} className="p-3 border border-soft rounded-lg transition-colors bg-surfaceStrong sm:text-center sm:p-4">
                   <h4 className="font-semibold text-textDefault text-xs sm:text-sm">{role}</h4>
+                  <p className="mt-1 text-[11px] leading-relaxed text-text3">{what}</p>
                 </div>
               ))}
             </div>

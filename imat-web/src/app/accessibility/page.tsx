@@ -12,6 +12,7 @@ export default function AccessibilityPage() {
   return (
     <LegalPage
       title="Accessibility"
+      lastUpdated="28 November 2026"
       intro="IMAT FUTA wants everyone on campus to be able to report an issue and follow up on it, regardless of ability or device."
     >
       <section>
@@ -34,8 +35,9 @@ export default function AccessibilityPage() {
         <h2>Report a barrier</h2>
         <p>
           If you cannot use part of this site — for example text that is hard to read, a control you cannot
-          reach by keyboard, or a form that does not work with your screen reader — tell us through the
-          contact form on the About page and describe the page and the problem. We will look into it.
+          reach by keyboard, or a form that does not work with your screen reader — tell us through the{" "}
+          <a href="/about" className="font-semibold text-primary underline underline-offset-2">contact form on the About page</a>{" "}
+          and describe the page and the problem. We will look into it.
         </p>
       </section>
     </LegalPage>

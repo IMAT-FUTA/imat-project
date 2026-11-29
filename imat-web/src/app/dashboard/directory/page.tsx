@@ -1,13 +1,15 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { createSupabaseClient } from "@/lib/supabase/client";
-import { Mail, Shield, User, GraduationCap } from "lucide-react";
+import { Mail, Shield, User, GraduationCap, Copy, CalendarDays, Phone } from "lucide-react";
 import Image from "next/image";
 import optimizeCloudinaryUrl from "@/lib/cloudinary";
 import { Breadcrumbs } from "@/components/layout/Breadcrumbs";
 import { GooeyInput } from "@/components/ui/gooey-input";
 import { toast } from "react-hot-toast";
+import { toRoleLabel, canAssignRole, ROLE_PRIORITY, sortByRoleHierarchy } from "@/lib/roleHierarchy";
+import ConfirmDialog from "@/components/ui/ConfirmDialog";
 
 type Member = {
   id: string;
@@ -15,22 +17,9 @@ type Member = {
   email: string;
   role: string;
   level: number;
+  phone: string | null;
   joined_at: string;
   avatar_url: string | null;
-};
-
-const ROLE_LABELS: Record<string, string> = {
-  owner: "Owner",
-  admin: "Admin",
-  president: "President",
-  vice_president: "Vice President",
-  documentation_officer: "Documentation Officer",
-  field_officer: "Field Officer",
-  advocacy_officer: "Advocacy Officer",
-  technical_officer: "Technical Officer",
-  faculty_advisor: "Faculty Advisor",
-  works_dept: "Works Dept Liaison",
-  applicant: "Applicant",
 };
 
 // Display order for the role-change picker.
@@ -52,8 +41,10 @@ export default function MemberDirectoryPage() {
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState("");
   const [callerRole, setCallerRole] = useState<string | null>(null);
+  const [callerId, setCallerId] = useState<string | null>(null);
   const [roleDrafts, setRoleDrafts] = useState<Record<string, string>>({});
   const [savingRoleId, setSavingRoleId] = useState<string | null>(null);
+  const [confirmRoleMember, setConfirmRoleMember] = useState<Member | null>(null);
 
   useEffect(() => {
     const fetchMembers = async () => {
@@ -63,6 +54,7 @@ export default function MemberDirectoryPage() {
         data: { session },
       } = await supabase.auth.getSession();
       if (session) {
+        setCallerId(session.user.id);
         const { data: profile } = await supabase
           .from("users")
           .select("role")
@@ -76,10 +68,10 @@ export default function MemberDirectoryPage() {
         .from("users")
         .select("*")
         .eq("status", "active")
-        .order("role", { ascending: true }); // Groups roles together roughly
+        .limit(100);
 
       if (data && !error) {
-        setMembers(data as Member[]);
+        setMembers(sortByRoleHierarchy(data as Member[]));
       }
       setLoading(false);
     };
@@ -87,14 +79,44 @@ export default function MemberDirectoryPage() {
     fetchMembers();
   }, []);
 
-  const filteredMembers = members.filter(m =>
-    m.full_name.toLowerCase().includes(search.toLowerCase()) ||
-    m.email.toLowerCase().includes(search.toLowerCase()) ||
-    m.role.toLowerCase().includes(search.toLowerCase())
-  );
+  const filteredMembers = members.filter(m => {
+    const q = search.toLowerCase();
+    return (
+      m.full_name.toLowerCase().includes(q) ||
+      m.email.toLowerCase().includes(q) ||
+      m.role.toLowerCase().includes(q) ||
+      toRoleLabel(m.role).toLowerCase().includes(q)
+    );
+  });
+
+  // Grouped by role (owners first), so the ordering is explained.
+  const groupedMembers = useMemo(() => {
+    const groups = new Map<string, Member[]>();
+    for (const member of filteredMembers) {
+      const list = groups.get(member.role) ?? [];
+      list.push(member);
+      groups.set(member.role, list);
+    }
+    return [...groups.entries()];
+  }, [filteredMembers]);
 
   const canManageRoles = callerRole === "owner" || callerRole === "admin";
   const ownerCount = members.filter((m) => m.role === "owner").length;
+
+  const isDemotion = (member: Member, nextRole: string) =>
+    (ROLE_PRIORITY[nextRole] ?? 99) > (ROLE_PRIORITY[member.role] ?? 99);
+
+  const requestRoleSave = (member: Member) => {
+    const nextRole = roleDrafts[member.id] ?? member.role;
+    if (nextRole === member.role) return;
+    // A demotion takes away access — confirm it instead of applying it
+    // the moment Save is tapped.
+    if (isDemotion(member, nextRole)) {
+      setConfirmRoleMember(member);
+      return;
+    }
+    void handleRoleSave(member);
+  };
 
   const handleRoleSave = async (member: Member) => {
     const nextRole = roleDrafts[member.id] ?? member.role;
@@ -113,7 +135,7 @@ export default function MemberDirectoryPage() {
         throw new Error(payload.error || "Could not update this member's role.");
       }
 
-      toast.success(`${member.full_name} is now ${ROLE_LABELS[nextRole] ?? nextRole}.`);
+      toast.success(`${member.full_name} is now ${toRoleLabel(nextRole)}.`);
       setMembers((current) =>
         current.map((item) => (item.id === member.id ? { ...item, role: nextRole } : item))
       );
@@ -131,12 +153,12 @@ export default function MemberDirectoryPage() {
 
   const getRoleBadge = (role: string) => {
     if (role === 'owner' || role === 'admin' || role === 'president' || role === 'vice_president') {
-      return <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-danger/10 text-danger text-[10px] font-bold uppercase tracking-wider border border-danger/20"><Shield size={10}/> {ROLE_LABELS[role] ?? role.replace('_', ' ')}</span>;
+      return <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-danger/10 text-danger text-xs font-bold uppercase tracking-wider border border-danger/20"><Shield size={10}/> {toRoleLabel(role)}</span>;
     }
     if (role === 'technical_officer' || role === 'documentation_officer') {
-      return <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-primary/10 text-primary text-[10px] font-bold uppercase tracking-wider border border-primary/20"><User size={10}/> {ROLE_LABELS[role] ?? role.replace('_', ' ')}</span>;
+      return <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-primary/10 text-primary text-xs font-bold uppercase tracking-wider border border-primary/20"><User size={10}/> {toRoleLabel(role)}</span>;
     }
-    return <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-bg3 text-text2 text-[10px] font-bold uppercase tracking-wider border border-soft">{ROLE_LABELS[role] ?? role.replace('_', ' ')}</span>;
+    return <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-bg3 text-text2 text-xs font-bold uppercase tracking-wider border border-soft">{toRoleLabel(role)}</span>;
   };
 
    return (
@@ -147,6 +169,9 @@ export default function MemberDirectoryPage() {
        <div className="mb-8">
         <h1 className="text-2xl md:text-3xl font-bold text-textDefault mb-2">Member Directory</h1>
         <p className="text-text2">Connect with active IMAT personnel and officers.</p>
+        <p className="mt-1 text-sm text-text3">
+          {loading ? "Loading…" : search ? `${filteredMembers.length} of ${members.length} members` : `${members.length} member${members.length === 1 ? "" : "s"}`}
+        </p>
       </div>
 
       <div className="mb-8">
@@ -163,24 +188,48 @@ export default function MemberDirectoryPage() {
           <div className="col-span-full p-12 text-center text-text3 font-mono">Loading active personnel...</div>
         ) : filteredMembers.length === 0 ? (
           <div className="col-span-full empty-state">
-            No active members matched your search.
+            <p>No active members matched your search.</p>
+            {search ? (
+              <button
+                type="button"
+                onClick={() => setSearch("")}
+                className="mt-3 rounded-lg border border-primary bg-primary/10 px-4 py-2 text-sm font-semibold text-primary hover:bg-primary/15"
+              >
+                Clear search
+              </button>
+            ) : null}
           </div>
         ) : (
-          filteredMembers.map(member => {
+          groupedMembers.map(([role, groupMembers]) => (
+            <div key={role} className="col-span-full">
+              <h2 className="mb-3 border-b border-soft pb-2 text-sm font-bold uppercase tracking-wider text-textDefault">
+                {toRoleLabel(role)} ({groupMembers.length})
+              </h2>
+              <div className="grid grid-cols-1 gap-6 md:grid-cols-2 lg:grid-cols-3">
+                {groupMembers.map(member => {
             const isLastOwner = member.role === "owner" && ownerCount <= 1;
             const draftRole = roleDrafts[member.id] ?? member.role;
             const roleChanged = draftRole !== member.role;
             // Keep a legacy role visible (not assignable) if it is not in the picker.
-            const rolePickerOptions = ROLE_OPTIONS.includes(member.role)
-              ? ROLE_OPTIONS
-              : [member.role, ...ROLE_OPTIONS];
+            // Only offer roles the caller may assign: an admin used to see
+            // Owner and Admin in this list, then got an API error on save.
+            // "applicant" is not assignable at all (the API rejects it).
+            const assignableOptions = ROLE_OPTIONS.filter((r) => canAssignRole(callerRole, r));
+            const rolePickerOptions = assignableOptions.includes(member.role)
+              ? assignableOptions
+              : [member.role, ...assignableOptions];
 
             return (
             <div key={member.id} className="glass-panel flex flex-col justify-between rounded-xl p-5 transition-colors hover:border-primary/50">
 
                <div className="flex justify-between items-start gap-3 mb-4">
                   <div className="min-w-0 flex-1">
-                    <h3 className="font-bold text-textDefault text-lg break-words leading-snug">{member.full_name}</h3>
+                    <h3 className="font-bold text-textDefault text-lg break-words leading-snug">
+                      {member.full_name}
+                      {callerId === member.id ? (
+                        <span className="ml-2 rounded bg-primary/10 px-2 py-0.5 align-middle text-[10px] font-bold uppercase tracking-wider text-primary">You</span>
+                      ) : null}
+                    </h3>
                     <div className="flex items-center gap-2 mt-1">
                       {getRoleBadge(member.role)}
                     </div>
@@ -204,21 +253,50 @@ export default function MemberDirectoryPage() {
                <div className="space-y-3 mt-4 pt-4 border-t border-soft">
                   <div className="flex items-center gap-3 text-sm text-text2">
                     <Mail size={14} className="text-text3" />
-                    <a href={`mailto:${member.email}`} className="hover:text-primary transition-colors truncate">{member.email}</a>
+                    <a href={`mailto:${member.email}`} title={member.email} className="hover:text-primary transition-colors truncate">{member.email}</a>
+                    <button
+                      type="button"
+                      aria-label={`Copy ${member.full_name}'s email address`}
+                      title="Copy email address"
+                      onClick={async () => {
+                        try {
+                          await navigator.clipboard.writeText(member.email);
+                          toast.success("Email address copied.");
+                        } catch {
+                          toast.error("Could not copy the email address.");
+                        }
+                      }}
+                      className="shrink-0 rounded p-1 text-text3 transition-colors hover:bg-bg3 hover:text-primary"
+                    >
+                      <Copy size={14} />
+                    </button>
                   </div>
+                  {member.phone ? (
+                    <div className="flex items-center gap-3 text-sm text-text2">
+                      <Phone size={14} className="text-text3" />
+                      <a href={`tel:${member.phone}`} className="hover:text-primary transition-colors">{member.phone}</a>
+                    </div>
+                  ) : null}
                   <div className="flex items-center gap-3 text-sm text-text2">
-                    <GraduationCap size={14} className="text-text3" />
-                    <span>Level&nbsp;{member.level || "N/A"}</span>
+                    <CalendarDays size={14} className="text-text3" />
+                    <span>Joined {new Date(member.joined_at).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" })}</span>
                   </div>
+                  {member.level ? (
+                    <div className="flex items-center gap-3 text-sm text-text2">
+                      <GraduationCap size={14} className="text-text3" />
+                      <span>Level&nbsp;{member.level}</span>
+                    </div>
+                  ) : null}
                </div>
 
                {canManageRoles && (
                  <div className="mt-4 pt-4 border-t border-soft">
-                   <label className="block text-xs font-bold uppercase tracking-wider text-text3 mb-2">
+                   <label htmlFor={`role-${member.id}`} className="block text-xs font-bold uppercase tracking-wider text-text3 mb-2">
                      Change role
                    </label>
                    <div className="flex flex-col gap-2 sm:flex-row">
                      <select
+                       id={`role-${member.id}`}
                        value={draftRole}
                        disabled={isLastOwner || savingRoleId === member.id}
                        onChange={(e) =>
@@ -228,14 +306,14 @@ export default function MemberDirectoryPage() {
                      >
                        {rolePickerOptions.map((role) => (
                          <option key={role} value={role}>
-                           {ROLE_LABELS[role] ?? role.replace(/_/g, " ")}
+                           {toRoleLabel(role)}
                          </option>
                        ))}
                      </select>
                      <button
                        type="button"
                        disabled={!roleChanged || isLastOwner || savingRoleId === member.id}
-                       onClick={() => handleRoleSave(member)}
+                       onClick={() => requestRoleSave(member)}
                        className="w-full rounded-lg bg-primary px-3 py-2 text-sm font-bold text-white transition-colors hover:brightness-110 disabled:opacity-50 sm:w-auto sm:shrink-0"
                      >
                        {savingRoleId === member.id ? "Saving..." : "Save"}
@@ -250,9 +328,29 @@ export default function MemberDirectoryPage() {
                )}
             </div>
             );
-          })
+          })}
+              </div>
+            </div>
+          ))
         )}
       </div>
+      {members.length >= 100 && (
+        <p className="mt-6 text-xs text-text3">Showing the first 100 members.</p>
+      )}
+
+      <ConfirmDialog
+        open={confirmRoleMember !== null}
+        title={confirmRoleMember ? `Demote ${confirmRoleMember.full_name} to ${toRoleLabel(roleDrafts[confirmRoleMember.id] ?? confirmRoleMember.role)}?` : "Demote this member?"}
+        description={confirmRoleMember ? `${confirmRoleMember.full_name} is currently ${toRoleLabel(confirmRoleMember.role)}. Demoting takes away the access that role carries.` : ""}
+        confirmLabel="Yes, demote"
+        busy={confirmRoleMember !== null && savingRoleId === confirmRoleMember.id}
+        onConfirm={() => {
+          const member = confirmRoleMember;
+          setConfirmRoleMember(null);
+          if (member) void handleRoleSave(member);
+        }}
+        onClose={() => setConfirmRoleMember(null)}
+      />
 
     </div>
   );

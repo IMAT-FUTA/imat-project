@@ -18,8 +18,10 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
+import { formatDistanceToNow } from "date-fns";
 import { useSiteStats } from "@/hooks/useSiteStats";
 import { createSupabaseClient } from "@/lib/supabase/client";
+import { markdownToPlainText } from "@/lib/markdown";
 import {
   ANNOUNCEMENT_CARD_SELECT,
   ANNOUNCEMENT_CARD_SELECT_WITH_PIN,
@@ -39,6 +41,8 @@ type HomeAnnouncement = {
   visibility: "public" | "members_only";
   published_at: string | null;
   image_url: string | null;
+  topic: string | null;
+  excerpt: string | null;
   is_pinned?: boolean | null;
   author: { full_name: string | null } | null;
 };
@@ -233,7 +237,7 @@ export default function Home() {
     <div className="flex w-full flex-col">
       <section className="relative overflow-hidden bg-asphalt text-white">
         <div className="blueprint-grid absolute inset-0 opacity-20" />
-        <div className="relative mx-auto grid min-h-[560px] max-w-7xl items-center gap-10 px-4 py-14 sm:px-6 lg:min-h-[640px] lg:grid-cols-[1.05fr_0.95fr]">
+        <div className="relative mx-auto grid max-w-7xl items-center gap-10 px-4 py-14 sm:px-6 lg:min-h-[640px] lg:grid-cols-[1.05fr_0.95fr]">
           <motion.div
             initial={{ opacity: 0, y: 18 }}
             animate={{ opacity: 1, y: 0 }}
@@ -285,7 +289,7 @@ export default function Home() {
             </div>
 
             <div className="grid grid-cols-2 gap-3">
-              {cards.map((stat, i) => (
+              {cards.map((stat) => (
                 <div
                   key={stat.label}
                   className="rounded-md border border-white/10 bg-black/20 p-4"
@@ -298,25 +302,25 @@ export default function Home() {
                     >
                       <stat.icon size={17} />
                     </span>
-                    <span className="font-mono text-[9px] uppercase tracking-[0.18em] text-slate-500">KPI 0{i + 1}</span>
                   </div>
                   <p className="font-mono text-4xl font-black tabular-nums text-white">{loading ? <span className="skeleton-shimmer inline-block h-9 w-14 rounded" /> : stat.value}</p>
-                  <p className="mt-2 text-[10px] font-bold uppercase tracking-[0.15em] text-slate-400">{stat.label}</p>
+                  {/* Counts are all-time totals. */}
+                  <p className="mt-2 text-[11px] font-bold uppercase tracking-[0.15em] text-slate-400">{stat.label} · all time</p>
                 </div>
               ))}
             </div>
 
             <div className="mt-4 grid gap-2 text-xs text-slate-300 sm:grid-cols-3">
               <div className="rounded border border-white/10 bg-white/[0.06] p-3">
-                <span className="block font-mono text-[9px] uppercase tracking-[0.16em]" style={{ color: "var(--primary)" }}>Input</span>
+                <span className="block font-mono text-[11px] uppercase tracking-[0.16em]" style={{ color: "var(--primary)" }}>Input</span>
                 Public reports
               </div>
               <div className="rounded border border-white/10 bg-white/[0.06] p-3">
-                <span className="block font-mono text-[9px] uppercase tracking-[0.16em]" style={{ color: "var(--warning)" }}>Review</span>
+                <span className="block font-mono text-[11px] uppercase tracking-[0.16em]" style={{ color: "var(--warning)" }}>Review</span>
                 Technical assessment
               </div>
               <div className="rounded border border-white/10 bg-white/[0.06] p-3">
-                <span className="block font-mono text-[9px] uppercase tracking-[0.16em]" style={{ color: "var(--success)" }}>Output</span>
+                <span className="block font-mono text-[11px] uppercase tracking-[0.16em]" style={{ color: "var(--success)" }}>Output</span>
                 Verified closure
               </div>
             </div>
@@ -389,9 +393,6 @@ export default function Home() {
                   Showing {visibleBoard.length} of {filteredBoard.length} record{filteredBoard.length === 1 ? "" : "s"}
                   {filter !== "All" ? ` in ${filter}` : ""}
                 </p>
-                <Link href="/report" className="btn btn-accent btn-sm">
-                  Report a defect <ArrowRight size={15} />
-                </Link>
               </div>
             </>
           )}
@@ -434,18 +435,36 @@ export default function Home() {
                 <Link
                   key={item.id}
                   href={getAnnouncementHref(item.slug ?? item.id)}
-                  className="card card-hover group p-5"
+                  className="card card-hover group overflow-hidden p-0"
                 >
-                  <div className="mb-3 flex items-center justify-between gap-3">
-                    <span className="font-mono text-[10px] font-black uppercase tracking-[0.18em] text-accent">
-                      {item.is_pinned ? "Pinned Broadcast" : item.visibility === "public" ? "Public Broadcast" : "Internal Broadcast"}
-                    </span>
-                    <span className="text-[10px] text-text3">
-                      {item.published_at ? new Date(item.published_at).toLocaleDateString() : ""}
-                    </span>
+                  {item.image_url ? (
+                    // eslint-disable-next-line @next/next/no-img-element
+                    <img src={item.image_url} alt="" className="aspect-video w-full object-cover" />
+                  ) : null}
+                  <div className="p-5">
+                    <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+                      <span className="flex flex-wrap items-center gap-2">
+                        <span className="font-mono text-[10px] font-black uppercase tracking-[0.18em] text-accent">
+                          {item.is_pinned ? "Pinned Broadcast" : item.visibility === "public" ? "Public Broadcast" : "Internal Broadcast"}
+                        </span>
+                        {item.topic ? (
+                          <span className="rounded-full border border-soft bg-bg2 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-text2">
+                            {item.topic}
+                          </span>
+                        ) : null}
+                      </span>
+                      <span className="text-[11px] text-text3">
+                        {item.published_at ? formatDistanceToNow(new Date(item.published_at), { addSuffix: true }) : ""}
+                      </span>
+                    </div>
+                    <h3 className="line-clamp-2 text-lg font-black text-textDefault group-hover:text-accent">{item.title}</h3>
+                    <p className="mt-3 line-clamp-3 text-sm leading-relaxed text-text2">
+                      {item.excerpt?.trim() || markdownToPlainText(item.body).slice(0, 180)}
+                    </p>
+                    {item.author?.full_name ? (
+                      <p className="mt-3 text-xs font-semibold text-text3">By {item.author.full_name}</p>
+                    ) : null}
                   </div>
-                  <h3 className="line-clamp-2 text-lg font-black text-textDefault group-hover:text-accent">{item.title}</h3>
-                  <p className="mt-3 line-clamp-3 text-sm leading-relaxed text-text2">{item.body}</p>
                 </Link>
               ))}
             </div>
@@ -467,8 +486,11 @@ export default function Home() {
           </div>
           <div className="relative">
             {/* Connector: a dashed line across the step numbers on desktop,
-                visible only in the gaps between cards. */}
+                visible only in the gaps between cards. On phones the steps
+                stack, so a vertical dashed line runs down the number
+                column instead. */}
             <div aria-hidden="true" className="absolute left-[12.5%] right-[12.5%] top-9 hidden border-t-2 border-dashed border-borderDark md:block" />
+            <div aria-hidden="true" className="absolute bottom-6 left-[2.6rem] top-6 border-l-2 border-dashed border-borderDark md:hidden" />
             <div className="relative grid gap-4 md:grid-cols-4">
               <StatusStep index={1} icon={Camera} label="Report" text="Students submit structured defect data, photos, GPS, category, and severity." tone="var(--danger)" />
               <StatusStep index={2} icon={FileText} label="Verify" text="Field and technical officers assess the defect and validate the record." tone="var(--warning)" />

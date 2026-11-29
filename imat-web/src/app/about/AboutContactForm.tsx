@@ -70,7 +70,10 @@ export default function AboutContactForm() {
         </p>
       </div>
 
-      <form onSubmit={onSubmit} className="grid grid-cols-1 gap-4 sm:grid-cols-2" noValidate>
+      {/* Native browser validation is on (no noValidate): an empty or
+          too-short field is flagged inline on that field and focused,
+          instead of failing server-side with one generic toast. */}
+      <form onSubmit={onSubmit} className="grid grid-cols-1 gap-4 sm:grid-cols-2">
         <div className="sm:col-span-1">
           <label htmlFor="contact-name" className="mb-1.5 block text-xs font-semibold uppercase tracking-[0.12em] text-text3">
             Full Name
@@ -148,9 +151,14 @@ export default function AboutContactForm() {
         </div>
 
         <div className="sm:col-span-2">
-          <label htmlFor="contact-message" className="mb-1.5 block text-xs font-semibold uppercase tracking-[0.12em] text-text3">
-            Message
-          </label>
+          <div className="mb-1.5 flex items-baseline justify-between gap-2">
+            <label htmlFor="contact-message" className="block text-xs font-semibold uppercase tracking-[0.12em] text-text3">
+              Message
+            </label>
+            <span className="text-[11px] text-text3" aria-live="polite">
+              {form.message.length}/2000
+            </span>
+          </div>
           <textarea
             id="contact-message"
             value={form.message}

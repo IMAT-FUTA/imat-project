@@ -12,6 +12,7 @@ export default function PrivacyPage() {
   return (
     <LegalPage
       title="Privacy Policy"
+      lastUpdated="28 November 2026"
       intro="The Infrastructure Maintenance Awareness Team (IMAT), FUTA, collects only the information it needs to run membership and campus infrastructure reporting."
     >
       <section>
@@ -41,7 +42,7 @@ export default function PrivacyPage() {
         <h2>Your choices</h2>
         <p>
           You can ask for your personal information to be corrected or removed by contacting the team through
-          the contact form on the About page. Removing a member account also removes that member&apos;s access
+          the <a href="/about" className="font-semibold text-primary underline underline-offset-2">contact form on the About page</a>. Removing a member account also removes that member&apos;s access
           to the member portal.
         </p>
       </section>

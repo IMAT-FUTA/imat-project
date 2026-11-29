@@ -2,10 +2,12 @@
 
 import { useEffect, useState } from "react";
 import { createSupabaseClient } from "@/lib/supabase/client";
-import { FileText, Download, Plus, Loader2 } from "lucide-react";
+import { FileText, Eye, Plus, Loader2, Search } from "lucide-react";
 import Link from "next/link";
 import { format, formatDistanceToNow } from "date-fns";
 import { Breadcrumbs } from "@/components/layout/Breadcrumbs";
+import FilterChips from "@/components/list/FilterChips";
+import EmptyState from "@/components/ui/EmptyState";
 
 type ReportRecord = {
   id: string;
@@ -21,6 +23,8 @@ type ReportRecord = {
 export default function ReportsMasterlist() {
   const [reports, setReports] = useState<ReportRecord[]>([]);
   const [loading, setLoading] = useState(true);
+  const [query, setQuery] = useState("");
+  const [activeStatus, setActiveStatus] = useState("all");
 
   useEffect(() => {
     const fetchReports = async () => {
@@ -69,18 +73,63 @@ export default function ReportsMasterlist() {
       {loading ? (
         <div className="glass-panel rounded-xl p-8 text-center">
           <Loader2 size={28} className="mx-auto mb-3 animate-spin text-primary" />
-          <p className="font-mono text-text3">Compiling report indices...</p>
-          <p className="mt-1 text-sm text-text3">Loading…</p>
+          <p className="text-sm text-text3">Loading reports…</p>
         </div>
       ) : reports.length === 0 ? (
-        <div className="glass-panel rounded-xl p-8 text-center font-mono text-text3">
-          NO REPORTS GENERATED YET
-        </div>
+        <EmptyState
+          title="No reports yet"
+          body="Generate your first assessment report for the Works Department — pick a period and the defects inside it are compiled into a PDF."
+          action={
+            <Link href="/dashboard/reports/new" className="inline-block rounded-lg border border-primary bg-primary/10 px-4 py-2 text-sm font-semibold text-primary hover:bg-primary/15">
+              Generate a report
+            </Link>
+          }
+        />
       ) : (
+      <>
+      <p className="mb-4 text-sm text-text3">
+        {reports.length} report{reports.length === 1 ? "" : "s"} in the masterlist.
+      </p>
+      <div className="mb-4">
+        <FilterChips
+          chips={[
+            { id: "all", label: "All", count: reports.length },
+            { id: "published", label: "Published", count: reports.filter((r) => r.status === "published").length },
+            { id: "draft", label: "Draft", count: reports.filter((r) => r.status !== "published").length },
+          ]}
+          activeId={activeStatus}
+          onChange={setActiveStatus}
+          ariaLabel="Filter reports by status"
+        />
+      </div>
+      <div className="relative mb-4">
+        <Search size={16} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-text3" />
+        <input
+          type="search"
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+          placeholder="Search by title or author…"
+          aria-label="Search reports by title or author"
+          className="w-full rounded-lg border border-soft bg-bg p-3 pl-9 text-textDefault placeholder-text3 focus:border-primary focus:outline-none"
+        />
+      </div>
+      {(() => {
+        const q = query.trim().toLowerCase();
+        const filtered = reports.filter((r) => {
+          if (activeStatus !== "all" && (activeStatus === "published" ? r.status !== "published" : r.status === "published")) return false;
+          if (!q) return true;
+          return r.title.toLowerCase().includes(q) || (r.authored_by?.full_name ?? "").toLowerCase().includes(q);
+        });
+        if (filtered.length === 0) {
+          return (
+            <EmptyState title="No reports match these filters" body="Try a different search or status." />
+          );
+        }
+        return (
       <>
       {/* Desktop: table. Phones: stacked cards. */}
       <div className="glass-panel overflow-x-auto rounded-xl hidden md:block">
-        <table className="w-full text-left border-collapse min-w-[800px]">
+        <table className="w-full text-left border-collapse min-w-[720px]">
           <thead>
             <tr className="bg-bg border-b border-soft font-mono text-[10px] uppercase text-text3 tracking-wider">
               <th className="p-4 font-medium">Report Details</th>
@@ -92,14 +141,15 @@ export default function ReportsMasterlist() {
             </tr>
           </thead>
           <tbody className="divide-y divide-borderDark/50 text-sm text-textDefault">
-            {reports.map(report => (
+            {filtered.map(report => (
                 <tr key={report.id} className="hover:bg-bg/50 transition-colors">
                   <td className="p-4">
                     <div className="font-bold text-textDefault">{report.title}</div>
                     <div className="text-[10px] text-text3 mt-1 uppercase">{formatDistanceToNow(new Date(report.created_at))} ago</div>
                   </td>
-                  <td className="p-4 text-text2 font-mono text-xs">
-                    {report.period_start} TO {report.period_end}
+                  <td className="p-4 text-text2 text-xs">
+                    {format(new Date(report.period_start), "MMM d, yyyy")} –{" "}
+                    {format(new Date(report.period_end), "MMM d, yyyy")}
                   </td>
                   <td className="p-4 text-text2">
                     {report.authored_by?.full_name || "Unknown Author"}
@@ -116,7 +166,7 @@ export default function ReportsMasterlist() {
                   </td>
                   <td className="p-4 text-right">
                     <Link href={`/dashboard/reports/${report.id}`} className="text-xs text-primary hover:text-primary dark:hover:text-primary font-bold underline flex items-center justify-end gap-1">
-                       <Download size={14}/> Download PDF
+                       <Eye size={14}/> View report
                     </Link>
                   </td>
                 </tr>
@@ -126,7 +176,7 @@ export default function ReportsMasterlist() {
       </div>
 
       <div className="space-y-4 md:hidden">
-        {reports.map((report) => (
+        {filtered.map((report) => (
           <article key={report.id} className="glass-panel rounded-xl p-4">
             <div className="flex flex-wrap items-start justify-between gap-2">
               <h2 className="min-w-0 flex-1 text-base font-bold leading-snug text-textDefault">
@@ -138,24 +188,24 @@ export default function ReportsMasterlist() {
                 <span className="bg-warningDim text-warning border border-warning/30 px-2 py-0.5 rounded font-bold font-mono text-xs">DRAFT</span>
               )}
             </div>
-            <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-xs text-text2">
-              <span>
-                {format(new Date(report.period_start), "MMM d, yyyy")} –{" "}
-                {format(new Date(report.period_end), "MMM d, yyyy")}
-              </span>
-              <span>{report.authored_by?.full_name || "Unknown Author"}</span>
-              <span>{report.defects_included.length} incidents</span>
-              <span>{formatDistanceToNow(new Date(report.created_at))} ago</span>
-            </div>
+            <dl className="mt-3 space-y-1 text-xs text-text2">
+              <div className="flex gap-2"><dt className="w-16 shrink-0 font-semibold text-text3">Period</dt><dd>{format(new Date(report.period_start), "MMM d, yyyy")} – {format(new Date(report.period_end), "MMM d, yyyy")}</dd></div>
+              <div className="flex gap-2"><dt className="w-16 shrink-0 font-semibold text-text3">Author</dt><dd>{report.authored_by?.full_name || "Unknown Author"}</dd></div>
+              <div className="flex gap-2"><dt className="w-16 shrink-0 font-semibold text-text3">Defects</dt><dd>{report.defects_included.length} incidents</dd></div>
+              <div className="flex gap-2"><dt className="w-16 shrink-0 font-semibold text-text3">Created</dt><dd>{format(new Date(report.created_at), "MMM d, yyyy")}</dd></div>
+            </dl>
             <Link
               href={`/dashboard/reports/${report.id}`}
               className="btn btn-outline mt-4 w-full"
             >
-              <Download size={14} /> Download PDF
+              <Eye size={14} /> View report
             </Link>
           </article>
         ))}
       </div>
+      </>
+        );
+      })()}
       </>
       )}
     </div>

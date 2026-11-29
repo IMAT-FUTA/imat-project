@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { createSupabaseClient } from "@/lib/supabase/client";
 import { canEditContent } from "@/lib/access";
 import {
@@ -14,8 +14,10 @@ import { Breadcrumbs } from "@/components/layout/Breadcrumbs";
 import { format } from "date-fns";
 import Image from "next/image";
 import Link from "next/link";
-import { ArrowRight, Calendar, Megaphone, Play } from "lucide-react";
+import { ArrowRight, Calendar, Megaphone, Play, Search } from "lucide-react";
 import NewsroomNotificationSettings from "./NewsroomNotificationSettings";
+import FilterChips from "@/components/list/FilterChips";
+import EmptyState from "@/components/ui/EmptyState";
 import NotificationsHistoryPanel from "./NotificationsHistoryPanel";
 import { markdownToPlainText } from "@/lib/markdown";
 
@@ -46,8 +48,11 @@ function normalizeAnnouncements(items: RawAnnouncement[]): Announcement[] {
 export default function NewsroomClient() {
   const [newsItems, setNewsItems] = useState<Announcement[]>([]);
   const [role, setRole] = useState<string | null>(null);
+  const [roleLoaded, setRoleLoaded] = useState(false);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
+  const [query, setQuery] = useState("");
+  const [activeTopic, setActiveTopic] = useState("All");
 
   useEffect(() => {
     let cancelled = false;
@@ -67,6 +72,7 @@ export default function NewsroomClient() {
           setRole(profile?.role ?? null);
         }
       }
+      if (!cancelled) setRoleLoaded(true);
 
       const announcementQuery = supabase
         .from("announcements")
@@ -115,25 +121,51 @@ export default function NewsroomClient() {
     };
   }, []);
 
+  const topics = useMemo(
+    () => ["All", ...Array.from(new Set(newsItems.map((item) => item.topic).filter((t): t is string => Boolean(t))))],
+    [newsItems],
+  );
+  const topicCounts = useMemo(() => {
+    const counts: Record<string, number> = { All: newsItems.length };
+    for (const item of newsItems) {
+      if (item.topic) counts[item.topic] = (counts[item.topic] ?? 0) + 1;
+    }
+    return counts;
+  }, [newsItems]);
+  const visibleItems = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    return newsItems.filter((item) => {
+      if (activeTopic !== "All" && item.topic !== activeTopic) return false;
+      if (!q) return true;
+      return `${item.title} ${item.excerpt ?? ""} ${markdownToPlainText(item.body)} ${item.author?.full_name ?? ""}`
+        .toLowerCase()
+        .includes(q);
+    });
+  }, [newsItems, query, activeTopic]);
+
   return (
     <div className="relative min-h-screen">
       <div className="mx-auto max-w-7xl border-b border-borderDark px-4 py-6 sm:px-6">
         <Breadcrumbs className="mb-4" />
       </div>
 
-      <div className="border-b border-borderDark py-16 sm:py-20">
+      <div className="border-b border-borderDark py-10 sm:py-20">
         <div className="mx-auto max-w-7xl px-4 sm:px-6">
-          <div className="glass-panel space-y-6 rounded-xl px-6 py-8 sm:px-8 sm:py-10">
+          <div className="glass-panel space-y-6 rounded-xl px-5 py-6 sm:px-8 sm:py-10">
             <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
               <div className="inline-flex w-fit items-center gap-2 rounded-full border border-primary/20 bg-primary/10 px-3 py-1 font-mono text-sm uppercase tracking-wider text-primary">
                 <Megaphone size={16} /> Official Broadcasts
               </div>
               <div className="flex flex-wrap items-center gap-3">
-                {canEditContent(role) && (
+                {!roleLoaded ? (
+                  <span aria-hidden className="invisible inline-flex items-center gap-2 rounded-full border px-4 py-2 text-xs font-semibold sm:text-sm">
+                    Manage broadcasts
+                  </span>
+                ) : canEditContent(role) ? (
                   <Link href="/dashboard/news" className="inline-flex items-center gap-2 rounded-full border border-borderDark bg-bg2 px-4 py-2 text-xs font-semibold text-textDefault transition-colors hover:border-primary hover:text-primary sm:text-sm">
                     Manage broadcasts
                   </Link>
-                )}
+                ) : null}
                 <NewsroomNotificationSettings />
               </div>
             </div>
@@ -147,7 +179,34 @@ export default function NewsroomClient() {
         </div>
       </div>
 
-      <div className="mx-auto max-w-7xl px-4 py-16 sm:px-6">
+      <div className="mx-auto max-w-7xl px-4 pb-24 pt-10 sm:px-6 sm:pt-16">
+        {!loading && !loadError && newsItems.length > 0 && (
+          <div className="mb-8 space-y-4">
+            <div className="relative">
+              <Search size={16} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-text3" />
+              <input
+                type="search"
+                value={query}
+                onChange={(event) => setQuery(event.target.value)}
+                placeholder="Search broadcasts by title, text, or author…"
+                aria-label="Search broadcasts"
+                className="w-full rounded-lg border border-soft bg-bg2 p-3 pl-9 text-textDefault placeholder-text3 focus:border-primary focus:outline-none"
+              />
+            </div>
+            {topics.length > 1 && (
+              <FilterChips
+                chips={topics.map((topic) => ({
+                  id: topic,
+                  label: topic,
+                  count: topicCounts[topic] ?? 0,
+                }))}
+                activeId={activeTopic}
+                onChange={setActiveTopic}
+                ariaLabel="Filter broadcasts by topic"
+              />
+            )}
+          </div>
+        )}
         {loading ? (
           <div className="grid grid-cols-1 gap-8 md:grid-cols-2 lg:grid-cols-3">
             {Array.from({ length: 6 }).map((_, index) => (
@@ -158,7 +217,14 @@ export default function NewsroomClient() {
           <div className="glass-panel rounded-xl border border-borderDark border-dashed py-12 text-center">
             <Megaphone size={40} className="mx-auto mb-4 text-borderLit" />
             <h3 className="mb-2 text-xl font-bold text-textDefault">Unable to load broadcasts</h3>
-            <p className="mx-auto max-w-sm text-sm text-text3">{loadError}</p>
+            <p className="mx-auto max-w-sm text-sm text-text3">Something went wrong while loading the newsroom. Check your connection and try again.</p>
+            <button
+              type="button"
+              onClick={() => window.location.reload()}
+              className="mt-4 rounded-lg bg-primary px-4 py-2 text-sm font-semibold text-white hover:brightness-110 transition-colors"
+            >
+              Try again
+            </button>
           </div>
         ) : newsItems.length === 0 ? (
           <div className="glass-panel rounded-xl border border-borderDark border-dashed py-12 text-center">
@@ -166,9 +232,27 @@ export default function NewsroomClient() {
             <h3 className="mb-2 text-xl font-bold text-textDefault">No active broadcasts</h3>
             <p className="mx-auto max-w-sm text-sm text-text3">Check back later for official announcements and structural health campaign updates.</p>
           </div>
+        ) : visibleItems.length === 0 ? (
+          <EmptyState
+            icon={Search}
+            title="No broadcasts match"
+            body="Try a different search or topic."
+            action={
+              <button
+                type="button"
+                onClick={() => {
+                  setQuery("");
+                  setActiveTopic("All");
+                }}
+                className="text-sm font-semibold text-primary hover:underline"
+              >
+                Clear filters
+              </button>
+            }
+          />
         ) : (
           <div className="grid grid-cols-1 gap-8 md:grid-cols-2 lg:grid-cols-3">
-            {newsItems.map((item) => {
+            {visibleItems.map((item) => {
               const authorName = item.author?.full_name ?? "IMAT Official";
               return (
                 <Link
@@ -180,19 +264,20 @@ export default function NewsroomClient() {
                     {item.image_url ? (
                       <Image
                         src={item.image_url.includes("res.cloudinary.com") ? optimizeCloudinaryUrl(item.image_url) : item.image_url}
-                        alt={item.title}
+                        alt={`Cover photo for ${item.title}`}
                         fill
                         unoptimized
                         sizes="(max-width: 768px) 100vw, (max-width: 1200px) 50vw, 33vw"
                         className="object-cover transition-transform duration-500 group-hover:scale-105"
                       />
                     ) : (
-                      <div className="flex h-full w-full items-center justify-center bg-bg3 text-text3">
+                      <div className="flex h-full w-full flex-col items-center justify-center gap-2 bg-bg3 text-text3">
                         <Megaphone size={28} />
+                        <span className="text-xs font-mono uppercase tracking-wider">No cover image</span>
                       </div>
                     )}
                   </div>
-                  <div className="flex h-full flex-col bg-bg2 p-8">
+                  <div className="flex h-full flex-col bg-bg2 p-5 sm:p-8">
                     <div className="mb-4 flex items-center gap-2 font-mono text-[10px] uppercase tracking-widest text-text3">
                       <Calendar size={14} />
                       {format(new Date(item.published_at), "MMM d, yyyy")}
@@ -204,28 +289,26 @@ export default function NewsroomClient() {
 
                     <div className="mb-4 flex flex-wrap items-center gap-2">
                       {item.topic && (
-                        <div className="inline-flex w-fit items-center rounded-full border border-accent/40 bg-accent/10 px-2.5 py-1 font-mono text-[10px] uppercase tracking-wider text-accent">
+                        <span className="inline-flex w-fit items-center rounded-full border border-accent/40 bg-accent/10 px-2.5 py-1 font-mono text-[10px] uppercase tracking-wider text-accent">
                           {item.topic}
-                        </div>
+                        </span>
                       )}
                       {item.video_url && (
-                        <div className="inline-flex w-fit items-center gap-1 rounded-full border border-primary/40 bg-primary/10 px-2.5 py-1 font-mono text-[10px] uppercase tracking-wider text-primary">
+                        <span className="inline-flex w-fit items-center gap-1 rounded-full border border-primary/40 bg-primary/10 px-2.5 py-1 font-mono text-[10px] uppercase tracking-wider text-primary">
                           <Play size={12} /> Video
-                        </div>
+                        </span>
+                      )}
+                      {item.visibility === "members_only" && (
+                        <span className="inline-flex w-fit items-center rounded-full border border-warning/40 bg-warning/10 px-2.5 py-1 font-mono text-[10px] uppercase tracking-wider text-warning">
+                          Members Only
+                        </span>
+                      )}
+                      {item.is_pinned && (
+                        <span className="inline-flex w-fit items-center rounded-full border border-accent/40 bg-accent/10 px-2.5 py-1 font-mono text-[10px] uppercase tracking-wider text-accent">
+                          Pinned
+                        </span>
                       )}
                     </div>
-
-                    {item.visibility === "members_only" && (
-                      <div className="mb-4 inline-flex w-fit items-center rounded-full border border-warning/40 bg-warning/10 px-2.5 py-1 font-mono text-[10px] uppercase tracking-wider text-warning">
-                        Members Only
-                      </div>
-                    )}
-
-                    {item.is_pinned && (
-                      <div className="mb-4 inline-flex w-fit items-center rounded-full border border-accent/40 bg-accent/10 px-2.5 py-1 font-mono text-[10px] uppercase tracking-wider text-accent">
-                        Pinned
-                      </div>
-                    )}
 
                     <p className="mb-8 line-clamp-3 flex-grow text-sm text-text2">
                       {item.excerpt?.trim() || markdownToPlainText(item.body).slice(0, 180) || item.title}
@@ -233,7 +316,7 @@ export default function NewsroomClient() {
 
                     <div className="mt-auto flex items-center justify-between border-t border-borderDark pt-6">
                       <div className="text-xs font-medium text-text3">By {authorName}</div>
-                      <div className="-translate-x-4 flex items-center gap-1 text-sm font-bold text-primary opacity-0 transition-all duration-300 group-hover:translate-x-0 group-hover:opacity-100">
+                      <div className="flex items-center gap-1 text-sm font-bold text-primary transition-all duration-300 group-hover:translate-x-1">
                         Read <ArrowRight size={16} />
                       </div>
                     </div>

@@ -12,6 +12,7 @@ export default function CookiesPage() {
   return (
     <LegalPage
       title="Cookie Policy"
+      lastUpdated="28 November 2026"
       intro="This site uses a small number of cookies and browser storage entries, only to keep you signed in and remember your preferences."
     >
       <section>
@@ -31,15 +32,15 @@ export default function CookiesPage() {
       <section>
         <h2>Analytics</h2>
         <p>
-          We use privacy-friendly analytics to see which pages are visited and whether the site is performing
+          We use Vercel Analytics to see which pages are visited and whether the site is performing
           well. These do not identify you personally and are not used for advertising.
         </p>
       </section>
       <section>
         <h2>Third parties</h2>
         <p>
-          Embedded services on the site — such as the spam check on public forms and the photo uploader — may
-          set their own cookies under their own policies. We do not run advertising cookies.
+          Embedded services on the site — Cloudflare Turnstile (the spam check on public forms) and
+          Cloudinary (the photo uploader) — may set their own cookies under their own policies. We do not run advertising cookies.
         </p>
       </section>
       <section>

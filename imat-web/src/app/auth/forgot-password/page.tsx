@@ -63,20 +63,32 @@ export default function ForgotPasswordPage() {
         {isSent ? (
           <div className="glass-panel rounded-xl p-8 space-y-6 text-center">
             <p className="text-sm text-textDefault">{GENERIC_SUCCESS}</p>
-            <p className="text-sm text-text2">Check your inbox (and spam folder) for the reset link. The link expires after a short time.</p>
-            <Link href="/login" className="inline-block px-8 py-4 bg-primary text-white font-bold rounded-lg hover:brightness-110 transition-colors">
-              Back to Login
-            </Link>
+            <p className="text-sm text-text2">Check your inbox (and spam folder) for the reset link. The link is valid for 24 hours.</p>
+            <div className="flex flex-col gap-3">
+              <button
+                type="button"
+                onClick={() => setIsSent(false)}
+                className="w-full rounded-lg border border-soft bg-bg px-4 py-3 text-sm font-semibold text-textDefault transition-colors hover:border-primary hover:text-primary"
+              >
+                Didn&apos;t get it? Try again
+              </button>
+              <Link href="/login" className="inline-block px-8 py-4 bg-primary text-white font-bold rounded-lg hover:brightness-110 transition-colors">
+                Back to Login
+              </Link>
+            </div>
           </div>
         ) : (
           <form onSubmit={handleSubmit} className="glass-panel rounded-xl p-8 space-y-6">
             <div>
-              <label className="block text-sm font-bold text-textDefault mb-2">School Email Address</label>
+              {/* Accounts use the email the member applied with (a
+                  personal address) — not a school address. */}
+              <label htmlFor="forgot-email" className="block text-sm font-bold text-textDefault mb-2">Email Address</label>
               <input
+                id="forgot-email"
                 type="email"
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
-                placeholder="e.g. officer@futa.edu.ng"
+                placeholder="The email address you applied with"
                 required
                 autoComplete="email"
                 className="field"

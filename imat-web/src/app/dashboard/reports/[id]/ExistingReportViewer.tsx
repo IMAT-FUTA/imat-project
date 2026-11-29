@@ -5,16 +5,14 @@ import { createSupabaseClient } from "@/lib/supabase/client";
 import { FileText, Download, Loader2 } from "lucide-react";
 import { PDFViewer, PDFDownloadLink } from "@react-pdf/renderer";
 import { ReportDocument } from "@/components/pdf/ReportDocument";
-import { Breadcrumbs } from "@/components/layout/Breadcrumbs";
+import Link from "next/link";
+import { format } from "date-fns";
 
-function isMobileLikeDevice() {
-  if (typeof navigator === "undefined") return false;
-
-  const mobileUserAgent = /Android|iPhone|iPad|iPod|IEMobile|Mobile/i.test(navigator.userAgent);
-  const hasTouch = navigator.maxTouchPoints > 1;
-  const isTouchMac = navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1;
-
-  return mobileUserAgent || hasTouch || isTouchMac;
+// The inline PDF preview needs a wide viewport — touch alone does not make
+// a device "mobile" (a touch laptop still previews fine).
+function isNarrowViewport() {
+  if (typeof window === "undefined") return false;
+  return window.innerWidth < 1024;
 }
 
 type DbDefect = {
@@ -52,22 +50,25 @@ type ReportConfig = {
   title: string;
   period_start: string;
   period_end: string;
+  status: string;
+  created_at: string;
   authored_by: { full_name: string } | null;
+  summary_stats: { defects?: Defect[] } | null;
 };
 
 export default function ExistingReportViewer({ reportId }: { reportId: string }) {
   const [defects, setDefects] = useState<Defect[]>([]);
   const [reportConfig, setReportConfig] = useState<ReportConfig | null>(null);
   const [loading, setLoading] = useState(true);
-  const [isMobile, setIsMobile] = useState(false);
+  const [isNarrow, setIsNarrow] = useState(false);
 
   useEffect(() => {
-    const updateDeviceState = () => {
-      setIsMobile(isMobileLikeDevice());
+    const updateViewport = () => {
+      setIsNarrow(isNarrowViewport());
     };
 
-    updateDeviceState();
-    window.addEventListener("resize", updateDeviceState);
+    updateViewport();
+    window.addEventListener("resize", updateViewport);
 
     const fetchReportData = async () => {
       const supabase = createSupabaseClient();
@@ -83,17 +84,23 @@ export default function ExistingReportViewer({ reportId }: { reportId: string })
 
       if (report && !error) {
          setReportConfig(report);
-         
-         if (report.defects_included && report.defects_included.length > 0) {
+
+         // Prefer the snapshot frozen at publish time, so the archive never
+         // changes when a defect is later edited or deleted. Reports saved
+         // before snapshots existed fall back to live rows.
+         const snapshot = (report.summary_stats as { defects?: Defect[] } | null)?.defects;
+         if (snapshot && snapshot.length > 0) {
+            setDefects(snapshot);
+         } else if (report.defects_included && report.defects_included.length > 0) {
             const { data: dData } = await supabase
               .from("defects")
               .select(`
-                id, title, description, category, severity, status, photos, 
+                id, title, description, category, severity, status, photos,
                 campus_zones(name)
               `)
               .in("id", report.defects_included)
               .order("severity", { ascending: false });
-              
+
             setDefects((dData as DbDefect[] || []).map(normalizeDefect));
          }
       }
@@ -101,7 +108,7 @@ export default function ExistingReportViewer({ reportId }: { reportId: string })
     };
 
     fetchReportData();
-    return () => window.removeEventListener("resize", updateDeviceState);
+    return () => window.removeEventListener("resize", updateViewport);
   }, [reportId]);
 
   if (loading) {
@@ -109,48 +116,86 @@ export default function ExistingReportViewer({ reportId }: { reportId: string })
   }
 
   if (!reportConfig) {
-     return <div className="p-12 text-center text-danger font-mono border border-danger/20 rounded-xl">Report Not Found.</div>;
+     return (
+       <div className="mx-auto max-w-2xl p-12 text-center">
+         <h1 className="text-xl font-bold text-textDefault">Report not found</h1>
+         <p className="mt-2 text-sm text-text2">This report may have been deleted, or the link is wrong.</p>
+         <Link href="/dashboard/reports" className="mt-4 inline-block rounded-lg border border-primary bg-primary/10 px-4 py-2 text-sm font-semibold text-primary hover:bg-primary/15">
+           Back to reports
+         </Link>
+       </div>
+     );
   }
 
   return (
     <div className="max-w-7xl mx-auto animate-in fade-in duration-500 pb-20">
-      <Breadcrumbs className="mb-8" />
-      
       <div className="mb-8 flex flex-col md:flex-row justify-between md:items-end gap-4">
         <div>
           <h1 className="text-3xl font-bold text-textDefault flex items-center gap-3">
             <FileText className="text-primary"/> {reportConfig.title}
           </h1>
-          <p className="text-text2 mt-2 font-mono text-sm uppercase">
-            {reportConfig.period_start} TO {reportConfig.period_end} • BY {reportConfig.authored_by?.full_name || "SYSTEM"}
+          <p className="mt-2 text-sm text-text2">
+            {format(new Date(reportConfig.period_start), "MMM d, yyyy")} –{" "}
+            {format(new Date(reportConfig.period_end), "MMM d, yyyy")} · by{" "}
+            {reportConfig.authored_by?.full_name || "Unknown author"} ·{" "}
+            {defects.length} defect{defects.length === 1 ? "" : "s"} included
+          </p>
+          <p className="mt-2">
+            {reportConfig.status === "published" ? (
+              <span className="bg-success/20 text-success border border-success/30 px-2 py-0.5 rounded font-bold font-mono text-xs">PUBLISHED</span>
+            ) : (
+              <span className="bg-warningDim text-warning border border-warning/30 px-2 py-0.5 rounded font-bold font-mono text-xs">DRAFT</span>
+            )}
+            <span className="ml-3 text-xs text-text3">
+              Created {format(new Date(reportConfig.created_at), "MMM d, yyyy")}
+            </span>
           </p>
         </div>
 
         <PDFDownloadLink
-          document={<ReportDocument 
-             title={reportConfig.title} 
-             periodStart={reportConfig.period_start} 
-             periodEnd={reportConfig.period_end} 
-             authorName={reportConfig.authored_by?.full_name || "IMAT"} 
-             defects={defects} 
+          document={<ReportDocument
+             title={reportConfig.title}
+             periodStart={reportConfig.period_start}
+             periodEnd={reportConfig.period_end}
+             authorName={reportConfig.authored_by?.full_name || "IMAT"}
+             defects={defects}
           />}
           fileName={`IMAT_Report_${reportConfig.period_end}.pdf`}
-          className="px-6 py-3 bg-primary hover:brightness-110 text-white font-bold text-sm rounded-lg transition-colors flex justify-center items-center gap-2"
+          className="hidden px-6 py-3 bg-primary hover:brightness-110 text-white font-bold text-sm rounded-lg transition-colors lg:flex justify-center items-center gap-2"
         >
           {({ loading }) => (loading ? <span>Rendering...</span> : <><Download size={16}/> Download PDF</>)}
         </PDFDownloadLink>
       </div>
+
+      {defects.length > 0 && (
+        <div className="mb-6 rounded-xl border border-soft bg-bg2 p-5">
+          <h2 className="text-sm font-bold uppercase tracking-wider text-textDefault">
+            Defects in this report ({defects.length})
+          </h2>
+          <ul className="mt-3 space-y-2">
+            {defects.map((defect) => (
+              <li key={defect.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
+                <Link href={`/dashboard/defects/${defect.id}`} className="font-semibold text-primary hover:underline">
+                  {defect.title}
+                </Link>
+                <span className="font-mono text-xs text-text3">{defect.id}</span>
+                <span className="text-xs text-text3">{defect.status.replace(/_/g, " ")}</span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
 
       <div className="bg-bg2 border border-soft rounded-xl overflow-hidden min-h-[420px] md:h-[800px] flex flex-col">
          <div className="p-3 bg-bg border-b border-soft flex items-center justify-between">
            <div className="text-xs font-mono text-text3">Read-only Archive Viewer</div>
          </div>
 
-         {isMobile ? (
+         {isNarrow ? (
            <div className="flex-grow bg-bg flex items-center justify-center p-6 text-center">
              <div className="max-w-md space-y-4">
-               <div className="text-sm font-bold text-textDefault">Inline preview is disabled on mobile.</div>
-               <p className="text-sm text-text2">Open the report on desktop for preview, or download the PDF below.</p>
+               <div className="text-sm font-bold text-textDefault">Inline preview is not available on narrow screens.</div>
+               <p className="text-sm text-text2">Open the report on a wider screen for preview, or download the PDF below.</p>
                <PDFDownloadLink
                  document={<ReportDocument 
                     title={reportConfig.title} 

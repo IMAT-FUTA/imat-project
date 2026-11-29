@@ -7,6 +7,7 @@ import { toast } from "react-hot-toast";
 import { Breadcrumbs } from "@/components/layout/Breadcrumbs";
 import { sanitizeMultilineText, sanitizePlainText, sanitizeEmail, sanitizePhoneNumber, sanitizeNumericText } from "@/lib/inputSanitizer";
 import TurnstileWidget from "@/components/security/TurnstileWidget";
+import ConfirmDialog from "@/components/ui/ConfirmDialog";
 import { TURNSTILE_DEV_BYPASS_TOKEN, isTurnstileDevBypassEnabled } from "@/lib/turnstile";
 
 const APPLY_DRAFT_STORAGE_KEY = "imat_apply_form_draft_v1";
@@ -61,6 +62,9 @@ function buildDraftPayload(formDataObj: FormData): Record<string, DraftValue> {
 export default function ApplyPage() {
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [submitSuccess, setSubmitSuccess] = useState(false);
+  const [reference, setReference] = useState("");
+  const [confirmResetOpen, setConfirmResetOpen] = useState(false);
+  const [turnstileKey, setTurnstileKey] = useState(0);
   const [turnstileToken, setTurnstileToken] = useState("");
   const [honeypot, setHoneypot] = useState("");
   const formRef = useRef<HTMLFormElement | null>(null);
@@ -169,7 +173,10 @@ export default function ApplyPage() {
       cgpa: sanitizePlainText(getVal("cgpa"), 8),
       graduationYear: sanitizeNumericText(getVal("graduationYear"), 4),
       leadership: sanitizePlainText(getVal("leadership"), 10),
-      leadershipDetail: sanitizeMultilineText(getVal("leadershipDetailsText"), 1000),
+      // Only keep the detail text when the applicant actually answered
+      // Yes — the field stays mounted (hidden) when they switch to No,
+      // so a stale detail must not be submitted.
+      leadershipDetail: getVal("leadership") === "Yes" ? sanitizeMultilineText(getVal("leadershipDetailsText"), 1000) : "",
       workingGroups: getMultiple("workingGroups"),
       positions: getMultiple("positions"),
       skills: getMultiple("skills"),
@@ -209,6 +216,7 @@ export default function ApplyPage() {
       }
 
       clearDraft();
+      setReference(typeof responseData?.reference === "string" ? responseData.reference : "");
       setSubmitSuccess(true);
       toast.success("Application successfully submitted!");
     } catch (error) {
@@ -225,8 +233,19 @@ export default function ApplyPage() {
        <div className="mx-auto max-w-xl px-4 py-16 text-center sm:px-6 sm:py-20">
          <CheckCircle2 size={64} className="text-success mx-auto mb-6" />
          <h1 className="text-3xl font-black text-textDefault mb-4">Application Submitted!</h1>
-         <p className="text-text2 mb-8">
+         <p className="text-text2 mb-4">
            Thank you for applying to join IMAT-FUTA. Your responses have been recorded and sent successfully!
+         </p>
+         {reference ? (
+           <p className="mb-4 rounded-lg border border-soft bg-bg2 px-4 py-3 text-sm text-textDefault">
+             Your reference number: <span className="font-mono font-bold">{reference}</span>
+             <span className="block text-xs text-text3">Keep it — quote it if you ever ask about your application.</span>
+           </p>
+         ) : null}
+         <p className="text-text2 mb-8 text-sm leading-relaxed">
+           What happens next: the board reviews your application and emails you the decision at the address
+           you applied with. If you are accepted, you will get an invite link to set your password — the
+           link is valid for 24 hours.
          </p>
          <Link href="/" className="px-8 py-4 bg-primary text-white font-bold rounded-lg hover:brightness-110 transition-colors">
            Return Home
@@ -267,6 +286,7 @@ export default function ApplyPage() {
           setSelectedLevel("");
           setHasLeadership("");
           setTurnstileToken("");
+          setTurnstileKey((k) => k + 1);
           setHoneypot("");
         }}
         className="glass-panel space-y-12 overflow-hidden rounded-xl p-6 md:p-10"
@@ -286,13 +306,13 @@ export default function ApplyPage() {
           <h2 className="rounded-lg border border-primary/25 bg-primary/10 px-4 py-2.5 text-base font-black uppercase tracking-wide text-primary mb-6">Section A: Personal Information</h2>
           <div className="space-y-6">
             <div>
-              <label className="block font-bold text-textDefault mb-2">Full Name (Surname First) <span className="text-danger">*</span></label>
-              <input name="fullName" type="text" placeholder="e.g., ADEYEMI John Oluwaseun" required className="field" />
+              <label htmlFor="apply-fullName" className="block font-bold text-textDefault mb-2">Full Name (Surname First) <span className="text-danger">*</span></label>
+              <input id="apply-fullName" name="fullName" type="text" placeholder="e.g., ADEYEMI John Oluwaseun" required className="field" />
             </div>
             <div className="grid md:grid-cols-2 gap-6">
               <div>
-                <label className="block font-bold text-textDefault mb-2">Matriculation Number <span className="text-danger">*</span></label>
-                <input name="matricNumber" type="text" placeholder="e.g., CVE/20/5001" required className="field" />
+                <label htmlFor="apply-matricNumber" className="block font-bold text-textDefault mb-2">Matriculation Number <span className="text-danger">*</span></label>
+                <input id="apply-matricNumber" name="matricNumber" type="text" placeholder="e.g., CVE/20/5001" required className="field" />
               </div>
               <div>
                 <label className="block font-bold text-textDefault mb-2">Gender <span className="text-danger">*</span></label>
@@ -314,18 +334,18 @@ export default function ApplyPage() {
             </div>
             <div className="grid md:grid-cols-2 gap-6">
               <div>
-                <label className="block font-bold text-textDefault mb-2">Email Address <span className="text-danger">*</span></label>
-                <input name="email" type="email" placeholder="youremail@gmail.com" required className="field" />
+                <label htmlFor="apply-email" className="block font-bold text-textDefault mb-2">Email Address <span className="text-danger">*</span></label>
+                <input id="apply-email" name="email" type="email" placeholder="youremail@gmail.com" required className="field" />
               </div>
               <div>
-                <label className="block font-bold text-textDefault mb-2">Phone Number <span className="text-danger">*</span></label>
-                <input name="phone" type="tel" maxLength={11} pattern="\d{11}" placeholder="08000000000" title="Must be exactly 11 digits" required className="field" />
+                <label htmlFor="apply-phone" className="block font-bold text-textDefault mb-2">Phone Number <span className="text-danger">*</span></label>
+                <input id="apply-phone" name="phone" type="tel" maxLength={11} pattern="\d{11}" placeholder="08000000000" title="Must be exactly 11 digits" required className="field" />
                 <span className="text-xs text-text3 mt-1 block">Must be exactly 11 digits</span>
               </div>
             </div>
             <div>
-              <label className="block font-bold text-textDefault mb-2">Residential Address on Campus</label>
-              <input name="address" type="text" placeholder="e.g., Block A, Room 12, Jaja Hall" className="field" />
+              <label htmlFor="apply-address" className="block font-bold text-textDefault mb-2">Residential Address on Campus</label>
+              <input id="apply-address" name="address" type="text" placeholder="e.g., Block A, Room 12, Jaja Hall" className="field" />
             </div>
           </div>
         </section>
@@ -335,15 +355,14 @@ export default function ApplyPage() {
           <h2 className="rounded-lg border border-primary/25 bg-primary/10 px-4 py-2.5 text-base font-black uppercase tracking-wide text-primary mb-6">Section B: Academic Information</h2>
           <div className="space-y-6">
             <div>
-              <label className="block font-bold text-textDefault mb-2">Is your CGPA above 3.00? <span className="text-danger">*</span></label>
-              <div className="flex gap-6 mt-3 text-textDefault">
-                <label className="flex items-center gap-2 cursor-pointer"><input type="radio" name="cgpa" value="Yes" required className="w-4 h-4 cursor-pointer" /> Yes</label>
-                <label className="flex items-center gap-2 cursor-pointer"><input type="radio" name="cgpa" value="No" required className="w-4 h-4 cursor-pointer" /> No</label>
-              </div>
+              <label htmlFor="apply-cgpa" className="block font-bold text-textDefault mb-2">Your CGPA (out of 5.00) <span className="text-danger">*</span></label>
+              <input id="apply-cgpa" name="cgpa" type="number" min="0" max="5" step="0.01" placeholder="e.g., 4.20" required className="field" />
+              <span className="text-xs text-text3 mt-1 block">You need a CGPA above 3.00 to be eligible.</span>
             </div>
             <div>
-              <label className="block font-bold text-textDefault mb-2">Expected Year of Graduation</label>
-              <input name="graduationYear" type="text" placeholder="e.g., 2026" className="field" />
+              <label htmlFor="apply-graduationYear" className="block font-bold text-textDefault mb-2">Expected Year of Graduation</label>
+              <input id="apply-graduationYear" name="graduationYear" type="number" min={2026} max={2035} placeholder="e.g., 2026" className="field" />
+              <span className="text-xs text-text3 mt-1 block">A four-digit year, e.g. 2027.</span>
             </div>
             <div>
               <label className="block font-bold text-textDefault mb-2">Any Previous Leadership Experience?</label>
@@ -352,18 +371,19 @@ export default function ApplyPage() {
                 <label className="flex items-center gap-2 cursor-pointer"><input type="radio" name="leadership" value="No" className="w-4 h-4 cursor-pointer" /> No</label>
               </div>
             </div>
-            {hasLeadership === "Yes" && (
-              <div>
-                <label className="block font-bold text-textDefault mb-2">If YES, please provide details:</label>
-                <textarea name="leadershipDetailsText" rows={3} placeholder="Describe your previous leadership roles..." className="field"></textarea>
-              </div>
-            )}
+            {/* Kept mounted (hidden) when the answer is not Yes, so text
+                already typed is not discarded by switching Yes → No → Yes. */}
+            <div className={hasLeadership === "Yes" ? "" : "hidden"}>
+              <label htmlFor="apply-leadershipDetailsText" className="block font-bold text-textDefault mb-2">If YES, please provide details:</label>
+              <textarea id="apply-leadershipDetailsText" name="leadershipDetailsText" rows={3} placeholder="Describe your previous leadership roles..." className="field"></textarea>
+            </div>
           </div>
         </section>
 
         {/* SECTION C */}
         <section>
           <h2 className="rounded-lg border border-primary/25 bg-primary/10 px-4 py-2.5 text-base font-black uppercase tracking-wide text-primary mb-6">Section C: Areas of Interest & Skills</h2>
+          <p className="text-sm text-text3 -mt-3 mb-6">Optional — pick the groups, positions and skills that fit you. You can leave any of these blank.</p>
           <div className="space-y-8">
             <div>
               <label className="block font-bold text-primary mb-4 text-lg">Working Group(s) of Interest (check all that apply)</label>
@@ -384,14 +404,14 @@ export default function ApplyPage() {
                     <input type="checkbox" name="positions" value="Team Coordinator" disabled={selectedLevel && selectedLevel !== "500L" ? true : false} className="w-5 h-5 cursor-pointer" /> 
                     Team Coordinator
                   </label>
-                  <span className="text-[10px] bg-warningDim text-warning px-2 py-0.5 rounded-full font-bold">500L Only</span>
+                  <span className="text-[11px] bg-warningDim text-warning px-2 py-0.5 rounded-full font-bold">500L Only</span>
                 </div>
                 <div className="flex items-center flex-wrap gap-3">
                   <label className={`flex items-center gap-3 ${selectedLevel && selectedLevel !== "400L" ? "opacity-50 line-through" : "cursor-pointer"}`}>
                     <input type="checkbox" name="positions" value="Assistant Coordinator" disabled={selectedLevel && selectedLevel !== "400L" ? true : false} className="w-5 h-5 cursor-pointer" /> 
                     Assistant Coordinator
                   </label>
-                  <span className="text-[10px] bg-success/20 text-success px-2 py-0.5 rounded-full font-bold">400L Only</span>
+                  <span className="text-[11px] bg-success/20 text-success px-2 py-0.5 rounded-full font-bold">400L Only</span>
                 </div>
                 
                 {["Secretary", "Financial Secretary", "Director of Assessments", "Director of Advocacy & Public Relations", "HSE Officer", "General Member"].map(pos => (
@@ -414,8 +434,8 @@ export default function ApplyPage() {
             </div>
 
             <div>
-              <label className="block font-bold text-textDefault mb-2">Other Skills (Please specify)</label>
-              <input name="otherSkills" type="text" placeholder="e.g., Project management, Event planning, etc." className="field" />
+              <label htmlFor="apply-otherSkills" className="block font-bold text-textDefault mb-2">Other Skills (Please specify)</label>
+              <input id="apply-otherSkills" name="otherSkills" type="text" placeholder="e.g., Project management, Event planning, etc." className="field" />
             </div>
           </div>
         </section>
@@ -425,8 +445,8 @@ export default function ApplyPage() {
           <h2 className="rounded-lg border border-primary/25 bg-primary/10 px-4 py-2.5 text-base font-black uppercase tracking-wide text-primary mb-6">Section D: Motivation & Commitment</h2>
           <div className="space-y-6">
             <div>
-              <label className="block font-bold text-textDefault mb-2">Why do you want to join IMAT? <span className="text-danger">*</span></label>
-              <textarea name="motivation" rows={4} placeholder="Explain your motivation for joining IMAT..." required className="field"></textarea>
+              <label htmlFor="apply-motivation" className="block font-bold text-textDefault mb-2">Why do you want to join IMAT? <span className="text-danger">*</span></label>
+              <textarea id="apply-motivation" name="motivation" rows={4} placeholder="Explain your motivation for joining IMAT..." required className="field"></textarea>
             </div>
             <div>
               <label className="block font-bold text-textDefault mb-2">How much time can you commit per week? <span className="text-danger">*</span></label>
@@ -444,26 +464,26 @@ export default function ApplyPage() {
         {/* SECTION E */}
         <section>
           <h2 className="rounded-lg border border-primary/25 bg-primary/10 px-4 py-2.5 text-base font-black uppercase tracking-wide text-primary mb-6">Section E: References</h2>
-          <p className="italic text-text2 mb-6">Provide ONE academic reference (Lecturer / Course Advisor):</p>
+          <p className="italic text-text2 mb-6">Optional — one academic reference (Lecturer / Course Advisor):</p>
           <div className="space-y-6">
             <div className="grid md:grid-cols-2 gap-6">
               <div>
-                <label className="block font-bold text-textDefault mb-2">Name of Referee</label>
-                <input name="refereeName" type="text" placeholder="e.g., Dr. John Smith" className="field" />
+                <label htmlFor="apply-refereeName" className="block font-bold text-textDefault mb-2">Name of Referee</label>
+                <input id="apply-refereeName" name="refereeName" type="text" placeholder="e.g., Dr. John Smith" className="field" />
               </div>
               <div>
-                <label className="block font-bold text-textDefault mb-2">Department</label>
-                <input name="refereeDept" type="text" placeholder="e.g., Civil Engineering" className="field" />
+                <label htmlFor="apply-refereeDept" className="block font-bold text-textDefault mb-2">Department</label>
+                <input id="apply-refereeDept" name="refereeDept" type="text" placeholder="e.g., Civil Engineering" className="field" />
               </div>
             </div>
             <div className="grid md:grid-cols-2 gap-6">
               <div>
-                <label className="block font-bold text-textDefault mb-2">Referee Email</label>
-                <input name="refereeEmail" type="email" placeholder="referee.email@futa.edu.ng" className="field" />
+                <label htmlFor="apply-refereeEmail" className="block font-bold text-textDefault mb-2">Referee Email</label>
+                <input id="apply-refereeEmail" name="refereeEmail" type="email" placeholder="referee.email@futa.edu.ng" className="field" />
               </div>
               <div>
-                <label className="block font-bold text-textDefault mb-2">Referee Phone</label>
-                <input name="refereePhone" type="tel" maxLength={11} pattern="\d{11}" placeholder="08000000000" title="Must be exactly 11 digits" className="field" />
+                <label htmlFor="apply-refereePhone" className="block font-bold text-textDefault mb-2">Referee Phone</label>
+                <input id="apply-refereePhone" name="refereePhone" type="tel" maxLength={11} pattern="\d{11}" placeholder="08000000000" title="Must be exactly 11 digits" className="field" />
               </div>
             </div>
           </div>
@@ -491,12 +511,12 @@ export default function ApplyPage() {
           </div>
           <div className="grid md:grid-cols-3 gap-6">
             <div className="md:col-span-2">
-              <label className="block font-bold text-textDefault mb-2">Applicant&apos;s Full Name (as signature) <span className="text-danger">*</span></label>
-              <input name="signature" type="text" placeholder="Type your full name" required className="field" />
+              <label htmlFor="apply-signature" className="block font-bold text-textDefault mb-2">Applicant&apos;s Full Name (as signature) <span className="text-danger">*</span></label>
+              <input id="apply-signature" name="signature" type="text" placeholder="Type your full name" required className="field" />
             </div>
             <div>
-              <label className="block font-bold text-textDefault mb-2">Date <span className="text-danger">*</span></label>
-              <input name="signatureDate" type="date" defaultValue={today} required className="field" />
+              <label htmlFor="apply-signatureDate" className="block font-bold text-textDefault mb-2">Date <span className="text-danger">*</span></label>
+              <input id="apply-signatureDate" name="signatureDate" type="date" defaultValue={today} required className="field" />
             </div>
           </div>
         </section>
@@ -505,6 +525,7 @@ export default function ApplyPage() {
           <h3 className="text-sm font-semibold uppercase tracking-wide text-textDefault">Quick safety check</h3>
           <p className="mt-1 text-xs text-text3">This simple check protects the form from spam and should only take a moment.</p>
           <TurnstileWidget
+            key={turnstileKey}
             onTokenChange={setTurnstileToken}
             onError={() => toast.error("Security check unavailable. Please refresh and try again.")}
             className="mt-3"
@@ -512,13 +533,25 @@ export default function ApplyPage() {
         </div>
 
         <div className="flex flex-col sm:flex-row gap-4 justify-center pt-8 border-t border-borderDark">
-          <button type="submit" disabled={isSubmitting} className="px-6 py-3 bg-primary hover:brightness-110 text-white font-bold rounded-lg text-base md:text-lg transition-transform hover:-translate-y-1 flex items-center justify-center gap-2">
+          <button type="submit" disabled={isSubmitting} className="px-6 py-3 bg-primary hover:brightness-110 text-white font-bold rounded-lg text-base md:text-lg transition-transform hover:-translate-y-1 flex items-center justify-center gap-2 disabled:cursor-not-allowed disabled:opacity-70">
             {isSubmitting ? <span className="animate-pulse">Submitting...</span> : <><Send size={18} /> Submit Application</>}
           </button>
-          <button type="reset" className="px-6 py-3 bg-danger hover:brightness-110 text-white font-bold rounded-lg text-base md:text-lg transition-transform hover:-translate-y-1 flex items-center justify-center gap-2">
+          <button type="button" onClick={() => setConfirmResetOpen(true)} className="px-6 py-3 bg-danger hover:brightness-110 text-white font-bold rounded-lg text-base md:text-lg transition-transform hover:-translate-y-1 flex items-center justify-center gap-2">
             <RotateCcw size={18} /> Reset Form
           </button>
         </div>
+
+        <ConfirmDialog
+          open={confirmResetOpen}
+          title="Reset the whole form?"
+          description="This clears every answer on all six sections and deletes your saved draft. You will have to start over."
+          confirmLabel="Yes, reset"
+          onConfirm={() => {
+            setConfirmResetOpen(false);
+            formRef.current?.reset();
+          }}
+          onClose={() => setConfirmResetOpen(false)}
+        />
 
       </form>
     </div>

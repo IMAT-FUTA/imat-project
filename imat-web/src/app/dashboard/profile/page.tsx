@@ -8,6 +8,8 @@ import { Loader2, Trash2, Upload, Edit2, Check, X } from "lucide-react";
 import { toast } from "react-hot-toast";
 import { Breadcrumbs } from "@/components/layout/Breadcrumbs";
 import { sanitizePlainText, sanitizeNumericText } from "@/lib/inputSanitizer";
+import { toRoleLabel } from "@/lib/roleHierarchy";
+import ConfirmDialog from "@/components/ui/ConfirmDialog";
 
 type ProfileRow = {
   id: string;
@@ -21,11 +23,6 @@ type ProfileRow = {
   avatar_url: string | null;
 };
 
-function getRoleLabel(role: string | null | undefined) {
-  if (!role) return "Member";
-  return role.replace(/_/g, " ");
-}
-
 export default function DashboardProfilePage() {
   const supabase = useMemo(() => createSupabaseClient(), []);
   const [profile, setProfile] = useState<ProfileRow | null>(null);
@@ -38,6 +35,8 @@ export default function DashboardProfilePage() {
   const [editedLevel, setEditedLevel] = useState<string>("");
   const [editingPhone, setEditingPhone] = useState(false);
   const [editedPhone, setEditedPhone] = useState("");
+  const [confirmRemovePicture, setConfirmRemovePicture] = useState(false);
+  const [fieldError, setFieldError] = useState<{ name?: string; level?: string; phone?: string }>({});
 
   useEffect(() => {
     const loadProfile = async () => {
@@ -126,9 +125,10 @@ export default function DashboardProfilePage() {
     const trimmedName = editedName.trim();
     const safeName = sanitizePlainText(trimmedName, 120);
     if (!safeName) {
-      toast.error("Name cannot be empty.");
+      setFieldError({ name: "Name cannot be empty." });
       return;
     }
+    setFieldError({});
 
     setSaving(true);
     const { error } = await supabase
@@ -158,9 +158,10 @@ export default function DashboardProfilePage() {
 
     const parsed = Number(sanitizeNumericText(editedLevel, 4));
     if (!Number.isInteger(parsed) || parsed < 200 || parsed > 500) {
-      toast.error("Enter a valid level between 200 and 500.");
+      setFieldError({ level: "Pick a level between 200 and 500." });
       return;
     }
+    setFieldError({});
 
     setSaving(true);
     const { error } = await supabase
@@ -191,9 +192,10 @@ export default function DashboardProfilePage() {
     // Same shape as the /apply form: exactly 11 digits.
     const digits = sanitizeNumericText(editedPhone, 11);
     if (!/^\d{11}$/.test(digits)) {
-      toast.error("Enter an 11-digit phone number.");
+      setFieldError({ phone: "Enter an 11-digit phone number, e.g. 08030000000." });
       return;
     }
+    setFieldError({});
 
     setSaving(true);
     const { error } = await supabase
@@ -223,6 +225,15 @@ export default function DashboardProfilePage() {
     event.target.value = "";
     if (!file) return;
 
+    if (!file.type.startsWith("image/")) {
+      toast.error("That file is not an image. Choose a JPG, PNG, WebP or AVIF file.");
+      return;
+    }
+    if (file.size > 2 * 1024 * 1024) {
+      toast.error("That image is over 2 MB. Choose a smaller one.");
+      return;
+    }
+
     setUploading(true);
     try {
       const avatarUrl = await uploadToCloudinary(file);
@@ -246,8 +257,15 @@ export default function DashboardProfilePage() {
 
   if (!profile) {
     return (
-      <div className="glass-panel rounded-xl p-8 text-center text-text3">
-        Your profile could not be loaded.
+      <div className="glass-panel rounded-xl p-8 text-center">
+        <p className="text-text3">Your profile could not be loaded.</p>
+        <button
+          type="button"
+          onClick={() => window.location.reload()}
+          className="mt-4 rounded-lg border border-primary bg-primary/10 px-4 py-2 text-sm font-semibold text-primary hover:bg-primary/15"
+        >
+          Try again
+        </button>
       </div>
     );
   }
@@ -259,13 +277,13 @@ export default function DashboardProfilePage() {
         day: "numeric",
         year: "numeric",
       })
-    : "N/A";
+    : "Not recorded";
 
    return (
      <div className="mx-auto max-w-3xl px-4 py-6 animate-in fade-in duration-500 sm:px-6">
        <Breadcrumbs className="mb-8" />
        <h1 className="text-2xl md:text-3xl font-bold text-textDefault mb-2">Profile Settings</h1>
-      <p className="text-text2 mb-8">Manage your name, level, and display picture for the dashboard, member pages, and homepage highlights.</p>
+      <p className="text-text2 mb-8">Manage your name, phone, level, and display picture for the dashboard, member pages, and homepage highlights.</p>
 
       <div className="glass-panel rounded-xl p-6 md:p-8">
         <div className="flex flex-col sm:flex-row items-center sm:items-start gap-5">
@@ -286,23 +304,15 @@ export default function DashboardProfilePage() {
 
           <div className="text-center sm:text-left flex-1">
             {!editingName ? (
-              <div
-                onClick={() => setEditingName(true)}
-                role="button"
-                tabIndex={0}
-                onKeyDown={(event) => {
-                  if (event.key === "Enter" || event.key === " ") {
-                    event.preventDefault();
-                    setEditingName(true);
-                  }
-                }}
-                className="flex cursor-pointer items-center gap-2 rounded-lg px-1 py-1 transition-colors hover:bg-bg3/60"
-                title="Tap to edit name"
-              >
+              <div className="flex items-center gap-2 rounded-lg px-1 py-1">
                 <h2 className="text-xl font-bold text-textDefault truncate">{profile.full_name ?? "IMAT Member"}</h2>
-                <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg text-text3 hover:text-primary">
-                  <Edit2 size={16} />
-                </span>
+                <button
+                  type="button"
+                  onClick={() => setEditingName(true)}
+                  className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-soft px-2 py-1 text-xs font-semibold text-text3 transition-colors hover:border-primary hover:text-primary"
+                >
+                  <Edit2 size={12} /> Edit
+                </button>
               </div>
             ) : (
               <div className="flex flex-col gap-2">
@@ -316,6 +326,7 @@ export default function DashboardProfilePage() {
                   autoFocus
                   disabled={saving}
                 />
+                {fieldError.name && <p role="alert" className="text-xs text-danger">{fieldError.name}</p>}
                 <div className="flex gap-2">
                   <button
                     onClick={saveFullName}
@@ -335,9 +346,10 @@ export default function DashboardProfilePage() {
               </div>
             )}
             <p className="text-sm text-text2 mt-2 break-all">{profile.email}</p>
-            <p className="mt-1 inline-flex rounded-full border border-soft bg-bg px-2.5 py-1 text-[10px] font-mono uppercase tracking-wider text-text3">
-              {getRoleLabel(profile.role)}
+            <p className="mt-1 inline-flex rounded-full border border-soft bg-bg px-2.5 py-1 text-xs font-bold uppercase tracking-wider text-text3">
+              {toRoleLabel(profile.role)}
             </p>
+            <p className="mt-1 text-xs text-text3">Your email cannot be changed here. <a href="/auth/forgot-password" className="font-semibold text-primary hover:underline">Change your password</a></p>
           </div>
         </div>
 
@@ -345,23 +357,15 @@ export default function DashboardProfilePage() {
           <div className="rounded-xl border border-soft bg-bg p-3">
             <p className="text-[10px] font-mono uppercase tracking-wider text-text3">Phone</p>
             {!editingPhone ? (
-              <div
-                onClick={() => setEditingPhone(true)}
-                role="button"
-                tabIndex={0}
-                onKeyDown={(event) => {
-                  if (event.key === "Enter" || event.key === " ") {
-                    event.preventDefault();
-                    setEditingPhone(true);
-                  }
-                }}
-                className="mt-2 flex cursor-pointer items-center justify-between gap-2 rounded-lg px-1 py-1 transition-colors hover:bg-bg3/60"
-                title="Tap to edit phone number"
-              >
+              <div className="mt-2 flex items-center justify-between gap-2 rounded-lg px-1 py-1">
                 <p className="text-sm font-semibold text-textDefault break-all">{profile.phone || "Not set"}</p>
-                <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg text-text3 hover:text-primary">
-                  <Edit2 size={14} />
-                </span>
+                <button
+                  type="button"
+                  onClick={() => setEditingPhone(true)}
+                  className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-soft px-2 py-1 text-xs font-semibold text-text3 transition-colors hover:border-primary hover:text-primary"
+                >
+                  <Edit2 size={12} /> Edit
+                </button>
               </div>
             ) : (
               <div className="mt-2 space-y-2">
@@ -376,6 +380,7 @@ export default function DashboardProfilePage() {
                   autoFocus
                   disabled={saving}
                 />
+                {fieldError.phone && <p role="alert" className="text-xs text-danger">{fieldError.phone}</p>}
                 <div className="flex gap-2">
                   <button
                     onClick={savePhone}
@@ -399,23 +404,15 @@ export default function DashboardProfilePage() {
           <div className="rounded-xl border border-soft bg-bg p-3">
             <p className="text-[10px] font-mono uppercase tracking-wider text-text3">Current Level</p>
             {!editingLevel ? (
-              <div
-                onClick={() => setEditingLevel(true)}
-                role="button"
-                tabIndex={0}
-                onKeyDown={(event) => {
-                  if (event.key === "Enter" || event.key === " ") {
-                    event.preventDefault();
-                    setEditingLevel(true);
-                  }
-                }}
-                className="mt-2 flex cursor-pointer items-center justify-between gap-2 rounded-lg px-1 py-1 transition-colors hover:bg-bg3/60"
-                title="Tap to edit level"
-              >
+              <div className="mt-2 flex items-center justify-between gap-2 rounded-lg px-1 py-1">
                 <p className="text-sm font-semibold text-textDefault">{profile.level ? `${profile.level}L` : "Not set"}</p>
-                <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg text-text3 hover:text-primary">
-                  <Edit2 size={14} />
-                </span>
+                <button
+                  type="button"
+                  onClick={() => setEditingLevel(true)}
+                  className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-soft px-2 py-1 text-xs font-semibold text-text3 transition-colors hover:border-primary hover:text-primary"
+                >
+                  <Edit2 size={12} /> Edit
+                </button>
               </div>
             ) : (
               <div className="mt-2 space-y-2">
@@ -431,6 +428,7 @@ export default function DashboardProfilePage() {
                   <option value="400">400L</option>
                   <option value="500">500L</option>
                 </select>
+                {fieldError.level && <p role="alert" className="text-xs text-danger">{fieldError.level}</p>}
                 <div className="flex gap-2">
                   <button
                     onClick={saveLevel}
@@ -452,12 +450,12 @@ export default function DashboardProfilePage() {
           </div>
 
           <div className="rounded-xl border border-soft bg-bg p-3">
-            <p className="text-[10px] font-mono uppercase tracking-wider text-text3">Status</p>
+            <p className="text-[10px] font-mono uppercase tracking-wider text-text3">Status <span className="normal-case text-text3/70">· view only</span></p>
             <p className="mt-2 text-sm font-semibold text-textDefault capitalize">{profile.status ?? "active"}</p>
           </div>
 
           <div className="rounded-xl border border-soft bg-bg p-3">
-            <p className="text-[10px] font-mono uppercase tracking-wider text-text3">Joined</p>
+            <p className="text-[10px] font-mono uppercase tracking-wider text-text3">Joined <span className="normal-case text-text3/70">· view only</span></p>
             <p className="mt-2 text-sm font-semibold text-textDefault">{joinedDate}</p>
           </div>
         </div>
@@ -475,15 +473,32 @@ export default function DashboardProfilePage() {
             />
           </label>
 
+          {profile.avatar_url ? null : (
+            <p className="text-center text-xs text-text3 sm:text-left">No profile picture to remove — upload one above.</p>
+          )}
           <button
             type="button"
-            onClick={() => void saveAvatarUrl(null)}
+            onClick={() => setConfirmRemovePicture(true)}
             disabled={saving || uploading || !profile.avatar_url}
             className="inline-flex items-center justify-center gap-2 rounded-lg border border-danger/40 bg-danger/10 px-4 py-3 text-sm font-semibold text-danger hover:bg-danger/20 transition-colors disabled:opacity-50"
           >
             <Trash2 size={16} /> Remove picture
           </button>
         </div>
+        <p className="mt-3 text-center text-xs text-text3 sm:text-left">JPG, PNG, WebP or AVIF, up to 2 MB.</p>
+
+        <ConfirmDialog
+          open={confirmRemovePicture}
+          title="Remove your profile picture?"
+          description="Your picture will be replaced with your initial. You can upload a new one any time."
+          confirmLabel="Yes, remove"
+          busy={saving}
+          onConfirm={() => {
+            setConfirmRemovePicture(false);
+            void saveAvatarUrl(null);
+          }}
+          onClose={() => setConfirmRemovePicture(false)}
+        />
 
         {(saving || uploading) && (
           <div className="mt-4 text-xs text-text3 font-mono uppercase tracking-wider">Saving changes...</div>

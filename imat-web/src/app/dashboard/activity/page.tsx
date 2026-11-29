@@ -3,7 +3,8 @@ import { revalidatePath } from "next/cache";
 import { createSupabaseClient } from "@/lib/supabase/server";
 import { Activity } from "lucide-react";
 import { canModerateActivity } from "@/lib/access";
-import ActivityTimelineClient from "./ActivityTimelineClient";
+import ActivityTimelineClient, { type EntityLink } from "./ActivityTimelineClient";
+import Link from "next/link";
 import { Breadcrumbs } from "@/components/layout/Breadcrumbs";
 
 export const dynamic = "force-dynamic";
@@ -45,11 +46,19 @@ async function deleteActivityLog(formData: FormData) {
   }
 
   await supabase.from("activity_logs").delete().eq("id", id);
+  // No redirect here on purpose: redirecting reloads the page and wipes
+  // the viewer's active family filter. Revalidation refreshes the list
+  // in place.
   revalidatePath("/dashboard/activity");
-  redirect("/dashboard/activity");
 }
 
-export default async function ActivityPage() {
+export default async function ActivityPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ limit?: string }>;
+}) {
+  const { limit: limitParam } = await searchParams;
+  const limit = Math.max(200, Math.min(2000, Number(limitParam) || 200));
   const supabase = await createSupabaseClient();
 
   const {
@@ -68,32 +77,62 @@ export default async function ActivityPage() {
 
   const canModerate = canModerateActivity(profile?.role);
 
-  const { data } = await supabase
-    .from("activity_logs")
-    .select("id, event_type, entity_type, entity_id, title, details, created_at, actor:users!activity_logs_actor_id_fkey(full_name, email)")
-    .order("created_at", { ascending: false })
-    .limit(200);
+  const [{ data }, { count: totalCount }] = await Promise.all([
+    supabase
+      .from("activity_logs")
+      .select("id, event_type, entity_type, entity_id, title, details, created_at, actor:users!activity_logs_actor_id_fkey(full_name, email)")
+      .order("created_at", { ascending: false })
+      .limit(limit),
+    supabase.from("activity_logs").select("id", { count: "exact", head: true }),
+  ]);
 
   const logs = (data ?? []) as unknown as ActivityLog[];
+  const total = totalCount ?? logs.length;
 
-  // Resolve defect codes to titles so the timeline never shows a bare
-  // UUID for a defect event.
-  const defectIds = [
-    ...new Set(
-      logs
-        .filter((log) => log.entity_type === "defect" && log.entity_id?.startsWith("DEF-"))
-        .map((log) => log.entity_id as string)
-    ),
-  ];
-  let defectTitles: Record<string, string> = {};
+  // Resolve entity references to real pages so the timeline never shows a
+  // bare id: defects, broadcasts, wiki pages, evidence items, applications.
+  const idsByType = new Map<string, string[]>();
+  for (const log of logs) {
+    if (!log.entity_id) continue;
+    const list = idsByType.get(log.entity_type) ?? [];
+    if (!list.includes(log.entity_id)) list.push(log.entity_id);
+    idsByType.set(log.entity_type, list);
+  }
+  const entityLinks: Record<string, EntityLink> = {};
+  const defectIds = idsByType.get("defect") ?? [];
   if (defectIds.length > 0) {
-    const { data: defectRows } = await supabase
-      .from("defects")
-      .select("id, title")
-      .in("id", defectIds);
-    defectTitles = Object.fromEntries(
-      ((defectRows ?? []) as { id: string; title: string }[]).map((row) => [row.id, row.title])
-    );
+    const { data: defectRows } = await supabase.from("defects").select("id, title").in("id", defectIds);
+    for (const row of (defectRows ?? []) as { id: string; title: string }[]) {
+      entityLinks[row.id] = { label: `${row.id} — ${row.title}`, href: `/dashboard/defects/${row.id}` };
+    }
+  }
+  const announcementIds = idsByType.get("announcement") ?? [];
+  if (announcementIds.length > 0) {
+    const { data: rows } = await supabase.from("announcements").select("id, title").in("id", announcementIds);
+    for (const row of (rows ?? []) as { id: string; title: string }[]) {
+      entityLinks[row.id] = { label: row.title, href: `/dashboard/news#announcement-${row.id}` };
+    }
+  }
+  const wikiIds = idsByType.get("wiki_page") ?? [];
+  if (wikiIds.length > 0) {
+    const { data: rows } = await supabase.from("wiki_pages").select("id, title, slug").in("id", wikiIds);
+    for (const row of (rows ?? []) as { id: string; title: string; slug: string }[]) {
+      entityLinks[row.id] = { label: row.title, href: `/dashboard/wiki/${row.slug}` };
+    }
+  }
+  const evidenceIds = idsByType.get("evidence") ?? [];
+  if (evidenceIds.length > 0) {
+    const { data: rows } = await supabase.from("evidence_gallery").select("id, title").in("id", evidenceIds);
+    for (const row of (rows ?? []) as { id: string; title: string }[]) {
+      entityLinks[row.id] = { label: row.title, href: `/dashboard/evidence#evidence-${row.id}` };
+    }
+  }
+  const applicationIds = idsByType.get("application") ?? [];
+  if (applicationIds.length > 0) {
+    const { data: rows } = await supabase.from("applications").select("id, applicant_name").in("id", applicationIds);
+    for (const row of (rows ?? []) as { id: string; applicant_name: string }[]) {
+      entityLinks[row.id] = { label: row.applicant_name, href: "/dashboard/applications" };
+    }
   }
 
    return (
@@ -106,6 +145,9 @@ export default async function ActivityPage() {
         </div>
         <h1 className="text-2xl md:text-3xl font-bold text-textDefault mb-2">System changes and decision trail</h1>
         <p className="text-text2">Automatic activity feed for key operational actions across defects, reports, campaigns, and wiki updates.</p>
+        <p className="mt-2 text-sm text-text3">
+          Showing the latest {logs.length} of {total} entries.
+        </p>
       </div>
 
       {logs.length === 0 ? (
@@ -113,12 +155,24 @@ export default async function ActivityPage() {
           No activity recorded yet.
         </div>
       ) : (
-        <ActivityTimelineClient
-          logs={logs}
-          defectTitles={defectTitles}
-          canModerate={canModerate}
-          deleteActivityLog={deleteActivityLog}
-        />
+        <>
+          <ActivityTimelineClient
+            logs={logs}
+            entityLinks={entityLinks}
+            canModerate={canModerate}
+            deleteActivityLog={deleteActivityLog}
+          />
+          {total > logs.length && (
+            <div className="mt-6 text-center">
+              <Link
+                href={`/dashboard/activity?limit=${limit + 200}`}
+                className="inline-flex items-center gap-2 rounded-lg border border-soft bg-bg2 px-4 py-2 text-sm font-semibold text-textDefault hover:border-primary hover:text-primary transition-colors"
+              >
+                Load 200 more
+              </Link>
+            </div>
+          )}
+        </>
       )}
     </div>
   );

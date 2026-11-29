@@ -7,6 +7,7 @@ import { format } from "date-fns";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import FilterChips from "@/components/list/FilterChips";
+import { markdownToPlainText } from "@/lib/markdown";
 
 const GUEST_SEEN_STORAGE_KEY = "imat_news_seen_public_ids";
 
@@ -46,13 +47,17 @@ export default function NotificationsHistoryPanel() {
     return counts;
   }, [notifications]);
 
-  const visibleNotifications = useMemo(
-    () =>
-      activeType === "all"
-        ? notifications
-        : notifications.filter((notif) => notif.type === activeType),
-    [notifications, activeType],
-  );
+  const visibleNotifications = useMemo(() => {
+    let list = notifications;
+    if (recipientId) {
+      list = activeType === "all" ? list : list.filter((notif) => notif.type === activeType);
+    } else if (activeType === "unread") {
+      list = list.filter((notif) => notif.is_read === false);
+    } else if (activeType === "read") {
+      list = list.filter((notif) => notif.is_read !== false);
+    }
+    return list;
+  }, [notifications, activeType, recipientId]);
 
   const loadGuestSeenIds = () => {
     if (typeof window === "undefined") return new Set<string>();
@@ -176,11 +181,11 @@ export default function NotificationsHistoryPanel() {
   }
 
   return (
-    <div className="fixed bottom-6 right-6 z-40 max-w-sm">
+    <div className="fixed bottom-4 right-4 z-40 max-w-[calc(100vw-2rem)] sm:bottom-6 sm:right-6 sm:max-w-sm">
       {!isOpen && (
         <button
           onClick={() => setIsOpen(true)}
-          className="w-full flex items-center justify-center gap-2 rounded-full border border-primary/40 bg-primary/10 px-6 py-3 text-sm font-semibold text-primary hover:bg-primary/20 transition-colors shadow-lg"
+          className="w-full flex items-center justify-center gap-2 rounded-full border border-primary/40 bg-primary/10 px-4 py-2.5 text-xs font-semibold text-primary hover:bg-primary/20 transition-colors shadow-lg sm:px-6 sm:py-3 sm:text-sm"
         >
           <History size={16} />
           History ({notifications.length})
@@ -212,8 +217,8 @@ export default function NotificationsHistoryPanel() {
           </div>
 
           <div className="min-h-0 flex-1 divide-y divide-borderDark overflow-y-auto">
-            {recipientId && (
-              <div className="px-6 pt-4">
+            <div className="px-6 pt-4">
+              {recipientId ? (
                 <FilterChips
                   chips={[
                     { id: "all", label: "All", count: typeCounts.all },
@@ -224,21 +229,27 @@ export default function NotificationsHistoryPanel() {
                   onChange={setActiveType}
                   ariaLabel="Filter notifications by type"
                 />
-              </div>
-            )}
+              ) : (
+                <FilterChips
+                  chips={[
+                    { id: "all", label: "All", count: notifications.length },
+                    { id: "unread", label: "Unread", count: unreadCount },
+                    { id: "read", label: "Read", count: notifications.length - unreadCount },
+                  ]}
+                  activeId={activeType}
+                  onChange={setActiveType}
+                  ariaLabel="Filter history by read state"
+                />
+              )}
+            </div>
             {visibleNotifications.length === 0 ? (
               <div className="flex flex-col items-center justify-center py-8 px-4 text-text3">
                 <Bell size={32} className="mb-2 opacity-50" />
                 <p className="text-sm">No history yet</p>
               </div>
             ) : (
-              visibleNotifications.map((notif) => (
-                <Link
-                  key={notif.id}
-                  href={notif.href ?? "#"}
-                  onClick={(event) => void handleNotificationClick(event, notif)}
-                  className="group block cursor-pointer px-6 py-4 transition-colors hover:bg-bg3"
-                >
+              visibleNotifications.map((notif) => {
+                const body = (
                   <div className="flex items-start gap-3">
                     <div
                       className={`mt-2 h-2 w-2 flex-shrink-0 rounded-full ${
@@ -257,15 +268,33 @@ export default function NotificationsHistoryPanel() {
                         )}
                       </div>
                       <p className="mt-1 text-xs text-text3 line-clamp-2">
-                        {notif.body}
+                        {markdownToPlainText(notif.body)}
                       </p>
                       <p className="mt-2 text-[10px] text-text3 opacity-70">
                         {format(new Date(notif.created_at), "MMM d, yyyy • h:mm a")}
                       </p>
                     </div>
                   </div>
-                </Link>
-              ))
+                );
+                // Items with no destination are plain text, not dead "#" links.
+                if (!notif.href || notif.href === "#") {
+                  return (
+                    <div key={notif.id} className="block px-6 py-4">
+                      {body}
+                    </div>
+                  );
+                }
+                return (
+                  <Link
+                    key={notif.id}
+                    href={notif.href}
+                    onClick={(event) => void handleNotificationClick(event, notif)}
+                    className="group block cursor-pointer px-6 py-4 transition-colors hover:bg-bg3"
+                  >
+                    {body}
+                  </Link>
+                );
+              })
             )}
           </div>
 

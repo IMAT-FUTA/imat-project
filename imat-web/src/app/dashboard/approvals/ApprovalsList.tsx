@@ -9,7 +9,6 @@ import {
   ChevronDown,
   FileText,
   Megaphone,
-  Play,
   Search,
 } from "lucide-react";
 import { formatDistanceToNow } from "date-fns";
@@ -47,7 +46,7 @@ type TypeFilter = "all" | ApprovalKind;
 
 const TYPE_FILTERS: Array<{ id: TypeFilter; label: string }> = [
   { id: "all", label: "All" },
-  { id: "announcement", label: "News" },
+  { id: "announcement", label: "Broadcast" },
   { id: "wiki", label: "Wiki" },
   { id: "evidence", label: "Evidence" },
 ];
@@ -59,7 +58,7 @@ const KIND_BADGE_CLASS: Record<ApprovalKind, string> = {
 };
 
 const KIND_LABEL: Record<ApprovalKind, string> = {
-  announcement: "News",
+  announcement: "Broadcast",
   wiki: "Wiki",
   evidence: "Evidence",
 };
@@ -98,23 +97,8 @@ function ExpandedContent({ item }: { item: QueueItem }) {
                 allowFullScreen
               />
             </div>
-            <div className="flex items-center gap-2 bg-bg px-4 py-3 text-xs text-text3">
-              <Play size={14} className="shrink-0 text-primary" />
-              <span className="truncate">
-                Watch on {video.provider === "youtube" ? "YouTube" : "Vimeo"} —{" "}
-                <a
-                  href={video.watchUrl}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="font-semibold text-primary underline underline-offset-2"
-                >
-                  open the video
-                </a>
-              </span>
-            </div>
           </div>
         ) : null}
-        {item.excerpt ? <p className="text-sm font-semibold text-textDefault">{item.excerpt}</p> : null}
         <ArticleBody markdown={item.body ?? ""} />
       </div>
     );
@@ -206,7 +190,12 @@ function ExpandedContent({ item }: { item: QueueItem }) {
           </Link>
         </p>
       ) : (
-        <p className="text-sm text-text3">No linked defect.</p>
+        <p className="text-sm text-text3">
+          No linked defect.{" "}
+          <Link href="/dashboard/evidence#evidence-${item.id}" className="font-semibold text-accent hover:text-accent2">
+            Open the item in the evidence manager to link it →
+          </Link>
+        </p>
       )}
     </div>
   );
@@ -224,14 +213,15 @@ export default function ApprovalsList({
   const [activeType, setActiveType] = useState<TypeFilter>("all");
   const [query, setQuery] = useState("");
   const [expandedKeys, setExpandedKeys] = useState<Set<string>>(new Set());
+  const [rejectNotes, setRejectNotes] = useState<Record<string, string>>({});
 
   const searched = useMemo(() => {
     const q = query.trim().toLowerCase();
     if (!q) return items;
-    return items.filter(
-      (item) =>
-        item.title.toLowerCase().includes(q) || item.authorName.toLowerCase().includes(q),
-    );
+    return items.filter((item) => {
+      const haystack = `${item.title} ${item.authorName} ${item.excerpt} ${item.detail} ${item.body ?? ""} ${item.markdown ?? ""}`.toLowerCase();
+      return haystack.includes(q);
+    });
   }, [items, query]);
 
   const counts = useMemo(() => {
@@ -294,17 +284,17 @@ export default function ApprovalsList({
           type="search"
           value={query}
           onChange={(event) => setQuery(event.target.value)}
-          placeholder="Search title or author…"
-          aria-label="Search approvals by title or author"
+          placeholder="Search title, author, excerpt, or content…"
+          aria-label="Search approvals by title, author, excerpt, or content"
           className="w-full rounded-lg border border-soft bg-bg py-2.5 pl-9 pr-3 text-sm text-textDefault placeholder:text-text3 focus:border-primary focus:outline-none"
         />
       </div>
 
       <div className="mt-4 flex flex-wrap items-center gap-3">
         <p className="text-sm text-text2">
-          {filtered.length === 0
-            ? "Nothing here."
-            : `${filtered.length} item${filtered.length === 1 ? "" : "s"} awaiting review`}
+          {items.length === 0
+            ? "Nothing waiting for approval."
+            : `${filtered.length} of ${items.length} item${items.length === 1 ? "" : "s"} awaiting review`}
         </p>
         {items.length > 0 && (
           <div className="flex gap-2 text-sm">
@@ -342,12 +332,25 @@ export default function ApprovalsList({
           {filtered.map((item) => {
             const key = keyOf(item);
             const expanded = expandedKeys.has(key);
+            // An empty wiki page has nothing to approve.
+            const isEmptyWiki =
+              item.kind === "wiki" &&
+              !item.markdown?.trim() &&
+              (!item.contentLines || item.contentLines.length === 0);
+            const thumb =
+              item.kind === "announcement"
+                ? cloudinaryUrl(item.imageUrl, 200)
+                : item.kind === "evidence"
+                  ? cloudinaryUrl(item.beforeImageUrl, 200)
+                  : null;
             return (
               <article
                 key={key}
                 className="glass-panel rounded-2xl p-5 shadow-lg shadow-black/5 md:p-6"
               >
-                {/* Collapsed row: badge, title, author, date, quick decisions. */}
+                {/* Collapsed row: badge, title, summary, author, date. The
+                    decision lives in the expanded row only — Approve used to
+                    appear twice per card. */}
                 <div className="flex flex-wrap items-start gap-3">
                   <button
                     type="button"
@@ -355,6 +358,16 @@ export default function ApprovalsList({
                     aria-expanded={expanded}
                     className="flex min-w-0 flex-1 items-start gap-3 text-left"
                   >
+                    {thumb ? (
+                      <Image
+                        src={thumb}
+                        alt=""
+                        width={64}
+                        height={48}
+                        unoptimized
+                        className="h-12 w-16 shrink-0 rounded-lg border border-soft object-cover"
+                      />
+                    ) : null}
                     <span
                       className={`mt-0.5 shrink-0 rounded-full border px-2 py-0.5 text-[10px] font-semibold ${KIND_BADGE_CLASS[item.kind]}`}
                     >
@@ -364,10 +377,15 @@ export default function ApprovalsList({
                       <span className="block truncate text-base font-bold text-textDefault">
                         {item.title}
                       </span>
+                      {item.excerpt ? (
+                        <span className="mt-0.5 block truncate text-sm text-text2">
+                          {item.excerpt}
+                        </span>
+                      ) : null}
                       <span className="mt-0.5 block text-xs text-text3">
                         {item.authorName} ·{" "}
                         {formatDistanceToNow(new Date(item.updatedAt), { addSuffix: true })} ·{" "}
-                        {item.detail}
+                        {item.kind === "announcement" ? `Topic: ${item.detail}` : `Category: ${item.detail}`}
                       </span>
                     </span>
                     <ChevronDown
@@ -376,16 +394,6 @@ export default function ApprovalsList({
                     />
                   </button>
                   <div className="flex shrink-0 gap-2">
-                    <form action={approveApproval}>
-                      <input type="hidden" name="kind" value={item.kind} />
-                      <input type="hidden" name="item_id" value={item.id} />
-                      <button
-                        type="submit"
-                        className="rounded-lg bg-primary px-3 py-2 text-sm font-semibold text-white transition-colors hover:bg-blue-500"
-                      >
-                        Approve
-                      </button>
-                    </form>
                     <button
                       type="button"
                       onClick={() => {
@@ -393,7 +401,7 @@ export default function ApprovalsList({
                       }}
                       className="rounded-lg border border-danger/40 bg-danger/10 px-3 py-2 text-sm font-semibold text-danger transition-colors hover:bg-danger/20"
                     >
-                      Reject
+                      Review
                     </button>
                   </div>
                 </div>
@@ -416,16 +424,23 @@ export default function ApprovalsList({
                 {expanded && (
                   <div className="mt-5 space-y-5 border-t border-soft pt-5">
                     <ExpandedContent item={item} />
-                    <div className="space-y-3 rounded-xl border border-warning/40 bg-warning/5 p-4">
+                    <div className="sticky bottom-3 space-y-3 rounded-xl border border-warning/40 bg-warning/5 p-4 shadow-lg shadow-black/10">
                       <p className="text-sm font-semibold text-textDefault">
                         Waiting for your approval — approving publishes this item.
                       </p>
+                      {isEmptyWiki && (
+                        <p role="alert" className="rounded-lg border border-danger/40 bg-danger/10 px-3 py-2 text-sm text-danger">
+                          This page has no content yet — it cannot be approved. Reject it with a note so the author can write it.
+                        </p>
+                      )}
                       <form action={approveApproval}>
                         <input type="hidden" name="kind" value={item.kind} />
                         <input type="hidden" name="item_id" value={item.id} />
                         <button
                           type="submit"
-                          className="w-full rounded-lg bg-primary px-4 py-2 text-sm font-semibold text-white transition-colors hover:bg-blue-500"
+                          disabled={isEmptyWiki}
+                          title={isEmptyWiki ? "This page has no content to approve" : "Approve and publish this item"}
+                          className="w-full rounded-lg bg-primary px-4 py-2 text-sm font-semibold text-white transition-colors hover:bg-blue-500 disabled:cursor-not-allowed disabled:opacity-50"
                         >
                           Approve &amp; publish
                         </button>
@@ -433,14 +448,23 @@ export default function ApprovalsList({
                       <form action={rejectApproval} className="space-y-2">
                         <input type="hidden" name="kind" value={item.kind} />
                         <input type="hidden" name="item_id" value={item.id} />
+                        <label htmlFor={`reject-note-${key}`} className="block text-xs font-mono uppercase tracking-wider text-text3">
+                          Return for changes — short note for the author (required)
+                        </label>
                         <textarea
+                          id={`reject-note-${key}`}
                           name="review_note"
                           required
                           maxLength={500}
                           rows={2}
-                          placeholder="Short note for the author (required)"
+                          value={rejectNotes[key] ?? ""}
+                          onChange={(event) =>
+                            setRejectNotes((current) => ({ ...current, [key]: event.target.value }))
+                          }
+                          placeholder="e.g. Check the graduand total — the VC briefing says 4,212."
                           className="w-full rounded-lg border border-soft bg-bg px-3 py-2 text-sm text-textDefault focus:border-primary focus:outline-none"
                         />
+                        <p className="text-right text-xs text-text3">{(rejectNotes[key] ?? "").length}/500</p>
                         <button
                           type="submit"
                           className="w-full rounded-lg border border-danger/40 bg-danger/10 px-4 py-2 text-sm font-semibold text-danger transition-colors hover:bg-danger/20"

@@ -9,7 +9,7 @@ import PublicDefectDetail, {
 export const dynamic = "force-dynamic";
 
 const DEFECT_COLUMNS =
-  "id, title, description, category, defect_type, affected_area_sqm, status, created_at, photos, campus_zones(name)";
+  "id, title, description, category, defect_type, affected_area_sqm, status, created_at, photos, campus_zone_id, campus_zones(name)";
 
 async function loadDefect(defectId: string) {
   const supabase = await createSupabaseClient();
