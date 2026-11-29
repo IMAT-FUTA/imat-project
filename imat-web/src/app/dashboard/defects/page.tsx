@@ -11,7 +11,7 @@ import { Breadcrumbs } from "@/components/layout/Breadcrumbs";
 import { SEVERITY_LEVELS, severityBadgeClass, severityBadgeText, severityFilterLabel } from "@/lib/severity";
 import { STATUS_LABEL,  boardCategory } from "@/lib/defects";
 import { daysOverdue, isOverdue, type SlaCriteria } from "@/lib/sla";
-import { navigatorDirectionsUrl } from "@/lib/directions";
+import DirectionsButton from "@/components/directions/DirectionsButton";
 
 type DefectRecord = {
   id: string;
@@ -345,13 +345,14 @@ export default function InternalDefectsLogPage() {
                   </td>
                   <td className="p-4">
                     {defect.location_lat && defect.location_lng ? (
-                       <a 
-                         href={navigatorDirectionsUrl(defect.location_lat, defect.location_lng, defect.title)} 
-                         target="_blank" rel="noreferrer"
-                         className="inline-flex items-center gap-1.5 text-primary hover:text-primary dark:hover:text-primary font-mono text-xs hover:underline"
+                       <DirectionsButton
+                         lat={defect.location_lat}
+                         lng={defect.location_lng}
+                         label={defect.title}
+                         className="inline-flex items-center gap-1.5 text-primary hover:text-primary font-mono text-xs hover:underline"
                        >
                          <MapIcon size={12}/> Directions
-                       </a>
+                       </DirectionsButton>
                     ) : (
                        <span className="text-text3 font-mono text-xs">Location not recorded</span>
                     )}
@@ -418,13 +419,14 @@ export default function InternalDefectsLogPage() {
                   <div className="flex gap-2"><dt className="w-16 shrink-0 font-semibold text-text3">Reported</dt><dd>{new Date(defect.created_at).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" })}</dd></div>
                   <div className="flex gap-2"><dt className="w-16 shrink-0 font-semibold text-text3">Location</dt><dd>
                     {defect.location_lat && defect.location_lng ? (
-                      <a
-                        href={navigatorDirectionsUrl(defect.location_lat, defect.location_lng, defect.title)}
-                        target="_blank" rel="noreferrer"
+                      <DirectionsButton
+                        lat={defect.location_lat}
+                        lng={defect.location_lng}
+                        label={defect.title}
                         className="inline-flex items-center gap-1 font-mono text-primary hover:underline"
                       >
                         <MapIcon size={12} /> Directions
-                      </a>
+                      </DirectionsButton>
                     ) : (
                       <span className="text-text3">Location not recorded</span>
                     )}

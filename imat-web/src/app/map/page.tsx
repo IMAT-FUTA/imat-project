@@ -51,6 +51,8 @@ export default function CampusMapPage() {
   const [landmarksVisible, setLandmarksVisible] = useState(true);
   const [view, setView] = useState<"map" | "3d">("map");
   const [embedFailed, setEmbedFailed] = useState(false);
+  const [embedLoaded, setEmbedLoaded] = useState(false);
+  const embedLoadedRef = useRef(false);
   const [searchQuery, setSearchQuery] = useState("");
   const [searchOpen, setSearchOpen] = useState(false);
   const [focus, setFocus] = useState<MapFocus | null>(null);
@@ -95,6 +97,20 @@ export default function CampusMapPage() {
     document.addEventListener("pointerdown", onPointerDown);
     return () => document.removeEventListener("pointerdown", onPointerDown);
   }, []);
+
+  // The 3D iframe's onError never fires for a blocked or stalled frame,
+  // so a load timeout is the fallback trigger: if the 3D map hasn't
+  // reported loaded within 12s of opening the tab, show our own fallback
+  // panel instead of leaving the browser's bare blocked message.
+  useEffect(() => {
+    if (view !== "3d" || embedFailed) return;
+    embedLoadedRef.current = false;
+    setEmbedLoaded(false);
+    const timer = window.setTimeout(() => {
+      if (!embedLoadedRef.current) setEmbedFailed(true);
+    }, 12000);
+    return () => window.clearTimeout(timer);
+  }, [view, embedFailed]);
 
   // Only defects with GPS coordinates can be pinned. The rest stay in the
   // issue tracker and are counted below so the gap is visible, not silent.
@@ -371,16 +387,34 @@ export default function CampusMapPage() {
                 >
                   Open FUTA Navigator →
                 </a>
+                <button
+                  type="button"
+                  onClick={() => setEmbedFailed(false)}
+                  className="rounded-md border border-soft px-4 py-2 text-sm font-semibold text-text2 transition-colors hover:border-text3 hover:text-textDefault"
+                >
+                  Try again
+                </button>
               </div>
             ) : (
-              <iframe
-                src={FUTA_NAVIGATOR_URL}
-                title="FUTA Navigator — 3D campus map"
-                allow="geolocation"
-                loading="lazy"
-                onError={() => setEmbedFailed(true)}
-                className="h-[420px] w-full sm:h-[520px]"
-              />
+              <div className="relative h-[420px] w-full sm:h-[520px]">
+                <iframe
+                  src={FUTA_NAVIGATOR_URL}
+                  title="FUTA Navigator — 3D campus map"
+                  allow="geolocation"
+                  loading="lazy"
+                  onLoad={() => {
+                    embedLoadedRef.current = true;
+                    setEmbedLoaded(true);
+                  }}
+                  onError={() => setEmbedFailed(true)}
+                  className="absolute inset-0 h-full w-full"
+                />
+                {!embedLoaded && (
+                  <div className="absolute inset-0 flex items-center justify-center bg-bg2 font-mono text-sm text-text3">
+                    Loading 3D map…
+                  </div>
+                )}
+              </div>
             )}
           </div>
           <p className="mt-3 text-xs leading-relaxed text-text3">

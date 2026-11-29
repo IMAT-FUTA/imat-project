@@ -14,7 +14,7 @@ import RoleBadge from "@/components/RoleBadge";
 import Link from "next/link";
 import { sanitizeMultilineText } from "@/lib/inputSanitizer";
 import { severityBadgeText, severityLabel } from "@/lib/severity";
-import { googleMapsDirectionsUrl, navigatorDirectionsUrl } from "@/lib/directions";
+import DirectionsButton from "@/components/directions/DirectionsButton";
 import { locationSourceLabel } from "@/lib/landmarks";
 import { STATUS_LABEL } from "@/lib/defects";
 import { DEFECT_TYPES, DEFECT_CATEGORIES } from "@/lib/defectOptions";
@@ -706,20 +706,15 @@ export default function DefectDetailsPage() {
                       <div className="pt-3 border-t border-soft">
                         <div className="text-xs text-text3 font-mono mb-1">GPS: {defect.location_lat}, {defect.location_lng}</div>
                         <div className="text-xs text-text3 mb-2">{locationSourceLabel(defect.location_source)}</div>
-                        <a
-                          href={navigatorDirectionsUrl(defect.location_lat, defect.location_lng, defect.title)}
-                          target="_blank" rel="noreferrer"
-                          className="block text-center text-xs bg-primary/10 text-primary hover:bg-primary hover:text-white transition-colors py-2 rounded font-bold"
+                        <DirectionsButton
+                          lat={defect.location_lat}
+                          lng={defect.location_lng}
+                          label={defect.title}
+                          layout="block"
+                          className="block w-full text-center text-xs bg-primary/10 text-primary hover:bg-primary hover:text-white transition-colors py-2 rounded font-bold"
                         >
                           Get directions
-                        </a>
-                        <a
-                          href={googleMapsDirectionsUrl(defect.location_lat, defect.location_lng)}
-                          target="_blank" rel="noreferrer"
-                          className="mt-2 block text-center text-xs text-text2 hover:text-primary transition-colors font-semibold"
-                        >
-                          Open in Google Maps
-                        </a>
+                        </DirectionsButton>
                       </div>
                     ) : (
                       <div className="pt-3 border-t border-soft">

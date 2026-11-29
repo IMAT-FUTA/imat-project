@@ -66,6 +66,7 @@ import ClientToaster from "@/components/ClientToaster";
 import { SiteShell } from "@/components/layout/SiteShell";
 import AnalyticsGate from "@/components/AnalyticsGate";
 import CookieConsent from "@/components/CookieConsent";
+import DirectionsHost from "@/components/directions/DirectionsHost";
 
 export default function RootLayout({
   children,
@@ -111,6 +112,7 @@ export default function RootLayout({
           <SiteShell>{children}</SiteShell>
           <CookieConsent />
           <ClientToaster />
+          <DirectionsHost />
         </ThemeProvider>
       </body>
     </html>

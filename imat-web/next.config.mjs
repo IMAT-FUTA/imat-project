@@ -47,9 +47,12 @@ const nextConfig = {
           // Limit referrer info to same origin
           { key: 'Referrer-Policy', value: 'strict-origin-when-cross-origin' },
           // Restrict browser features
+          // FUTA Navigator is allowed geolocation so its live directions
+          // work inside the /map 3D-view embed (its location only works
+          // while on campus).
           {
             key: 'Permissions-Policy',
-            value: 'camera=(), microphone=(), geolocation=(self), payment=()',
+            value: 'camera=(), microphone=(), geolocation=(self "https://futa-navigator.pages.dev"), payment=()',
           },
           // Content Security Policy
           {
@@ -64,7 +67,10 @@ const nextConfig = {
               "worker-src 'self' blob:",
               // react-pdf PDFViewer renders preview via a blob iframe.
               // YouTube / Vimeo embeds for broadcast posts.
-              "frame-src 'self' blob: https://challenges.cloudflare.com https://www.youtube.com https://www.youtube-nocookie.com https://player.vimeo.com",
+              // FUTA Navigator embed for the /map 3D view (it sends no
+              // framing headers of its own; our own CSP was what blocked
+              // the iframe before this was added).
+              "frame-src 'self' blob: https://challenges.cloudflare.com https://www.youtube.com https://www.youtube-nocookie.com https://player.vimeo.com https://futa-navigator.pages.dev",
               "object-src 'none'",
               "base-uri 'self'",
             ].join('; '),

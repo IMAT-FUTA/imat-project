@@ -5,7 +5,7 @@ import L from "leaflet";
 import "leaflet/dist/leaflet.css";
 import { CAMPUS_CENTER, CAMPUS_ZOOM, MAP_STATUS_LABEL, STATUS_PIN_COLOR } from "@/lib/mapPins";
 import { CAMPUS_LANDMARKS, locationSourceLabel } from "@/lib/landmarks";
-import { googleMapsDirectionsUrl, navigatorDirectionsUrl } from "@/lib/directions";
+import { getStoredDirectionsChoice, requestDirections } from "@/lib/directions";
 
 export type MapDefect = {
   id: string;
@@ -35,6 +35,23 @@ function escapeHtml(value: string): string {
     .replace(/>/g, "&gt;")
     .replace(/"/g, "&quot;")
     .replace(/'/g, "&#39;");
+}
+
+/**
+ * Popup buttons can't be React components (Leaflet popups are raw HTML),
+ * so they carry data attributes and a delegated click handler on the map
+ * container fires the same directions modal as every other trigger.
+ * A stored choice also gets its small "change" link right there.
+ */
+function directionsButtons(lat: number, lng: number, label: string): string {
+  const stored = getStoredDirectionsChoice();
+  const attrs = `data-lat="${lat}" data-lng="${lng}" data-label="${escapeHtml(label)}"`;
+  const main =
+    `<button type="button" data-directions ${attrs} style="font-size:13px;font-weight:700;color:#0f766e;background:none;border:none;padding:0;cursor:pointer">Get directions →</button>`;
+  const change = stored
+    ? `<button type="button" data-directions-change ${attrs} style="font-size:11px;font-weight:600;color:#737373;background:none;border:none;padding:0;cursor:pointer;text-decoration:underline">change</button>`
+    : "";
+  return main + change;
 }
 
 function pinIcon(status: string): L.DivIcon {
@@ -101,7 +118,27 @@ export default function CampusMap({
     defectLayerRef.current = L.layerGroup().addTo(map);
     landmarkLayerRef.current = L.layerGroup().addTo(map);
     mapRef.current = map;
+    // Delegated clicks for the "Get directions" buttons inside popups
+    // (raw HTML, so they dispatch the same modal event as React triggers).
+    const onPopupClick = (event: MouseEvent) => {
+      const target = (event.target as HTMLElement | null)?.closest?.(
+        "[data-directions],[data-directions-change]",
+      ) as HTMLElement | null;
+      if (!target) return;
+      const lat = Number(target.dataset.lat);
+      const lng = Number(target.dataset.lng);
+      if (!Number.isFinite(lat) || !Number.isFinite(lng)) return;
+      requestDirections({
+        lat,
+        lng,
+        label: target.dataset.label || undefined,
+        forceModal: target.hasAttribute("data-directions-change"),
+      });
+    };
+    const container = containerRef.current;
+    container.addEventListener("click", onPopupClick);
     return () => {
+      container.removeEventListener("click", onPopupClick);
       map.remove();
       mapRef.current = null;
       defectLayerRef.current = null;
@@ -119,8 +156,6 @@ export default function CampusMap({
     for (const d of defects) {
       const marker = L.marker([d.location_lat, d.location_lng], { icon: pinIcon(d.status) });
       const label = MAP_STATUS_LABEL[d.status] ?? d.status;
-      const directions = navigatorDirectionsUrl(d.location_lat, d.location_lng, d.title);
-      const google = googleMapsDirectionsUrl(d.location_lat, d.location_lng);
       marker.bindPopup(
         `<div style="min-width:200px">` +
           `<div style="font-weight:700;font-size:14px;line-height:1.3;margin-bottom:4px">${escapeHtml(d.title)}</div>` +
@@ -129,8 +164,7 @@ export default function CampusMap({
           `<div style="font-size:12px;color:#525252;margin-bottom:8px">${escapeHtml(locationSourceLabel(d.location_source))}</div>` +
           `<div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center">` +
           `<a href="/issues/${encodeURIComponent(d.id)}" style="font-size:13px;font-weight:700;color:#0f766e">View issue →</a>` +
-          `<a href="${escapeHtml(directions)}" target="_blank" rel="noreferrer" style="font-size:13px;font-weight:700;color:#0f766e">Get directions →</a>` +
-          `<a href="${escapeHtml(google)}" target="_blank" rel="noreferrer" style="font-size:12px;color:#525252">Google Maps</a>` +
+          directionsButtons(d.location_lat, d.location_lng, d.title) +
           `</div>` +
           `</div>`,
       );
@@ -139,7 +173,10 @@ export default function CampusMap({
       points.push([d.location_lat, d.location_lng]);
     }
     if (points.length > 0) {
-      map.fitBounds(L.latLngBounds(points), { padding: [40, 40], maxZoom: 17 });
+      // Wider padding and a lower max zoom than the old 17 so the pins
+      // and landmark diamonds don't all pile on top of each other at
+      // first load, especially on phones.
+      map.fitBounds(L.latLngBounds(points), { padding: [60, 60], maxZoom: 16 });
     } else {
       map.setView(CAMPUS_CENTER, CAMPUS_ZOOM);
     }
@@ -154,13 +191,12 @@ export default function CampusMap({
     if (!landmarksVisible) return;
     for (const landmark of CAMPUS_LANDMARKS) {
       const marker = L.marker([landmark.lat, landmark.lng], { icon: landmarkIcon() });
-      const directions = navigatorDirectionsUrl(landmark.lat, landmark.lng, landmark.name);
       marker.bindPopup(
         `<div style="min-width:200px">` +
           `<div style="font-weight:700;font-size:14px;line-height:1.3;margin-bottom:4px">${escapeHtml(landmark.name)}</div>` +
           `<div style="font-size:12px;color:#525252;margin-bottom:2px">${escapeHtml(landmark.kind)} · ${escapeHtml(landmark.zone)}</div>` +
           `<div style="font-size:12px;color:#525252;margin-bottom:8px">${escapeHtml(landmark.blurb)}</div>` +
-          `<a href="${escapeHtml(directions)}" target="_blank" rel="noreferrer" style="font-size:13px;font-weight:700;color:#0f766e">Get directions →</a>` +
+          directionsButtons(landmark.lat, landmark.lng, landmark.name) +
           `</div>`,
       );
       marker.addTo(layer);
