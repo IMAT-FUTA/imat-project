@@ -14,6 +14,8 @@ export type QueuedReportPayload = {
   description: string;
   location_lat: number | null;
   location_lng: number | null;
+  // 'gps' = reporter stood at the defect (exact); 'map_pick' = hand-placed pin (approximate).
+  location_source?: "gps" | "map_pick" | null;
   // Optional reporter contact details (same as the API accepts).
   reporter_name?: string;
   reporter_email?: string;

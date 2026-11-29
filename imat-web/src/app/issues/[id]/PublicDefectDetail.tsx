@@ -8,6 +8,8 @@ import DefectStatusBadge from "@/components/defects/DefectStatusBadge";
 import DefectTimeline, { type TimelineEntry } from "@/components/defects/DefectTimeline";
 import ShareButton from "@/components/ui/ShareButton";
 import optimizeCloudinaryUrl from "@/lib/cloudinary";
+import { googleMapsDirectionsUrl, navigatorDirectionsUrl } from "@/lib/directions";
+import { locationSourceLabel } from "@/lib/landmarks";
 
 // Public read-only defect detail view. Shows only public information:
 // no severity numbers, no officer assignments, no internal notes.
@@ -21,6 +23,9 @@ export type PublicDefect = {
   status: string;
   created_at: string;
   photos: string[] | null;
+  location_lat: number | null;
+  location_lng: number | null;
+  location_source: "gps" | "map_pick" | null;
   campus_zone_id: string | null;
   campus_zones: { name: string } | null;
 };
@@ -85,6 +90,30 @@ export default function PublicDefectDetail({
               </span>
             ) : null}
           </div>
+          {defect.location_lat !== null && defect.location_lng !== null && (
+            <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs">
+              <span className="text-text3">{locationSourceLabel(defect.location_source)}</span>
+              <a
+                href={navigatorDirectionsUrl(defect.location_lat, defect.location_lng, defect.title)}
+                target="_blank"
+                rel="noreferrer"
+                className="font-bold text-primary hover:underline"
+              >
+                Get directions →
+              </a>
+              <a
+                href={googleMapsDirectionsUrl(defect.location_lat, defect.location_lng)}
+                target="_blank"
+                rel="noreferrer"
+                className="font-semibold text-text2 hover:text-primary hover:underline"
+              >
+                Google Maps
+              </a>
+              <Link href="/map" className="font-semibold text-text2 hover:text-primary hover:underline">
+                View on campus map
+              </Link>
+            </div>
+          )}
         </div>
 
         <div className="space-y-8 p-5 sm:p-7">

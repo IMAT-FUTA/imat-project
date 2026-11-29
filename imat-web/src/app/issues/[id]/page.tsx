@@ -11,7 +11,7 @@ import type { TimelineEntry } from "@/components/defects/DefectTimeline";
 export const dynamic = "force-dynamic";
 
 const DEFECT_COLUMNS =
-  "id, title, description, category, defect_type, affected_area_sqm, status, created_at, photos, campus_zone_id, campus_zones(name)";
+  "id, title, description, category, defect_type, affected_area_sqm, status, created_at, photos, location_lat, location_lng, location_source, campus_zone_id, campus_zones(name)";
 
 async function loadDefect(defectId: string) {
   const supabase = await createSupabaseClient();

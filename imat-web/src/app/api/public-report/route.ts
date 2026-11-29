@@ -54,6 +54,8 @@ const bodySchema = z.object({
     },
     z.number().min(-180).max(180).nullable()
   ),
+  // 'gps' = reporter stood at the defect (exact); 'map_pick' = hand-placed pin (approximate).
+  location_source: z.enum(["gps", "map_pick"]).nullable().optional(),
   description: z.string().trim().min(10).max(3000),
   photos: z.array(z.string().url()).max(4),
   // Optional reporter contact details, for follow-up only. Never shown
@@ -157,6 +159,7 @@ export async function POST(request: NextRequest) {
         affected_area_sqm: parsed.data.affected_area_sqm,
         location_lat: parsed.data.location_lat,
         location_lng: parsed.data.location_lng,
+        location_source: parsed.data.location_source ?? null,
         description: parsed.data.description,
         photos: parsed.data.photos,
         reporter_name: parsed.data.reporter_name ?? null,

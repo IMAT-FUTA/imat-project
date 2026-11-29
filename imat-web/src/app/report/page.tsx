@@ -2,7 +2,8 @@
 
 import { useState, FormEvent, useEffect, ChangeEvent, useCallback, useRef } from "react";
 import Link from "next/link";
-import { AlertTriangle, Camera, CheckCircle, ClipboardList, Crosshair, MapPin, ShieldCheck, UploadCloud, X } from "lucide-react";
+import dynamic from "next/dynamic";
+import { AlertTriangle, Camera, CheckCircle, ClipboardList, Crosshair, ShieldCheck, UploadCloud, X } from "lucide-react";
 import { createSupabaseClient } from "@/lib/supabase/client";
 import { toast } from "react-hot-toast";
 import Image from "next/image";
@@ -14,6 +15,17 @@ import TurnstileWidget from "@/components/security/TurnstileWidget";
 import { useTheme } from "@/components/ThemeProvider";
 import ConfirmDialog from "@/components/ui/ConfirmDialog";
 import { TURNSTILE_DEV_BYPASS_TOKEN, isTurnstileDevBypassEnabled } from "@/lib/turnstile";
+import type { PickedLocation } from "@/components/map/LocationPicker";
+
+// Leaflet needs the browser — the picker is loaded client-only.
+const LocationPicker = dynamic(() => import("@/components/map/LocationPicker"), {
+  ssr: false,
+  loading: () => (
+    <div className="flex h-[300px] w-full items-center justify-center rounded-lg border border-soft bg-bg2 font-mono text-sm text-text3">
+      Loading map…
+    </div>
+  ),
+});
 
 type Zone = { id: string; name: string };
 const UPLOAD_SYNC_TAG = "imat-report-upload-sync";
@@ -29,6 +41,9 @@ type ReportDraft = {
   description: string;
   location_lat: number | null;
   location_lng: number | null;
+  // 'gps' = reporter stood at the defect (exact); 'map_pick' = pin placed
+  // by hand on the map (approximate). Null when no pin was placed.
+  location_source: "gps" | "map_pick" | null;
   // Optional — only used so IMAT can follow up. Never shown publicly.
   reporter_name: string;
   reporter_email: string;
@@ -45,6 +60,7 @@ const DEFAULT_DRAFT: ReportDraft = {
   description: "",
   location_lat: null,
   location_lng: null,
+  location_source: null,
   reporter_name: "",
   reporter_email: "",
   reporter_phone: "",
@@ -72,7 +88,6 @@ export default function ReportPage() {
   // when the site does (and switches live with the toggle).
   const { resolvedTheme } = useTheme();
   const [draft, setDraft] = useState<ReportDraft>(DEFAULT_DRAFT);
-  const [locating, setLocating] = useState(false);
   const [selectedPhotos, setSelectedPhotos] = useState<File[]>([]);
   const [photoPreviews, setPhotoPreviews] = useState<string[]>([]);
   const [turnstileToken, setTurnstileToken] = useState("");
@@ -310,34 +325,13 @@ export default function ReportPage() {
     toast.success("Form cleared.");
   };
 
-  const clearLocation = () => {
-    setDraft((prev) => ({ ...prev, location_lat: null, location_lng: null }));
-  };
-
-  const getLocation = () => {
-    if (!("geolocation" in navigator)) {
-      toast.error("Geolocation is not supported by your browser.");
-      return;
-    }
-
-    setLocating(true);
-    navigator.geolocation.getCurrentPosition(
-      (position) => {
-        setDraft((prev) => ({
-          ...prev,
-          location_lat: position.coords.latitude,
-          location_lng: position.coords.longitude,
-        }));
-        setLocating(false);
-        toast.success("GPS coordinates captured.");
-      },
-      () => {
-        console.error("Location capture failed.");
-        setLocating(false);
-        toast.error("Unable to capture location. Please allow location access and try again.");
-      },
-      { enableHighAccuracy: true, timeout: 15000 }
-    );
+  const setPickedLocation = (picked: PickedLocation | null) => {
+    setDraft((prev) => ({
+      ...prev,
+      location_lat: picked?.lat ?? null,
+      location_lng: picked?.lng ?? null,
+      location_source: picked?.source ?? null,
+    }));
   };
 
   const handlePhotoSelect = (e: ChangeEvent<HTMLInputElement>) => {
@@ -541,6 +535,7 @@ export default function ReportPage() {
       description: sanitizeMultilineText(formDataObj.get("description") as string, 3000),
       location_lat: draft.location_lat,
       location_lng: draft.location_lng,
+      location_source: draft.location_source,
       reporter_name: sanitizePlainText(formDataObj.get("reporter_name") as string, 120) || undefined,
       reporter_email: sanitizePlainText(formDataObj.get("reporter_email") as string, 254) || undefined,
       reporter_phone: sanitizePlainText(formDataObj.get("reporter_phone") as string, 40) || undefined,
@@ -809,32 +804,19 @@ export default function ReportPage() {
             </div>
 
             <div>
-              <label className="mb-2 block text-sm font-black text-textDefault">Precise Location (GPS Coordinates)</label>
-              <div className="flex gap-2">
-                <button
-                  type="button"
-                  onClick={getLocation}
-                  disabled={locating}
-                  className="flex flex-1 items-center justify-center gap-2 rounded-md border border-primary/25 bg-primary/10 p-3 font-bold text-primary transition-colors hover:bg-primary/15 disabled:cursor-not-allowed disabled:opacity-70"
-                >
-                  <MapPin size={16} />
-                  {locating
-                    ? "Capturing location..."
-                    : draft.location_lat !== null && draft.location_lng !== null
-                      ? `LAT ${draft.location_lat.toFixed(5)} / LNG ${draft.location_lng.toFixed(5)}`
-                      : "Use my GPS location"}
-                </button>
-                {draft.location_lat !== null && draft.location_lng !== null ? (
-                  <button
-                    type="button"
-                    onClick={clearLocation}
-                    className="rounded-md border border-borderDark bg-bg px-3 py-2 text-sm font-semibold text-text2 transition-colors hover:border-danger hover:text-danger"
-                  >
-                    Clear
-                  </button>
-                ) : null}
-              </div>
-              <p className="mt-1.5 text-xs text-text3">Captured coordinates are shown above — clear them and capture again if they look wrong.</p>
+              <label className="mb-2 block text-sm font-black text-textDefault">Precise Location</label>
+              <LocationPicker
+                value={
+                  draft.location_lat !== null && draft.location_lng !== null && draft.location_source
+                    ? { lat: draft.location_lat, lng: draft.location_lng, source: draft.location_source }
+                    : null
+                }
+                onChange={setPickedLocation}
+                onLocationText={(text) => {
+                  setDraft((prev) => (prev.description.trim() ? prev : { ...prev, description: text }));
+                }}
+                zoneName={zones.find((z) => z.id === draft.campus_zone_id)?.name ?? null}
+              />
             </div>
             
             <div>

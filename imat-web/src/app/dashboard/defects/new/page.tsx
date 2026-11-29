@@ -2,6 +2,7 @@
 
 import { useState, useEffect } from "react";
 import { useRouter } from "next/navigation";
+import dynamic from "next/dynamic";
 import Link from "next/link";
 import { createSupabaseClient } from "@/lib/supabase/client";
 import { logActivityEvent } from "@/lib/activity/logEvent";
@@ -14,6 +15,17 @@ import { boardCategory } from "@/lib/defects";
 import { severityLabel } from "@/lib/severity";
 import { DEFECT_CATEGORIES, DEFECT_TYPES } from "@/lib/defectOptions";
 import { findSimilarDefects, type SimilarCandidate, type SimilarMatch } from "@/lib/defects/findSimilar";
+import type { PickedLocation } from "@/components/map/LocationPicker";
+
+// Leaflet needs the browser — the picker is loaded client-only.
+const LocationPicker = dynamic(() => import("@/components/map/LocationPicker"), {
+  ssr: false,
+  loading: () => (
+    <div className="flex h-[300px] w-full items-center justify-center rounded-lg border border-soft bg-bg2 font-mono text-sm text-text3">
+      Loading map…
+    </div>
+  ),
+});
 
 type Zone = { id: string; name: string };
 
@@ -31,9 +43,9 @@ export default function NewAssessmentPage() {
   const [affectedArea, setAffectedArea] = useState("");
   const [campusZoneId, setCampusZoneId] = useState("");
   
-  // Geolocation state
-  const [location, setLocation] = useState<{lat: number, lng: number} | null>(null);
-  const [locating, setLocating] = useState(false);
+  // Geolocation state — the picker owns the "are you here?" question,
+  // GPS capture and the hand-placed pin (see components/map/LocationPicker).
+  const [location, setLocation] = useState<PickedLocation | null>(null);
   
   // Database data
   const [zones, setZones] = useState<Zone[]>([]);
@@ -116,28 +128,6 @@ export default function NewAssessmentPage() {
   useEffect(() => {
     setDefectType(DEFECT_TYPES[category][0]);
   }, [category]);
-
-  const getLocation = () => {
-    setLocating(true);
-    if ("geolocation" in navigator) {
-      navigator.geolocation.getCurrentPosition(
-        (pos) => {
-          setLocation({ lat: pos.coords.latitude, lng: pos.coords.longitude });
-          setLocating(false);
-          toast.success("GPS Coordinate captured!");
-        },
-        () => {
-          console.error("Location capture failed.");
-          toast.error("Failed to get location. Please enable GPS permissions.");
-          setLocating(false);
-        },
-        { enableHighAccuracy: true }
-      );
-    } else {
-      toast.error("Geolocation is not supported by your browser.");
-      setLocating(false);
-    }
-  };
 
   const handlePhotoSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
     if (e.target.files) {
@@ -231,6 +221,7 @@ export default function NewAssessmentPage() {
           campus_zone_id: campusZoneId,
           location_lat: location?.lat || null,
           location_lng: location?.lng || null,
+          location_source: location?.source ?? null,
           reported_by: userId,
           assigned_to: userId, // Auto-assign to the reporting field officer for now
           photos: photosArray
@@ -353,21 +344,15 @@ export default function NewAssessmentPage() {
             </div>
             
             <div>
-               <label className="block font-bold text-textDefault mb-2 uppercase tracking-wide font-mono text-xs">Precise Location (GPS)</label>
-               <button 
-                type="button"
-                onClick={getLocation}
-                disabled={locating}
-                className="w-full p-4 flex items-center justify-center gap-2 bg-primary/10 text-primary hover:bg-primary/20 rounded-lg font-bold transition-colors"
-               >
-                 {locating ? "Capturing location…" : location ? `LAT: ${location.lat.toFixed(5)} / LNG: ${location.lng.toFixed(5)} — tap to re-capture` : "Capture Current GPS Coordinates"}
-               </button>
-               {location && (
-                 <button type="button" onClick={() => setLocation(null)} className="mt-2 text-sm font-semibold text-text3 hover:text-danger transition-colors">
-                   Clear GPS coordinates
-                 </button>
-               )}
-               <p className="mt-1 text-xs text-text3">Optional — helps Works find the exact spot.</p>
+               <label className="block font-bold text-textDefault mb-2 uppercase tracking-wide font-mono text-xs">Precise Location</label>
+               <LocationPicker
+                 value={location}
+                 onChange={setLocation}
+                 onLocationText={(text) => {
+                   setDescription((prev) => (prev.trim() ? prev : `${text} `));
+                 }}
+                 zoneName={zones.find((z) => z.id === campusZoneId)?.name ?? null}
+               />
             </div>
           </div>
         </section>

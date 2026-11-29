@@ -14,6 +14,8 @@ import RoleBadge from "@/components/RoleBadge";
 import Link from "next/link";
 import { sanitizeMultilineText } from "@/lib/inputSanitizer";
 import { severityBadgeText, severityLabel } from "@/lib/severity";
+import { googleMapsDirectionsUrl, navigatorDirectionsUrl } from "@/lib/directions";
+import { locationSourceLabel } from "@/lib/landmarks";
 import { STATUS_LABEL } from "@/lib/defects";
 import { DEFECT_TYPES, DEFECT_CATEGORIES } from "@/lib/defectOptions";
 import { boardCategory } from "@/lib/defects";
@@ -40,6 +42,7 @@ type DetailedDefect = {
   photos: string[];
   location_lat: number | null;
   location_lng: number | null;
+  location_source: "gps" | "map_pick" | null;
   campus_zone_id: string | null;
   reported_by: string | null;
   // Optional contact details from a public report — owner/admin only,
@@ -701,13 +704,21 @@ export default function DefectDetailsPage() {
                     </div>
                     {defect.location_lat && defect.location_lng ? (
                       <div className="pt-3 border-t border-soft">
-                        <div className="text-xs text-text3 font-mono mb-2">GPS: {defect.location_lat}, {defect.location_lng}</div>
-                        <a 
-                          href={`https://www.google.com/maps/search/?api=1&query=${defect.location_lat},${defect.location_lng}`}
+                        <div className="text-xs text-text3 font-mono mb-1">GPS: {defect.location_lat}, {defect.location_lng}</div>
+                        <div className="text-xs text-text3 mb-2">{locationSourceLabel(defect.location_source)}</div>
+                        <a
+                          href={navigatorDirectionsUrl(defect.location_lat, defect.location_lng, defect.title)}
                           target="_blank" rel="noreferrer"
                           className="block text-center text-xs bg-primary/10 text-primary hover:bg-primary hover:text-white transition-colors py-2 rounded font-bold"
                         >
-                          Launch in Maps
+                          Get directions
+                        </a>
+                        <a
+                          href={googleMapsDirectionsUrl(defect.location_lat, defect.location_lng)}
+                          target="_blank" rel="noreferrer"
+                          className="mt-2 block text-center text-xs text-text2 hover:text-primary transition-colors font-semibold"
+                        >
+                          Open in Google Maps
                         </a>
                       </div>
                     ) : (

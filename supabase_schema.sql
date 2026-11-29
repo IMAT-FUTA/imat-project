@@ -225,6 +225,7 @@ CREATE TABLE IF NOT EXISTS defects (
   affected_area_sqm NUMERIC,
   location_lat NUMERIC,
   location_lng NUMERIC,
+  location_source TEXT CHECK (location_source IN ('gps', 'map_pick')),
   campus_zone_id UUID REFERENCES campus_zones(id),
   reported_by UUID REFERENCES users(id),
   reporter_name TEXT,

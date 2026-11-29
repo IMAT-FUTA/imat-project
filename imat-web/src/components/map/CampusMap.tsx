@@ -4,6 +4,8 @@ import { useEffect, useRef } from "react";
 import L from "leaflet";
 import "leaflet/dist/leaflet.css";
 import { CAMPUS_CENTER, CAMPUS_ZOOM, MAP_STATUS_LABEL, STATUS_PIN_COLOR } from "@/lib/mapPins";
+import { CAMPUS_LANDMARKS, locationSourceLabel } from "@/lib/landmarks";
+import { googleMapsDirectionsUrl, navigatorDirectionsUrl } from "@/lib/directions";
 
 export type MapDefect = {
   id: string;
@@ -12,7 +14,18 @@ export type MapDefect = {
   category: string;
   location_lat: number;
   location_lng: number;
+  location_source: "gps" | "map_pick" | null;
   zoneName: string | null;
+};
+
+export type MapFocus = {
+  lat: number;
+  lng: number;
+  zoom?: number;
+  /** Marker to open after flying: `defect:<id>` or `landmark:<id>`. */
+  targetId?: string;
+  /** Bumped by the parent on every search pick so the same spot can be re-focused. */
+  nonce: number;
 };
 
 function escapeHtml(value: string): string {
@@ -42,15 +55,40 @@ function pinIcon(status: string): L.DivIcon {
 }
 
 /**
+ * Landmarks are teal diamonds, deliberately unlike the round defect pins,
+ * so a glance tells a place apart from a reported issue.
+ */
+function landmarkIcon(): L.DivIcon {
+  return L.divIcon({
+    className: "imat-map-landmark",
+    html: `<span style="display:flex;align-items:center;justify-content:center;width:20px;height:20px;background:#0f766e;border:2px solid #ffffff;box-shadow:0 1px 4px rgba(0,0,0,0.4);transform:rotate(45deg);border-radius:4px;"><span style="display:block;width:6px;height:6px;background:#ffffff;border-radius:9999px;"></span></span>`,
+    iconSize: [20, 20],
+    iconAnchor: [10, 10],
+    popupAnchor: [0, -10],
+  });
+}
+
+/**
  * Imperative Leaflet map (plain Leaflet, no react-leaflet — this keeps the
  * dependency light and avoids the React 19 peer requirement of
  * react-leaflet v5). Loaded via next/dynamic with ssr:false by the /map
  * page, so Leaflet never runs during server rendering.
  */
-export default function CampusMap({ defects }: { defects: MapDefect[] }) {
+export default function CampusMap({
+  defects,
+  landmarksVisible,
+  focus,
+}: {
+  defects: MapDefect[];
+  landmarksVisible: boolean;
+  focus: MapFocus | null;
+}) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<L.Map | null>(null);
-  const layerRef = useRef<L.LayerGroup | null>(null);
+  const defectLayerRef = useRef<L.LayerGroup | null>(null);
+  const landmarkLayerRef = useRef<L.LayerGroup | null>(null);
+  const defectMarkersRef = useRef<Map<string, L.Marker>>(new Map());
+  const landmarkMarkersRef = useRef<Map<string, L.Marker>>(new Map());
 
   useEffect(() => {
     if (!containerRef.current || mapRef.current) return;
@@ -60,33 +98,44 @@ export default function CampusMap({ defects }: { defects: MapDefect[] }) {
       attribution:
         '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
     }).addTo(map);
-    layerRef.current = L.layerGroup().addTo(map);
+    defectLayerRef.current = L.layerGroup().addTo(map);
+    landmarkLayerRef.current = L.layerGroup().addTo(map);
     mapRef.current = map;
     return () => {
       map.remove();
       mapRef.current = null;
-      layerRef.current = null;
+      defectLayerRef.current = null;
+      landmarkLayerRef.current = null;
     };
   }, []);
 
   useEffect(() => {
     const map = mapRef.current;
-    const layer = layerRef.current;
+    const layer = defectLayerRef.current;
     if (!map || !layer) return;
     layer.clearLayers();
+    defectMarkersRef.current.clear();
     const points: L.LatLngExpression[] = [];
     for (const d of defects) {
       const marker = L.marker([d.location_lat, d.location_lng], { icon: pinIcon(d.status) });
       const label = MAP_STATUS_LABEL[d.status] ?? d.status;
+      const directions = navigatorDirectionsUrl(d.location_lat, d.location_lng, d.title);
+      const google = googleMapsDirectionsUrl(d.location_lat, d.location_lng);
       marker.bindPopup(
-        `<div style="min-width:180px">` +
+        `<div style="min-width:200px">` +
           `<div style="font-weight:700;font-size:14px;line-height:1.3;margin-bottom:4px">${escapeHtml(d.title)}</div>` +
           `<div style="font-size:12px;color:#525252;margin-bottom:2px">${escapeHtml(label)}${d.zoneName ? ` · ${escapeHtml(d.zoneName)}` : ""}</div>` +
-          `<div style="font-size:12px;color:#525252;margin-bottom:8px">${escapeHtml(d.category)} · ${escapeHtml(d.id)}</div>` +
+          `<div style="font-size:12px;color:#525252;margin-bottom:2px">${escapeHtml(d.category)} · ${escapeHtml(d.id)}</div>` +
+          `<div style="font-size:12px;color:#525252;margin-bottom:8px">${escapeHtml(locationSourceLabel(d.location_source))}</div>` +
+          `<div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center">` +
           `<a href="/issues/${encodeURIComponent(d.id)}" style="font-size:13px;font-weight:700;color:#0f766e">View issue →</a>` +
+          `<a href="${escapeHtml(directions)}" target="_blank" rel="noreferrer" style="font-size:13px;font-weight:700;color:#0f766e">Get directions →</a>` +
+          `<a href="${escapeHtml(google)}" target="_blank" rel="noreferrer" style="font-size:12px;color:#525252">Google Maps</a>` +
+          `</div>` +
           `</div>`,
       );
       marker.addTo(layer);
+      defectMarkersRef.current.set(d.id, marker);
       points.push([d.location_lat, d.location_lng]);
     }
     if (points.length > 0) {
@@ -96,12 +145,50 @@ export default function CampusMap({ defects }: { defects: MapDefect[] }) {
     }
   }, [defects]);
 
+  useEffect(() => {
+    const map = mapRef.current;
+    const layer = landmarkLayerRef.current;
+    if (!map || !layer) return;
+    layer.clearLayers();
+    landmarkMarkersRef.current.clear();
+    if (!landmarksVisible) return;
+    for (const landmark of CAMPUS_LANDMARKS) {
+      const marker = L.marker([landmark.lat, landmark.lng], { icon: landmarkIcon() });
+      const directions = navigatorDirectionsUrl(landmark.lat, landmark.lng, landmark.name);
+      marker.bindPopup(
+        `<div style="min-width:200px">` +
+          `<div style="font-weight:700;font-size:14px;line-height:1.3;margin-bottom:4px">${escapeHtml(landmark.name)}</div>` +
+          `<div style="font-size:12px;color:#525252;margin-bottom:2px">${escapeHtml(landmark.kind)} · ${escapeHtml(landmark.zone)}</div>` +
+          `<div style="font-size:12px;color:#525252;margin-bottom:8px">${escapeHtml(landmark.blurb)}</div>` +
+          `<a href="${escapeHtml(directions)}" target="_blank" rel="noreferrer" style="font-size:13px;font-weight:700;color:#0f766e">Get directions →</a>` +
+          `</div>`,
+      );
+      marker.addTo(layer);
+      landmarkMarkersRef.current.set(landmark.id, marker);
+    }
+  }, [landmarksVisible]);
+
+  // Search picks: fly to the spot and open the matching pin's popup.
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !focus) return;
+    map.flyTo([focus.lat, focus.lng], focus.zoom ?? 18, { duration: 0.8 });
+    if (focus.targetId) {
+      const [kind, id] = focus.targetId.split(":");
+      const marker =
+        kind === "defect" ? defectMarkersRef.current.get(id) : landmarkMarkersRef.current.get(id);
+      if (marker) {
+        window.setTimeout(() => marker.openPopup(), 850);
+      }
+    }
+  }, [focus]);
+
   return (
     <div
       ref={containerRef}
       className="h-[420px] w-full sm:h-[520px]"
       role="application"
-      aria-label="Campus map of reported defects"
+      aria-label="Campus map of reported defects and landmarks"
     />
   );
 }
