@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { Suspense, useEffect, useState } from "react";
 import { createSupabaseClient } from "@/lib/supabase/client";
 import { FileText, Eye, Plus, Loader2, Search } from "lucide-react";
 import Link from "next/link";
@@ -8,6 +8,7 @@ import { format, formatDistanceToNow } from "date-fns";
 import { Breadcrumbs } from "@/components/layout/Breadcrumbs";
 import FilterChips from "@/components/list/FilterChips";
 import EmptyState from "@/components/ui/EmptyState";
+import { useListUrlState } from "@/lib/useListUrlState";
 
 type ReportRecord = {
   id: string;
@@ -21,10 +22,26 @@ type ReportRecord = {
 };
 
 export default function ReportsMasterlist() {
+  return (
+    <Suspense fallback={<div className="p-12 text-center text-text3 font-mono">Loading reports…</div>}>
+      <ReportsMasterlistContent />
+    </Suspense>
+  );
+}
+
+function ReportsMasterlistContent() {
   const [reports, setReports] = useState<ReportRecord[]>([]);
   const [loading, setLoading] = useState(true);
-  const [query, setQuery] = useState("");
-  const [activeStatus, setActiveStatus] = useState("all");
+  // Search + status live in the URL (?q=&status=) so Back, refresh, and a
+  // shared link restore the list.
+  const [urlFilters, updateUrlFilters] = useListUrlState(
+    { q: "", status: "all" },
+    { allowed: { status: ["all", "published", "pending", "draft"] } },
+  );
+  const query = urlFilters.q;
+  const setQuery = (value: string) => updateUrlFilters({ q: value });
+  const activeStatus = urlFilters.status;
+  const setActiveStatus = (value: string) => updateUrlFilters({ status: value });
 
   useEffect(() => {
     const fetchReports = async () => {

@@ -1,4 +1,5 @@
 import { redirect } from "next/navigation";
+import { Suspense } from "react";
 import Link from "next/link";
 import { createSupabaseClient } from "@/lib/supabase/server";
 import { Breadcrumbs } from "@/components/layout/Breadcrumbs";
@@ -90,7 +91,9 @@ export default async function DashboardEmailLogsPage() {
           Could not load the mail log. Please try again later.
         </div>
       ) : (
-        <EmailLogList logs={logs} />
+        <Suspense fallback={<div className="p-12 text-center text-text3 font-mono">Loading mail log...</div>}>
+          <EmailLogList logs={logs} />
+        </Suspense>
       )}
 
       {logs.length >= 500 && (

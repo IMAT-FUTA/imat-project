@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { Suspense, useEffect, useMemo, useState } from "react";
 import { FolderKanban, Camera } from "lucide-react";
 import Link from "next/link";
 import { createSupabaseClient } from "@/lib/supabase/client";
@@ -11,11 +11,45 @@ import {
   filterEvidenceItems,
   sortEvidenceItems,
   type EvidenceFilterState,
+  type EvidenceSort,
 } from "@/lib/evidenceFilters";
+import { useListUrlState } from "@/lib/useListUrlState";
 import { Breadcrumbs } from "@/components/layout/Breadcrumbs";
 
 export default function EvidencePage() {
-  const [filters, setFilters] = useState<EvidenceFilterState>(DEFAULT_EVIDENCE_FILTERS);
+  return (
+    <Suspense fallback={<div className="p-12 text-center text-text3 font-mono">Loading evidence...</div>}>
+      <EvidenceContent />
+    </Suspense>
+  );
+}
+
+function EvidenceContent() {
+  // Search + category + defect + zone + sort live in the URL
+  // (?q=&category=&defect=&zone=&sort=) so Back, refresh, and a shared
+  // link restore the gallery.
+  const [urlFilters, updateUrlFilters] = useListUrlState(
+    { q: "", category: "All", defect: "all", zone: "all", sort: "gallery" },
+    { allowed: { sort: ["gallery", "newest", "oldest", "defect"] } },
+  );
+  const filters: EvidenceFilterState = useMemo(
+    () => ({
+      query: urlFilters.q,
+      category: urlFilters.category,
+      defectId: urlFilters.defect,
+      zoneId: urlFilters.zone,
+      sort: urlFilters.sort as EvidenceSort,
+    }),
+    [urlFilters],
+  );
+  const setFilters = (next: EvidenceFilterState) =>
+    updateUrlFilters({
+      q: next.query,
+      category: next.category,
+      defect: next.defectId,
+      zone: next.zoneId,
+      sort: next.sort,
+    });
   const [items, setItems] = useState<EvidenceGalleryItem[]>([]);
   const [loading, setLoading] = useState(true);
 

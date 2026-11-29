@@ -20,6 +20,7 @@ import FilterChips from "@/components/list/FilterChips";
 import EmptyState from "@/components/ui/EmptyState";
 import NotificationsHistoryPanel from "./NotificationsHistoryPanel";
 import { markdownToPlainText } from "@/lib/markdown";
+import { useListUrlState } from "@/lib/useListUrlState";
 
 type Announcement = {
   id: string;
@@ -51,8 +52,14 @@ export default function NewsroomClient() {
   const [roleLoaded, setRoleLoaded] = useState(false);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
-  const [query, setQuery] = useState("");
-  const [activeTopic, setActiveTopic] = useState("All");
+  // Search + topic live in the URL (?q=&topic=) so Back, refresh, and a
+  // shared link restore the list. Topics come from the loaded broadcasts,
+  // so a topic in the URL that no longer exists falls back to All.
+  const [urlFilters, updateUrlFilters, resetUrlFilters] = useListUrlState({ q: "", topic: "All" });
+  const query = urlFilters.q;
+  const setQuery = (value: string) => updateUrlFilters({ q: value });
+  const activeTopic = urlFilters.topic;
+  const setActiveTopic = (value: string) => updateUrlFilters({ topic: value });
 
   useEffect(() => {
     let cancelled = false;
@@ -125,6 +132,9 @@ export default function NewsroomClient() {
     () => ["All", ...Array.from(new Set(newsItems.map((item) => item.topic).filter((t): t is string => Boolean(t))))],
     [newsItems],
   );
+  // A topic in a shared link that no longer exists (or was never a topic)
+  // falls back to All instead of showing an empty list.
+  const effectiveTopic = topics.includes(activeTopic) ? activeTopic : "All";
   const topicCounts = useMemo(() => {
     const counts: Record<string, number> = { All: newsItems.length };
     for (const item of newsItems) {
@@ -135,13 +145,13 @@ export default function NewsroomClient() {
   const visibleItems = useMemo(() => {
     const q = query.trim().toLowerCase();
     return newsItems.filter((item) => {
-      if (activeTopic !== "All" && item.topic !== activeTopic) return false;
+      if (effectiveTopic !== "All" && item.topic !== effectiveTopic) return false;
       if (!q) return true;
       return `${item.title} ${item.excerpt ?? ""} ${markdownToPlainText(item.body)} ${item.author?.full_name ?? ""}`
         .toLowerCase()
         .includes(q);
     });
-  }, [newsItems, query, activeTopic]);
+  }, [newsItems, query, effectiveTopic]);
 
   return (
     <div className="relative min-h-screen">
@@ -200,7 +210,7 @@ export default function NewsroomClient() {
                   label: topic,
                   count: topicCounts[topic] ?? 0,
                 }))}
-                activeId={activeTopic}
+                activeId={effectiveTopic}
                 onChange={setActiveTopic}
                 ariaLabel="Filter broadcasts by topic"
               />
@@ -240,10 +250,7 @@ export default function NewsroomClient() {
             action={
               <button
                 type="button"
-                onClick={() => {
-                  setQuery("");
-                  setActiveTopic("All");
-                }}
+                onClick={() => resetUrlFilters()}
                 className="text-sm font-semibold text-primary hover:underline"
               >
                 Clear filters

@@ -1,4 +1,5 @@
 import { redirect } from "next/navigation";
+import { Suspense } from "react";
 import { CheckCircle2 } from "lucide-react";
 import { createSupabaseClient } from "@/lib/supabase/server";
 import { canApproveContent } from "@/lib/access";
@@ -254,7 +255,9 @@ export default async function ApprovalsPage() {
         </p>
       </div>
 
-      <ApprovalsList items={items} approveApproval={approveApproval} rejectApproval={rejectApproval} />
+      <Suspense fallback={<div className="p-12 text-center text-text3 font-mono">Loading review queue...</div>}>
+        <ApprovalsList items={items} approveApproval={approveApproval} rejectApproval={rejectApproval} />
+      </Suspense>
     </div>
   );
 }

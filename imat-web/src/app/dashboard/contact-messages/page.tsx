@@ -1,4 +1,5 @@
 import { redirect } from "next/navigation";
+import { Suspense } from "react";
 import { Mail } from "lucide-react";
 import { createSupabaseClient } from "@/lib/supabase/server";
 import { Breadcrumbs } from "@/components/layout/Breadcrumbs";
@@ -92,7 +93,9 @@ export default async function DashboardContactMessagesPage() {
           Could not load contact messages. Please try again later.
         </div>
       ) : (
-        <ContactMessagesList messages={messages} isOwner={isOwner} canReply={canReply} />
+        <Suspense fallback={<div className="p-12 text-center text-text3 font-mono">Loading messages...</div>}>
+          <ContactMessagesList messages={messages} isOwner={isOwner} canReply={canReply} />
+        </Suspense>
       )}
     </div>
   );

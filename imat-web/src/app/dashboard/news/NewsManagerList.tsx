@@ -12,6 +12,7 @@ import FilterChips from "@/components/list/FilterChips";
 import EmptyState from "@/components/ui/EmptyState";
 import ConfirmDialog from "@/components/ui/ConfirmDialog";
 import { markdownToPlainText } from "@/lib/markdown";
+import { useListUrlState } from "@/lib/useListUrlState";
 
 type AnnouncementRow = {
   id: string;
@@ -94,8 +95,16 @@ export default function NewsManagerList({
   publishScheduledAnnouncementNow: ServerAction;
   cancelScheduledBroadcast: ServerAction;
 }) {
-  const [activeStatus, setActiveStatus] = useState("all");
-  const [query, setQuery] = useState("");
+  // Search + status live in the URL (?q=&status=) so Back, refresh, and a
+  // shared link restore the list.
+  const [urlFilters, updateUrlFilters, resetUrlFilters] = useListUrlState(
+    { q: "", status: "all" },
+    { allowed: { status: ["all", "draft", "scheduled", "pending_approval", "published"] } },
+  );
+  const activeStatus = urlFilters.status;
+  const setActiveStatus = (value: string) => updateUrlFilters({ status: value });
+  const query = urlFilters.q;
+  const setQuery = (value: string) => updateUrlFilters({ q: value });
   const [confirmPublish, setConfirmPublish] = useState<AnnouncementRow | null>(null);
 
   const searched = useMemo(() => {
@@ -187,10 +196,7 @@ export default function NewsManagerList({
           action={
             <button
               type="button"
-              onClick={() => {
-                setQuery("");
-                setActiveStatus("all");
-              }}
+              onClick={() => resetUrlFilters()}
               className="text-sm font-semibold text-primary hover:underline"
             >
               Clear filters

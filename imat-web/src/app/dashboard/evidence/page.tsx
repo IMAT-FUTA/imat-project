@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { Suspense, useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { createSupabaseClient } from "@/lib/supabase/client";
 import { canApproveContent, canEditEvidenceGallery, isMemberAuthor } from "@/lib/access";
@@ -16,7 +16,9 @@ import {
   filterEvidenceItems,
   sortEvidenceItems,
   type EvidenceFilterState,
+  type EvidenceSort,
 } from "@/lib/evidenceFilters";
+import { useListUrlState } from "@/lib/useListUrlState";
 import EmptyState from "@/components/ui/EmptyState";
 import optimizeCloudinaryUrl from "@/lib/cloudinary";
 import { Breadcrumbs } from "@/components/layout/Breadcrumbs";
@@ -56,6 +58,14 @@ const emptyItem: ManagerEvidenceItem = {
 };
 
 export default function DashboardEvidencePage() {
+  return (
+    <Suspense fallback={<div className="p-12 text-center text-text3 font-mono">Loading evidence...</div>}>
+      <DashboardEvidenceContent />
+    </Suspense>
+  );
+}
+
+function DashboardEvidenceContent() {
   const router = useRouter();
   const supabase = useMemo(() => createSupabaseClient(), []);
   const [loading, setLoading] = useState(true);
@@ -69,7 +79,31 @@ export default function DashboardEvidencePage() {
   const [defectOptions, setDefectOptions] = useState<Array<{ id: string; title: string; status: string; campus_zone_id: string | null; campus_zones: { name: string } | null }>>([]);
   const [defectSearch, setDefectSearch] = useState("");
   const [showAddForm, setShowAddForm] = useState(false);
-  const [filters, setFilters] = useState<EvidenceFilterState>(DEFAULT_EVIDENCE_FILTERS);
+  // Search + category + defect + zone + sort live in the URL
+  // (?q=&category=&defect=&zone=&sort=) so Back, refresh, and a shared
+  // link restore the manager list. The add-form defect picker search stays local.
+  const [urlFilters, updateUrlFilters] = useListUrlState(
+    { q: "", category: "All", defect: "all", zone: "all", sort: "gallery" },
+    { allowed: { sort: ["gallery", "newest", "oldest", "defect"] } },
+  );
+  const filters: EvidenceFilterState = useMemo(
+    () => ({
+      query: urlFilters.q,
+      category: urlFilters.category,
+      defectId: urlFilters.defect,
+      zoneId: urlFilters.zone,
+      sort: urlFilters.sort as EvidenceSort,
+    }),
+    [urlFilters],
+  );
+  const setFilters = (next: EvidenceFilterState) =>
+    updateUrlFilters({
+      q: next.query,
+      category: next.category,
+      defect: next.defectId,
+      zone: next.zoneId,
+      sort: next.sort,
+    });
   const [newItemError, setNewItemError] = useState<string | null>(null);
   const [saveErrors, setSaveErrors] = useState<Record<string, string>>({});
 

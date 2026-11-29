@@ -17,6 +17,7 @@ import ArticleBody from "@/components/news/ArticleBody";
 import { parseVideoUrl } from "@/lib/video";
 import optimizeCloudinaryUrl from "@/lib/cloudinary";
 import type { ApprovalKind } from "@/lib/approvals/decide";
+import { useListUrlState } from "@/lib/useListUrlState";
 
 export type QueueItem = {
   kind: ApprovalKind;
@@ -241,8 +242,16 @@ export default function ApprovalsList({
   approveApproval: (formData: FormData) => Promise<void>;
   rejectApproval: (formData: FormData) => Promise<void>;
 }) {
-  const [activeType, setActiveType] = useState<TypeFilter>("all");
-  const [query, setQuery] = useState("");
+  // Type + search live in the URL (?type=&q=) so Back, refresh, and a
+  // shared link restore the queue.
+  const [urlFilters, updateUrlFilters] = useListUrlState(
+    { type: "all", q: "" },
+    { allowed: { type: ["all", "announcement", "wiki", "evidence", "report"] } },
+  );
+  const activeType = urlFilters.type as TypeFilter;
+  const setActiveType = (value: TypeFilter) => updateUrlFilters({ type: value });
+  const query = urlFilters.q;
+  const setQuery = (value: string) => updateUrlFilters({ q: value });
   const [expandedKeys, setExpandedKeys] = useState<Set<string>>(new Set());
   const [rejectNotes, setRejectNotes] = useState<Record<string, string>>({});
 

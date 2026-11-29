@@ -26,6 +26,7 @@ import {
 import FilterChips from "@/components/list/FilterChips";
 import ConfirmDialog from "@/components/ui/ConfirmDialog";
 import EmptyState from "@/components/ui/EmptyState";
+import { useListUrlState } from "@/lib/useListUrlState";
 
 export type ContactMessageRow = {
   id: string;
@@ -126,8 +127,14 @@ export default function ContactMessagesList({
   // Cards start collapsed so a long inbox is easy to scan — same pattern
   // as the applications page.
   const [expandedIds, setExpandedIds] = useState<Set<string>>(new Set());
-  const [activeFilter, setActiveFilter] = useState("all");
-  const [query, setQuery] = useState("");
+  // Filter + search live in the URL (?filter=&q=) so Back, refresh, and a
+  // shared link restore the inbox. Purposes are data-driven, so the filter
+  // value is not validated against a fixed list.
+  const [urlFilters, updateUrlFilters, resetUrlFilters] = useListUrlState({ filter: "all", q: "" });
+  const activeFilter = urlFilters.filter;
+  const setActiveFilter = (value: string) => updateUrlFilters({ filter: value });
+  const query = urlFilters.q;
+  const setQuery = (value: string) => updateUrlFilters({ q: value });
   const [pendingDelete, setPendingDelete] = useState<ContactMessageRow | null>(null);
 
   // Search first, then the chip — counts reflect the current search.
@@ -241,10 +248,7 @@ export default function ContactMessagesList({
           action={
             <button
               type="button"
-              onClick={() => {
-                setQuery("");
-                setActiveFilter("all");
-              }}
+              onClick={() => resetUrlFilters()}
               className="text-sm font-semibold text-primary hover:underline"
             >
               Clear filters

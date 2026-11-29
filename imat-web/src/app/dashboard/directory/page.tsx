@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { Suspense, useEffect, useMemo, useState } from "react";
 import { createSupabaseClient } from "@/lib/supabase/client";
 import { Mail, GraduationCap, Copy, CalendarDays, Phone } from "lucide-react";
 import Image from "next/image";
@@ -12,6 +12,7 @@ import { toRoleLabel, canAssignRole, ROLE_PRIORITY, sortByRoleHierarchy } from "
 import ConfirmDialog from "@/components/ui/ConfirmDialog";
 import RoleBadge from "@/components/RoleBadge";
 import FilterChips from "@/components/list/FilterChips";
+import { useListUrlState } from "@/lib/useListUrlState";
 
 type Member = {
   id: string;
@@ -65,16 +66,32 @@ const ROLE_OPTIONS = [
 ];
 
 export default function MemberDirectoryPage() {
+  return (
+    <Suspense fallback={<div className="p-12 text-center text-text3 font-mono">Loading active personnel...</div>}>
+      <MemberDirectoryContent />
+    </Suspense>
+  );
+}
+
+function MemberDirectoryContent() {
   const [members, setMembers] = useState<Member[]>([]);
   const [loading, setLoading] = useState(true);
-  const [search, setSearch] = useState("");
+  // Search + status live in the URL (?q=&status=) so Back, refresh, and a
+  // shared link restore the list.
+  const [urlFilters, updateUrlFilters] = useListUrlState(
+    { q: "", status: "all" },
+    { allowed: { status: ["all", "active", "pending", "inactive", "graduated"] } },
+  );
+  const search = urlFilters.q;
+  const setSearch = (value: string) => updateUrlFilters({ q: value });
   const [callerRole, setCallerRole] = useState<string | null>(null);
   const [callerId, setCallerId] = useState<string | null>(null);
   const [roleDrafts, setRoleDrafts] = useState<Record<string, string>>({});
   const [savingRoleId, setSavingRoleId] = useState<string | null>(null);
   const [confirmRoleMember, setConfirmRoleMember] = useState<Member | null>(null);
   // Owners/admins see every status; everyone else only ever sees active.
-  const [activeStatus, setActiveStatus] = useState("all");
+  const activeStatus = urlFilters.status;
+  const setActiveStatus = (value: string) => updateUrlFilters({ status: value });
   const [confirmStatusChange, setConfirmStatusChange] = useState<{ member: Member; next: string } | null>(null);
   const [savingStatusId, setSavingStatusId] = useState<string | null>(null);
   const [deletionRequests, setDeletionRequests] = useState<DeletionRequest[]>([]);

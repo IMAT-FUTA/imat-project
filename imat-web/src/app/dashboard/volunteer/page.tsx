@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { Suspense, useCallback, useEffect, useMemo, useState } from "react";
 import { createSupabaseClient } from "@/lib/supabase/client";
 import { toast } from "react-hot-toast";
 import { Clock, Loader2, Pencil, Trash2, Search, Check, X, ShieldCheck, Trophy } from "lucide-react";
@@ -11,6 +11,7 @@ import FilterChips from "@/components/list/FilterChips";
 import { isAdminOrOwner } from "@/lib/access";
 import { toRoleLabel } from "@/lib/roleHierarchy";
 import { sanitizeMultilineText, sanitizePlainText, sanitizeNumericText } from "@/lib/inputSanitizer";
+import { useListUrlState } from "@/lib/useListUrlState";
 
 type VolunteerLog = {
   id: string;
@@ -76,6 +77,14 @@ const ACTIVITY_PRESETS = [
 ];
 
 export default function VolunteerHoursPage() {
+  return (
+    <Suspense fallback={<div className="p-12 text-center text-text3 font-mono">Loading volunteer hours...</div>}>
+      <VolunteerHoursContent />
+    </Suspense>
+  );
+}
+
+function VolunteerHoursContent() {
   const supabase = useMemo(() => createSupabaseClient(), []);
   const [userId, setUserId] = useState<string | null>(null);
   const [logs, setLogs] = useState<VolunteerLog[]>([]);
@@ -86,7 +95,6 @@ export default function VolunteerHoursPage() {
   const [activityType, setActivityType] = useState("");
   const [hours, setHours] = useState("");
   const [description, setDescription] = useState("");
-  const [query, setQuery] = useState("");
   const [deleteId, setDeleteId] = useState<string | null>(null);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editDate, setEditDate] = useState("");
@@ -97,8 +105,18 @@ export default function VolunteerHoursPage() {
   const [viewerRole, setViewerRole] = useState<string | null>(null);
   const [allLogs, setAllLogs] = useState<VolunteerLog[]>([]);
   const [memberNames, setMemberNames] = useState<Record<string, { name: string; role: string }>>({});
-  const [reviewFilter, setReviewFilter] = useState("all");
-  const [reviewQuery, setReviewQuery] = useState("");
+  // My-logs search + the admin review filter/search live in the URL
+  // (?q=&review=&review_q=) so Back, refresh, and a shared link restore them.
+  const [urlFilters, updateUrlFilters] = useListUrlState(
+    { q: "", review: "all", review_q: "" },
+    { allowed: { review: ["all", "pending", "verified"] } },
+  );
+  const query = urlFilters.q;
+  const setQuery = (value: string) => updateUrlFilters({ q: value });
+  const reviewFilter = urlFilters.review;
+  const setReviewFilter = (value: string) => updateUrlFilters({ review: value });
+  const reviewQuery = urlFilters.review_q;
+  const setReviewQuery = (value: string) => updateUrlFilters({ review_q: value });
   const [stats, setStats] = useState<VolunteerStats | null>(null);
   const [verifyingId, setVerifyingId] = useState<string | null>(null);
 

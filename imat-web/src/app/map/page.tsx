@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { Suspense, useEffect, useMemo, useRef, useState } from "react";
 import dynamic from "next/dynamic";
 import Link from "next/link";
 import { MapPin, Search, SearchX } from "lucide-react";
@@ -12,6 +12,7 @@ import { publicStatusGroup } from "@/lib/defects";
 import { MAP_STATUSES, MAP_STATUS_LABEL, STATUS_PIN_COLOR } from "@/lib/mapPins";
 import { CAMPUS_LANDMARKS, zoneAnchor } from "@/lib/landmarks";
 import MapSkeleton from "@/components/map/MapSkeleton";
+import { useListUrlState } from "@/lib/useListUrlState";
 import type { MapDefect, MapFocus } from "@/components/map/CampusMap";
 
 const CampusMap = dynamic(() => import("@/components/map/CampusMap"), {
@@ -52,13 +53,39 @@ type SearchResult =
   | { kind: "defect"; id: string; label: string; detail: string; lat: number; lng: number };
 
 export default function CampusMapPage() {
+  return (
+    <Suspense fallback={<div className="p-12 text-center text-text3 font-mono">Loading campus map...</div>}>
+      <CampusMapContent />
+    </Suspense>
+  );
+}
+
+function CampusMapContent() {
   const [defects, setDefects] = useState<MapRow[]>([]);
   const [zones, setZones] = useState<ZoneRow[]>([]);
   const [loading, setLoading] = useState(true);
-  const [activeStatus, setActiveStatus] = useState("all");
-  const [filterCategory, setFilterCategory] = useState("all");
-  const [landmarksVisible, setLandmarksVisible] = useState(true);
-  const [view, setView] = useState<"map" | "3d">("map");
+  // Status + category + view + landmarks live in the URL (?status=&category=&view=&landmarks=)
+  // so Back, refresh, and a shared link restore the map. The search box is a
+  // fly-to action, not a filter, so it stays out of the URL (?defect= lands in batch 4).
+  const [urlFilters, updateUrlFilters] = useListUrlState(
+    { status: "all", category: "all", view: "map", landmarks: "1" },
+    {
+      allowed: {
+        status: ["all", "reported", "under_assessment", "escalated", "acknowledged_by_works", "resolved"],
+        category: ["all", "drainage", "road", "walkway", "structure", "other"],
+        view: ["map", "3d"],
+        landmarks: ["0", "1"],
+      },
+    },
+  );
+  const activeStatus = urlFilters.status;
+  const setActiveStatus = (value: string) => updateUrlFilters({ status: value });
+  const filterCategory = urlFilters.category;
+  const setFilterCategory = (value: string) => updateUrlFilters({ category: value });
+  const view = urlFilters.view as "map" | "3d";
+  const setView = (value: "map" | "3d") => updateUrlFilters({ view: value });
+  const landmarksVisible = urlFilters.landmarks === "1";
+  const setLandmarksVisible = (value: boolean) => updateUrlFilters({ landmarks: value ? "1" : "0" });
   const [searchQuery, setSearchQuery] = useState("");
   const [searchOpen, setSearchOpen] = useState(false);
   const [focus, setFocus] = useState<MapFocus | null>(null);

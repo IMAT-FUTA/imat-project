@@ -6,6 +6,7 @@ import { Clock3, Search, Trash2, AlertTriangle, X } from "lucide-react";
 import { format, formatDistanceToNow, isToday, isYesterday } from "date-fns";
 import FilterChips from "@/components/list/FilterChips";
 import EmptyState from "@/components/ui/EmptyState";
+import { useListUrlState } from "@/lib/useListUrlState";
 
 type ActivityLog = {
   id: string;
@@ -167,8 +168,17 @@ function HeadingWithLink({ title, entityId, entityLinks }: { title: string; enti
 
 export default function ActivityTimelineClient({ logs, entityLinks, canModerate, deleteActivityLog }: Props) {
   const [deletingLog, setDeletingLog] = useState<ActivityLog | null>(null);
-  const [activeFamily, setActiveFamily] = useState("all");
-  const [query, setQuery] = useState("");
+  // Family + search live in the URL (?family=&q=) so Back, refresh, and a
+  // shared link restore the timeline. The server-side ?limit= is left
+  // untouched by the sync (unknown params are preserved).
+  const [urlFilters, updateUrlFilters, resetUrlFilters] = useListUrlState(
+    { family: "all", q: "" },
+    { allowed: { family: ["all", ...FAMILY_ORDER] } },
+  );
+  const activeFamily = urlFilters.family;
+  const setActiveFamily = (value: string) => updateUrlFilters({ family: value });
+  const query = urlFilters.q;
+  const setQuery = (value: string) => updateUrlFilters({ q: value });
 
   const searched = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -249,10 +259,7 @@ export default function ActivityTimelineClient({ logs, entityLinks, canModerate,
           action={
             <button
               type="button"
-              onClick={() => {
-                setQuery("");
-                setActiveFamily("all");
-              }}
+              onClick={() => resetUrlFilters()}
               className="text-sm font-semibold text-primary hover:underline"
             >
               Clear filters

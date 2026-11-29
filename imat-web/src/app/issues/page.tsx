@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { Suspense, useEffect, useMemo, useState } from "react";
 import { BarChart2, ImageOff, MapPin, SearchX } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -13,6 +13,7 @@ import { publicStatusGroup } from "@/lib/defects";
 import EmptyState from "@/components/ui/EmptyState";
 import { markdownToPlainText } from "@/lib/markdown";
 import { Breadcrumbs } from "@/components/layout/Breadcrumbs";
+import { useListUrlState } from "@/lib/useListUrlState";
 import { motion } from "framer-motion";
 import { sectionReveal } from "@/lib/animations";
 
@@ -29,13 +30,36 @@ type Defect = {
 };
 
 export default function IssuesTrackerPage() {
+  return (
+    <Suspense fallback={<div className="p-12 text-center text-text3 font-mono">Loading reports...</div>}>
+      <IssuesTrackerContent />
+    </Suspense>
+  );
+}
+
+function IssuesTrackerContent() {
   const router = useRouter();
   const [defects, setDefects] = useState<Defect[]>([]);
   const [loading, setLoading] = useState(true);
-  const [search, setSearch] = useState("");
-  const [activeStatus, setActiveStatus] = useState("all");
-  const [filterCategory, setFilterCategory] = useState("all");
-  const [filterZone, setFilterZone] = useState("all");
+  // Search + status + category + zone live in the URL (?q=&status=&category=&zone=)
+  // so Back, refresh, and a shared link restore the list.
+  const [urlFilters, updateUrlFilters, resetUrlFilters] = useListUrlState(
+    { q: "", status: "all", category: "all", zone: "all" },
+    {
+      allowed: {
+        status: ["all", "reported", "under_assessment", "escalated", "acknowledged_by_works", "resolved"],
+        category: ["all", "drainage", "road", "walkway", "structure", "other"],
+      },
+    },
+  );
+  const search = urlFilters.q;
+  const setSearch = (value: string) => updateUrlFilters({ q: value });
+  const activeStatus = urlFilters.status;
+  const setActiveStatus = (value: string) => updateUrlFilters({ status: value });
+  const filterCategory = urlFilters.category;
+  const setFilterCategory = (value: string) => updateUrlFilters({ category: value });
+  const filterZone = urlFilters.zone;
+  const setFilterZone = (value: string) => updateUrlFilters({ zone: value });
   const [zones, setZones] = useState<Array<{ id: string; name: string }>>([]);
   // "Track your report" — a visitor types the DEF id from their
   // confirmation and jumps straight to that issue. No sign-in needed.
@@ -230,10 +254,7 @@ export default function IssuesTrackerPage() {
           {(filterCategory !== "all" || filterZone !== "all") && (
             <button
               type="button"
-              onClick={() => {
-                setFilterCategory("all");
-                setFilterZone("all");
-              }}
+              onClick={() => updateUrlFilters({ category: "all", zone: "all" })}
               className="text-left text-sm font-semibold text-primary hover:underline sm:self-center"
             >
               Clear filters
@@ -261,12 +282,7 @@ export default function IssuesTrackerPage() {
               (search || activeStatus !== "all" || filterCategory !== "all" || filterZone !== "all") ? (
                 <button
                   type="button"
-                  onClick={() => {
-                    setSearch("");
-                    setActiveStatus("all");
-                    setFilterCategory("all");
-                    setFilterZone("all");
-                  }}
+                  onClick={() => resetUrlFilters()}
                   className="text-sm font-semibold text-primary hover:underline"
                 >
                   Clear filters

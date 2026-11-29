@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { Suspense, useEffect, useMemo, useState } from "react";
 import { createSupabaseClient } from "@/lib/supabase/client";
 import { toast } from "react-hot-toast";
 import { Breadcrumbs } from "@/components/layout/Breadcrumbs";
@@ -9,6 +9,7 @@ import { ROLE_DESCRIPTIONS, ROLE_LABELS } from "@/lib/roleHierarchy";
 import FilterChips from "@/components/list/FilterChips";
 import EmptyState from "@/components/ui/EmptyState";
 import ConfirmDialog from "@/components/ui/ConfirmDialog";
+import { useListUrlState } from "@/lib/useListUrlState";
 
 // Only the owner and admins may accept/reject applications or download
 // the CSV. Every logged-in member may view the list and the details.
@@ -71,6 +72,14 @@ type Application = {
 };
 
 export default function ApplicationsPage() {
+  return (
+    <Suspense fallback={<div className="p-12 text-center text-text3 font-mono">Loading applications...</div>}>
+      <ApplicationsContent />
+    </Suspense>
+  );
+}
+
+function ApplicationsContent() {
   const [applications, setApplications] = useState<Application[]>([]);
   const [loading, setLoading] = useState(true);
   const [callerRole, setCallerRole] = useState<string | null>(null);
@@ -83,9 +92,24 @@ export default function ApplicationsPage() {
   const [toDate, setToDate] = useState("");
   // Cards start collapsed so a long list is easy to scan.
   const [expandedIds, setExpandedIds] = useState<Set<string>>(new Set());
-  const [activeStatus, setActiveStatus] = useState("all");
-  const [query, setQuery] = useState("");
-  const [sortMode, setSortMode] = useState<"pending-first" | "newest" | "oldest">("pending-first");
+  // Search + status + sort live in the URL (?q=&status=&sort=) so Back,
+  // refresh, and a shared link restore the list. The from/to dates stay
+  // local — they only scope the CSV export, not the list.
+  const [urlFilters, updateUrlFilters] = useListUrlState(
+    { q: "", status: "all", sort: "pending-first" },
+    {
+      allowed: {
+        status: ["all", "submitted", "under_review", "accepted", "waitlisted", "rejected"],
+        sort: ["pending-first", "newest", "oldest"],
+      },
+    },
+  );
+  const activeStatus = urlFilters.status;
+  const setActiveStatus = (value: string) => updateUrlFilters({ status: value });
+  const query = urlFilters.q;
+  const setQuery = (value: string) => updateUrlFilters({ q: value });
+  const sortMode = urlFilters.sort as "pending-first" | "newest" | "oldest";
+  const setSortMode = (value: "pending-first" | "newest" | "oldest") => updateUrlFilters({ sort: value });
   const [roleDefaultNote, setRoleDefaultNote] = useState<string | null>(null);
   const [confirmDecision, setConfirmDecision] = useState<"accept" | "reject" | "waitlist" | null>(null);
 

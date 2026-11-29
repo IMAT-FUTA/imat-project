@@ -1,4 +1,5 @@
 import { redirect } from "next/navigation";
+import { Suspense } from "react";
 import { revalidatePath } from "next/cache";
 import { createSupabaseClient } from "@/lib/supabase/server";
 import { Activity } from "lucide-react";
@@ -55,10 +56,16 @@ async function deleteActivityLog(formData: FormData) {
 export default async function ActivityPage({
   searchParams,
 }: {
-  searchParams: Promise<{ limit?: string }>;
+  searchParams: Promise<{ limit?: string; family?: string; q?: string }>;
 }) {
-  const { limit: limitParam } = await searchParams;
+  const { limit: limitParam, family, q } = await searchParams;
   const limit = Math.max(200, Math.min(2000, Number(limitParam) || 200));
+  // "Load more" keeps the timeline's family/search filters — otherwise
+  // loading more entries would wipe the viewer's active filter.
+  const loadMoreParams = new URLSearchParams();
+  loadMoreParams.set("limit", String(limit + 200));
+  if (family) loadMoreParams.set("family", family);
+  if (q) loadMoreParams.set("q", q);
   const supabase = await createSupabaseClient();
 
   const {
@@ -156,16 +163,18 @@ export default async function ActivityPage({
         </div>
       ) : (
         <>
-          <ActivityTimelineClient
-            logs={logs}
-            entityLinks={entityLinks}
-            canModerate={canModerate}
-            deleteActivityLog={deleteActivityLog}
-          />
+          <Suspense fallback={<div className="p-12 text-center text-text3 font-mono">Loading activity...</div>}>
+            <ActivityTimelineClient
+              logs={logs}
+              entityLinks={entityLinks}
+              canModerate={canModerate}
+              deleteActivityLog={deleteActivityLog}
+            />
+          </Suspense>
           {total > logs.length && (
             <div className="mt-6 text-center">
               <Link
-                href={`/dashboard/activity?limit=${limit + 200}`}
+                href={`/dashboard/activity?${loadMoreParams.toString()}`}
                 className="inline-flex items-center gap-2 rounded-lg border border-soft bg-bg2 px-4 py-2 text-sm font-semibold text-textDefault hover:border-primary hover:text-primary transition-colors"
               >
                 Load 200 more

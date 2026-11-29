@@ -6,6 +6,7 @@ import { toast } from "react-hot-toast";
 import { format } from "date-fns";
 import FilterChips from "@/components/list/FilterChips";
 import { retryEmailLog } from "./actions";
+import { useListUrlState } from "@/lib/useListUrlState";
 
 export type EmailLogRow = {
   id: string;
@@ -118,8 +119,16 @@ function statusSummary(rows: EmailLogRow[]) {
 }
 
 export default function EmailLogList({ logs }: { logs: EmailLogRow[] }) {
-  const [activeCategory, setActiveCategory] = useState<CategoryId>("all");
-  const [query, setQuery] = useState("");
+  // Category + search live in the URL (?category=&q=) so Back, refresh,
+  // and a shared link restore the log.
+  const [urlFilters, updateUrlFilters] = useListUrlState(
+    { category: "all", q: "" },
+    { allowed: { category: ["all", "announcements", "applications", "password_resets", "contact", "other"] } },
+  );
+  const activeCategory = urlFilters.category as CategoryId;
+  const setActiveCategory = (value: CategoryId) => updateUrlFilters({ category: value });
+  const query = urlFilters.q;
+  const setQuery = (value: string) => updateUrlFilters({ q: value });
   const [expandedKeys, setExpandedKeys] = useState<Set<string>>(new Set());
   const [visibleCount, setVisibleCount] = useState(100);
 

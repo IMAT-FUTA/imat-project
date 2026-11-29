@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
+import { Suspense } from "react";
 import { revalidatePath } from "next/cache";
 import { Megaphone, Plus } from "lucide-react";
 import { createSupabaseClient } from "@/lib/supabase/server";
@@ -313,8 +314,9 @@ export default async function DashboardNewsPage() {
         </div>
       </div>
 
-      <NewsManagerList
-        items={announcements}
+      <Suspense fallback={<div className="p-12 text-center text-text3 font-mono">Loading broadcasts...</div>}>
+        <NewsManagerList
+          items={announcements}
         isApprover={isApprover}
         canManage={canManage}
         userId={user.id}
@@ -327,6 +329,7 @@ export default async function DashboardNewsPage() {
         publishScheduledAnnouncementNow={publishScheduledAnnouncementNow}
         cancelScheduledBroadcast={cancelScheduledBroadcast}
       />
+      </Suspense>
     </div>
   );
 }

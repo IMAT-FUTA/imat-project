@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { Suspense, useEffect, useMemo, useState } from "react";
 import { createSupabaseClient } from "@/lib/supabase/client";
 import { Map as MapIcon, Filter, AlertTriangle, FileText } from "lucide-react";
 import { ExpandableSearch } from "@/components/ExpandableSearch";
@@ -12,6 +12,7 @@ import { SEVERITY_LEVELS, severityBadgeClass, severityBadgeText, severityFilterL
 import { STATUS_LABEL,  boardCategory } from "@/lib/defects";
 import { daysOverdue, isOverdue, type SlaCriteria } from "@/lib/sla";
 import DirectionsButton from "@/components/directions/DirectionsButton";
+import { useListUrlState } from "@/lib/useListUrlState";
 
 type DefectRecord = {
   id: string;
@@ -30,34 +31,55 @@ type DefectRecord = {
 };
 
 export default function InternalDefectsLogPage() {
+  return (
+    <Suspense fallback={<div className="p-12 text-center text-text3 font-mono">Loading secure database records...</div>}>
+      <InternalDefectsLogContent />
+    </Suspense>
+  );
+}
+
+function InternalDefectsLogContent() {
   const [defects, setDefects] = useState<DefectRecord[]>([]);
   const [loading, setLoading] = useState(true);
-  const [search, setSearch] = useState("");
-  const [filterSeverity, setFilterSeverity] = useState("all");
-  const [minSeverity, setMinSeverity] = useState<number | null>(null);
-  const [activeStatus, setActiveStatus] = useState("all");
-  const [filterCategory, setFilterCategory] = useState("all");
-  const [filterZone, setFilterZone] = useState("all");
-  const [mineOnly, setMineOnly] = useState(false);
-  const [overdueOnly, setOverdueOnly] = useState(false);
+  // Search + severity + status + category + zone + mine + overdue live in
+  // the URL (?search=&severity=&minSeverity=&status=&category=&zone=&mine=1&overdue=1)
+  // so Back, refresh, and a shared link restore the list. This replaces the
+  // old one-way mount reader (status/search/minSeverity/overdue only).
+  const [urlFilters, updateUrlFilters] = useListUrlState(
+    { search: "", severity: "all", minSeverity: "", status: "all", category: "all", zone: "all", mine: "", overdue: "" },
+    {
+      allowed: {
+        severity: ["all", "1", "2", "3", "4", "5"],
+        minSeverity: ["1", "2", "3", "4", "5"],
+        status: ["all", "reported", "assessed", "escalated", "acknowledged_by_works", "resolved"],
+        category: ["all", "drainage", "road", "walkway", "structure", "other"],
+        mine: ["1"],
+        overdue: ["1"],
+      },
+    },
+  );
+  const search = urlFilters.search;
+  const setSearch = (value: string) => updateUrlFilters({ search: value });
+  const filterSeverity = urlFilters.severity;
+  const setFilterSeverity = (value: string) => updateUrlFilters({ severity: value });
+  const minSeverity = urlFilters.minSeverity ? Number(urlFilters.minSeverity) : null;
+  const setMinSeverity = (value: number | null) =>
+    updateUrlFilters({ minSeverity: value === null ? "" : String(value) });
+  const activeStatus = urlFilters.status;
+  const setActiveStatus = (value: string) => updateUrlFilters({ status: value });
+  const filterCategory = urlFilters.category;
+  const setFilterCategory = (value: string) => updateUrlFilters({ category: value });
+  const filterZone = urlFilters.zone;
+  const setFilterZone = (value: string) => updateUrlFilters({ zone: value });
+  const mineOnly = urlFilters.mine === "1";
+  const setMineOnly = (value: boolean | ((prev: boolean) => boolean)) =>
+    updateUrlFilters({ mine: (typeof value === "function" ? value(mineOnly) : value) ? "1" : "" });
+  const overdueOnly = urlFilters.overdue === "1";
+  const setOverdueOnly = (value: boolean | ((prev: boolean) => boolean)) =>
+    updateUrlFilters({ overdue: (typeof value === "function" ? value(overdueOnly) : value) ? "1" : "" });
   const [currentUserId, setCurrentUserId] = useState<string | null>(null);
   const [zones, setZones] = useState<Array<{ id: string; name: string }>>([]);
   const [criteria, setCriteria] = useState<SlaCriteria[]>([]);
-
-  useEffect(() => {
-    const params = new URLSearchParams(window.location.search);
-    const requested = params.get("status");
-    if (requested && ["reported", "assessed", "escalated", "acknowledged_by_works", "resolved"].includes(requested)) {
-      setActiveStatus(requested);
-    }
-    const searchParam = params.get("search");
-    if (searchParam) setSearch(searchParam);
-    const minSeverity = params.get("minSeverity");
-    if (minSeverity && ["1", "2", "3", "4", "5"].includes(minSeverity)) {
-      setMinSeverity(Number(minSeverity));
-    }
-    if (params.get("overdue") === "1") setOverdueOnly(true);
-  }, []);
 
   useEffect(() => {
     const fetchInternalDefects = async () => {
