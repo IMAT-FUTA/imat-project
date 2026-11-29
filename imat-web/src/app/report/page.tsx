@@ -11,6 +11,7 @@ import Image from "next/image";
 import { enqueueReportUpload, getQueuedUploadCount, QueuedReportPayload, setTurnstileTokenForNextQueuedUpload } from "@/lib/reportUploadQueue";
 import { Breadcrumbs } from "@/components/layout/Breadcrumbs";
 import { sanitizeMultilineText, sanitizePlainText } from "@/lib/inputSanitizer";
+import { platformPublicId, validateImageFile } from "@/lib/validateImageFile";
 import { findSimilarDefects, type SimilarCandidate, type SimilarMatch } from "@/lib/defects/findSimilar";
 import TurnstileWidget from "@/components/security/TurnstileWidget";
 import { useTheme } from "@/components/ThemeProvider";
@@ -430,13 +431,19 @@ export default function ReportPage() {
     }));
   };
 
-  const handlePhotoSelect = (e: ChangeEvent<HTMLInputElement>) => {
+  const handlePhotoSelect = async (e: ChangeEvent<HTMLInputElement>) => {
     const files = Array.from(e.target.files || []);
     if (files.length === 0) return;
 
-    const validFiles = files.filter((file) => ["image/jpeg", "image/png", "image/webp"].includes(file.type));
+    // Real image check by magic bytes, not the extension or the browser's
+    // MIME type — either can be faked by renaming a file.
+    const validFiles: File[] = [];
+    for (const file of files) {
+      const checked = await validateImageFile(file, { allowed: ["jpg", "png", "webp"] });
+      if (checked.ok) validFiles.push(file);
+    }
     if (validFiles.length !== files.length) {
-      toast.error("Only JPG, PNG, and WebP images are allowed.");
+      toast.error("Only real JPG, PNG, and WebP images are allowed.");
     }
 
     const availableSlots = Math.max(0, 4 - selectedPhotos.length);
@@ -476,9 +483,17 @@ export default function ReportPage() {
       const uploadedUrls: string[] = [];
 
       for (const file of files) {
+        // Re-checked here too: the queued-resume path sends stored blobs
+        // through this same uploader.
+        const checked = await validateImageFile(file, { allowed: ["jpg", "png", "webp"] });
+        if (!checked.ok) {
+          throw new Error(checked.reason);
+        }
         const formData = new FormData();
         formData.append("file", file);
         formData.append("upload_preset", uploadPreset);
+        // Stored under a platform-generated name, never the uploader's filename.
+        formData.append("public_id", platformPublicId("imat/reports"));
 
         const response = await fetch(`https://api.cloudinary.com/v1_1/${cloudName}/image/upload`, {
           method: "POST",
@@ -495,9 +510,13 @@ export default function ReportPage() {
       }
 
       return uploadedUrls;
-    } catch {
+    } catch (err) {
       console.error("Image upload failed.");
-      toast("Image upload failed. The report will be sent without photos.");
+      if (err instanceof Error && (err.message.startsWith("That file") || err.message.startsWith("That image"))) {
+        toast.error(err.message);
+      } else {
+        toast("Image upload failed. The report will be sent without photos.");
+      }
       return [];
     } finally {
       setIsUploadingPhotos(false);

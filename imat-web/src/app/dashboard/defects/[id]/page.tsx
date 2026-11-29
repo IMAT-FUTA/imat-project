@@ -5,6 +5,7 @@ import { createSupabaseClient } from "@/lib/supabase/client";
 import { Clock, MapPin, AlertTriangle, FileText, CheckCircle, Camera, Activity, ArrowUpCircle, Wrench, History, Pencil, UserCog, ClipboardList, Plus, X, UploadCloud, MessageSquare, Bell, BellOff, ChevronDown, ChevronUp, Send, Trash2 } from "lucide-react";
 import Image from "next/image";
 import optimizeCloudinaryUrl from "@/lib/cloudinary";
+import { platformPublicId, validateImageFile } from "@/lib/validateImageFile";
 import { formatDistanceToNow } from "date-fns";
 import { toast } from "react-hot-toast";
 import { useParams } from "next/navigation";
@@ -454,9 +455,16 @@ export default function DefectDetailsPage() {
     }
     const urls: string[] = [];
     for (const file of files) {
+      // Real image check by magic bytes, before anything leaves the device.
+      const checked = await validateImageFile(file, { allowed: ["jpg", "png", "webp"] });
+      if (!checked.ok) {
+        throw new Error(checked.reason);
+      }
       const formData = new FormData();
       formData.append("file", file);
       formData.append("upload_preset", uploadPreset);
+      // Stored under a platform-generated name, never the uploader's filename.
+      formData.append("public_id", platformPublicId("imat/defects"));
       const res = await fetch(`https://api.cloudinary.com/v1_1/${cloudName}/image/upload`, {
         method: "POST",
         body: formData,

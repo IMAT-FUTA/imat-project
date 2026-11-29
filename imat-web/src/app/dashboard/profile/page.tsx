@@ -11,6 +11,7 @@ import { Breadcrumbs } from "@/components/layout/Breadcrumbs";
 import { sanitizePlainText, sanitizeNumericText } from "@/lib/inputSanitizer";
 import ConfirmDialog from "@/components/ui/ConfirmDialog";
 import RoleBadge from "@/components/RoleBadge";
+import { platformPublicId, validateImageFile } from "@/lib/validateImageFile";
 import { requestDataDeletion } from "./actions";
 import { FormSkeleton } from "@/components/ui/skeleton";
 
@@ -165,6 +166,8 @@ export default function DashboardProfilePage() {
     const formData = new FormData();
     formData.append("file", file);
     formData.append("upload_preset", uploadPreset);
+    // Stored under a platform-generated name, never the uploader's filename.
+    formData.append("public_id", platformPublicId("imat/avatars"));
 
     const response = await fetch(`https://api.cloudinary.com/v1_1/${cloudName}/image/upload`, {
       method: "POST",
@@ -372,12 +375,14 @@ export default function DashboardProfilePage() {
     event.target.value = "";
     if (!file) return;
 
-    if (!file.type.startsWith("image/")) {
-      toast.error("That file is not an image. Choose a JPG, PNG, WebP or AVIF file.");
-      return;
-    }
-    if (file.size > 2 * 1024 * 1024) {
-      toast.error("That image is over 2 MB. Choose a smaller one.");
+    // Checked by real magic bytes, not the extension or the browser's MIME
+    // type — either can be faked by renaming a file.
+    const checked = await validateImageFile(file, {
+      allowed: ["jpg", "png", "webp", "avif"],
+      maxBytes: 2 * 1024 * 1024,
+    });
+    if (!checked.ok) {
+      toast.error(checked.reason);
       return;
     }
 

@@ -11,6 +11,7 @@ import { UploadCloud, MapPin, X } from "lucide-react";
 import { Breadcrumbs } from "@/components/layout/Breadcrumbs";
 import Image from "next/image";
 import { sanitizeMultilineText, sanitizePlainText, sanitizeNumericText } from "@/lib/inputSanitizer";
+import { platformPublicId, validateImageFile } from "@/lib/validateImageFile";
 import { boardCategory } from "@/lib/defects";
 import { severityLabel } from "@/lib/severity";
 import DraftResumeBanner from "@/components/ui/DraftResumeBanner";
@@ -281,9 +282,16 @@ function NewAssessmentContent() {
 
     try {
       for (const file of selectedPhotos) {
+        // Real image check by magic bytes, before anything leaves the device.
+        const checked = await validateImageFile(file, { allowed: ["jpg", "png", "webp"] });
+        if (!checked.ok) {
+          throw new Error(checked.reason);
+        }
         const formData = new FormData();
         formData.append("file", file);
         formData.append("upload_preset", uploadPreset);
+        // Stored under a platform-generated name, never the uploader's filename.
+        formData.append("public_id", platformPublicId("imat/defects"));
 
         const res = await fetch(`https://api.cloudinary.com/v1_1/${cloudName}/image/upload`, {
           method: "POST",

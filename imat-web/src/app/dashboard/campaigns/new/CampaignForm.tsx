@@ -39,6 +39,7 @@ import ConfirmDialog from "@/components/ui/ConfirmDialog";
 import DraftResumeBanner from "@/components/ui/DraftResumeBanner";
 import { useFormDraft } from "@/lib/drafts";
 import { format } from "date-fns";
+import { platformPublicId, validateImageFile } from "@/lib/validateImageFile";
 
 const SAMPLE_OUTLINE = `## What happened
 
@@ -73,7 +74,9 @@ const isCampaignDraftNonEmpty = (d: CampaignDraft) =>
   );
 
 // Upload with real progress (fetch cannot report upload progress).
-function uploadToCloudinary(file: File, onProgress: (pct: number) => void): Promise<string> {
+// The file is checked by its real magic bytes before it leaves the device,
+// and stored under a platform-generated public_id, never the filename.
+async function uploadToCloudinary(file: File, onProgress: (pct: number) => void): Promise<string> {
   const cloudName = process.env.NEXT_PUBLIC_CLOUDINARY_CLOUD_NAME;
   const uploadPreset = process.env.NEXT_PUBLIC_CLOUDINARY_UPLOAD_PRESET_ANNOUNCEMENTS;
 
@@ -81,10 +84,16 @@ function uploadToCloudinary(file: File, onProgress: (pct: number) => void): Prom
     return Promise.reject(new Error("Cloudinary announcement upload settings are missing."));
   }
 
+  const checked = await validateImageFile(file, { allowed: ["jpg", "png", "webp", "avif"] });
+  if (!checked.ok) {
+    return Promise.reject(new Error(checked.reason));
+  }
+
   return new Promise((resolve, reject) => {
     const formData = new FormData();
     formData.append("file", file);
     formData.append("upload_preset", uploadPreset);
+    formData.append("public_id", platformPublicId("imat/news"));
 
     const xhr = new XMLHttpRequest();
     xhr.open("POST", `https://api.cloudinary.com/v1_1/${cloudName}/image/upload`);
@@ -256,8 +265,14 @@ export default function CampaignForm({ userId, authorName, canPublish }: { userI
       const uploaded = await uploadToCloudinary(file, setCoverProgress);
       setCoverUrl(uploaded);
       setCoverLocalPreview("");
-    } catch {
-      toast.error("Cover upload failed. Check the Cloudinary preset or try again.");
+    } catch (err) {
+      // A validation rejection carries its own plain message; anything else
+      // is an upload failure.
+      toast.error(
+        err instanceof Error && (err.message.startsWith("That file") || err.message.startsWith("That image"))
+          ? err.message
+          : "Cover upload failed. Check the Cloudinary preset or try again.",
+      );
       setCoverLocalPreview("");
       setCoverFileName("");
     } finally {
@@ -273,8 +288,12 @@ export default function CampaignForm({ userId, authorName, canPublish }: { userI
       const alt = file.name.replace(/\.[^.]+$/, "").replace(/[-_]+/g, " ").trim() || "News image";
       insertAtCursor(`\n![${alt}](${uploaded})\n`, "", "");
       toast.success("Image added to the post.");
-    } catch {
-      toast.error("Image upload failed. Check the Cloudinary preset or try again.");
+    } catch (err) {
+      toast.error(
+        err instanceof Error && (err.message.startsWith("That file") || err.message.startsWith("That image"))
+          ? err.message
+          : "Image upload failed. Check the Cloudinary preset or try again.",
+      );
     } finally {
       setIsUploadingInline(false);
     }

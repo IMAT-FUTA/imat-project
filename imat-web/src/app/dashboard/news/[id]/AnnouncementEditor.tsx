@@ -181,8 +181,12 @@ export default function AnnouncementEditor({
       );
       setImageUrl(uploaded);
       toast.success("Cover image uploaded.");
-    } catch {
-      toast.error("Cover upload failed. Check the Cloudinary preset or try again.");
+    } catch (err) {
+      toast.error(
+        err instanceof Error && (err.message.startsWith("That file") || err.message.startsWith("That image"))
+          ? err.message
+          : "Cover upload failed. Check the Cloudinary preset or try again.",
+      );
     } finally {
       setIsUploadingCover(false);
     }

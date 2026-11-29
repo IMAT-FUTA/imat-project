@@ -95,8 +95,12 @@ export default function MarkdownEditor({
         el?.setSelectionRange(before.length, before.length + captionPlaceholder.length);
       });
       toast.success("Image added — type its caption.");
-    } catch {
-      toast.error("Image upload failed. Check the Cloudinary preset or try again.");
+    } catch (err) {
+      toast.error(
+        err instanceof Error && (err.message.startsWith("That file") || err.message.startsWith("That image"))
+          ? err.message
+          : "Image upload failed. Check the Cloudinary preset or try again.",
+      );
     } finally {
       setIsUploadingImage(false);
     }

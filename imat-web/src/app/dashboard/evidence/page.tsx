@@ -22,6 +22,7 @@ import {
 import { useListUrlState } from "@/lib/useListUrlState";
 import EmptyState from "@/components/ui/EmptyState";
 import optimizeCloudinaryUrl from "@/lib/cloudinary";
+import { platformPublicId, validateImageFile } from "@/lib/validateImageFile";
 import { Breadcrumbs } from "@/components/layout/Breadcrumbs";
 import ConfirmDialog from "@/components/ui/ConfirmDialog";
 import { sanitizeMarkdown, sanitizePlainText, sanitizeUrl } from "@/lib/inputSanitizer";
@@ -281,6 +282,12 @@ function DashboardEvidenceContent() {
   }, [router, supabase]);
 
   const uploadToCloudinary = async (file: File) => {
+    // Real image check by magic bytes, before anything leaves the device.
+    const checked = await validateImageFile(file);
+    if (!checked.ok) {
+      throw new Error(checked.reason);
+    }
+
     const cloudName = process.env.NEXT_PUBLIC_CLOUDINARY_CLOUD_NAME;
     const uploadPreset =
       process.env.NEXT_PUBLIC_CLOUDINARY_UPLOAD_PRESET_PHOTOS ||
@@ -293,6 +300,8 @@ function DashboardEvidenceContent() {
     const formData = new FormData();
     formData.append("file", file);
     formData.append("upload_preset", uploadPreset);
+    // Stored under a platform-generated name, never the uploader's filename.
+    formData.append("public_id", platformPublicId("imat/evidence"));
 
     const response = await fetch(`https://api.cloudinary.com/v1_1/${cloudName}/image/upload`, {
       method: "POST",
@@ -329,9 +338,13 @@ function DashboardEvidenceContent() {
         setItems((current) => current.map((item) => (item.id === id ? { ...item, after_image_url: url } : item)));
       }
       toast.success("Image uploaded.");
-    } catch {
+    } catch (err) {
       console.error("Evidence upload failed.");
-      toast.error("Could not upload image.");
+      toast.error(
+        err instanceof Error && (err.message.startsWith("That file") || err.message.startsWith("That image"))
+          ? err.message
+          : "Could not upload image.",
+      );
     } finally {
       setUploading(null);
     }

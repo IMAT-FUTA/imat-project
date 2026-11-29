@@ -80,6 +80,31 @@ async function focusOrOpenWindow(href) {
   return false;
 }
 
+// Real image check by magic bytes, not the extension or the stored MIME
+// type — either can be faked by renaming a file. The page already checks at
+// pick time, but the queued blob is re-checked here before it leaves the
+// device, because the queue is the actual uploader on the offline path.
+// Accepts only the formats the public report form accepts: JPG, PNG, WebP.
+async function isRealReportImage(blob) {
+  const head = new Uint8Array(await blob.slice(0, 12).arrayBuffer());
+  const isJpeg = head[0] === 0xff && head[1] === 0xd8 && head[2] === 0xff;
+  const isPng =
+    head[0] === 0x89 && head[1] === 0x50 && head[2] === 0x4e && head[3] === 0x47 &&
+    head[4] === 0x0d && head[5] === 0x0a && head[6] === 0x1a && head[7] === 0x0a;
+  const isWebp =
+    head[0] === 0x52 && head[1] === 0x49 && head[2] === 0x46 && head[3] === 0x46 &&
+    head[8] === 0x57 && head[9] === 0x45 && head[10] === 0x42 && head[11] === 0x50;
+  return isJpeg || isPng || isWebp;
+}
+
+function platformPublicId(folder) {
+  const random =
+    typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
+      ? crypto.randomUUID()
+      : `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}-${Math.random().toString(36).slice(2, 10)}`;
+  return `${folder}/${random}`;
+}
+
 async function uploadPhotosToCloudinary(item) {
   if (!item.photos || item.photos.length === 0) return [];
 
@@ -91,9 +116,15 @@ async function uploadPhotosToCloudinary(item) {
   const uploadedUrls = [];
 
   for (const photo of item.photos) {
+    // A photo that is not really an image is skipped, not uploaded — the
+    // report itself still goes through with the valid photos.
+    if (!(await isRealReportImage(photo.blob))) continue;
+
     const formData = new FormData();
     formData.append("file", photo.blob, photo.name || "queued-image");
     formData.append("upload_preset", cloudinaryUploadPreset);
+    // Stored under a platform-generated name, never the uploader's filename.
+    formData.append("public_id", platformPublicId("imat/reports"));
 
     const response = await fetch(`https://api.cloudinary.com/v1_1/${cloudinaryCloudName}/image/upload`, {
       method: "POST",
