@@ -76,6 +76,7 @@ export function Navbar() {
         <div className="hidden min-w-0 items-center justify-center gap-1 lg:flex">
           <Link href="/" className={navLink("/")}>Home</Link>
           <Link href="/issues" className={navLink("/issues")}>Tracker</Link>
+          <Link href="/map" className={navLink("/map")}>Campus Map</Link>
           <Link href="/evidence" className={navLink("/evidence")}>Evidence</Link>
           <Link href="/newsroom" className={navLink("/newsroom")}>Newsroom</Link>
           <Link href="/members" className={`${navLink("/members")} hidden xl:inline-flex`}>Members</Link>
@@ -164,6 +165,7 @@ export function Navbar() {
                 <div className="grid grid-cols-1 gap-2 text-sm font-semibold">
                   <Link href="/" className={mobileNavLink("/")}>Home</Link>
                   <Link href="/issues" className={mobileNavLink("/issues")}>Issue Tracker</Link>
+                  <Link href="/map" className={mobileNavLink("/map")}>Campus Map</Link>
                   <Link href="/evidence" className={mobileNavLink("/evidence")}>Evidence Gallery</Link>
                   <Link href="/newsroom" className={mobileNavLink("/newsroom")}>Newsroom</Link>
                   <Link href="/members" className={mobileNavLink("/members")}>Members</Link>

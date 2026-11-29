@@ -24,9 +24,13 @@ export default function EvidencePage() {
       const supabase = createSupabaseClient();
       const { data } = await supabase
         .from("evidence_gallery")
-        .select("id, title, description, category, before_image_url, after_image_url, before_caption, after_caption, sort_order, created_at, is_active, defect_id")
+        .select("id, title, description, category, before_image_url, after_image_url, before_caption, after_caption, sort_order, created_at, is_active, defect_id, defects!inner(id)")
         .eq("is_active", true)
         .eq("status", "published")
+        // Same rule as the homepage board: only evidence whose linked
+        // defect is currently resolved is shown. The inner join also
+        // hides unlinked evidence.
+        .eq("defects.status", "resolved")
         .order("sort_order", { ascending: true })
         .order("created_at", { ascending: false });
 

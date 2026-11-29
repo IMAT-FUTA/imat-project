@@ -44,8 +44,11 @@ export default function DirectionsWindow({ request, onClose }: DirectionsWindowP
       : navigatorDirectionsUrl(lat, lng, label);
 
   // An iframe's onError rarely fires for a blocked or stalled frame, so
-  // a load timeout is the fallback trigger.
+  // a load timeout is the fallback trigger. Google Maps never renders an
+  // iframe at all (Google blocks framing of the no-key embed), so there
+  // is nothing to time out — its panel shows immediately instead.
   useEffect(() => {
+    if (choice === "google") return;
     loadedRef.current = false;
     setLoaded(false);
     setFailed(false);
@@ -53,7 +56,7 @@ export default function DirectionsWindow({ request, onClose }: DirectionsWindowP
       if (!loadedRef.current) setFailed(true);
     }, LOAD_TIMEOUT_MS);
     return () => window.clearTimeout(timer);
-  }, [frameKey, embedUrl]);
+  }, [frameKey, embedUrl, choice]);
 
   const onDragStart = (e: React.PointerEvent) => {
     if (e.pointerType === "mouse" && e.button !== 0) return;
@@ -171,13 +174,14 @@ export default function DirectionsWindow({ request, onClose }: DirectionsWindowP
       </header>
 
       <div className="relative min-h-0 flex-1">
-        {failed ? (
+        {choice === "google" ? (
           <div className="flex h-full flex-col items-center justify-center gap-3 bg-bg2 p-6 text-center">
-            <p className="font-bold text-textDefault">Directions didn&apos;t load here.</p>
+            <p className="font-bold text-textDefault">
+              Directions to {label ?? "this defect"}
+            </p>
             <p className="max-w-xs text-sm text-text2">
-              {choice === "google"
-                ? "Open the route in Google Maps instead — it works from anywhere, even outside the school."
-                : "Open it in FUTA Navigator instead — it shows the campus in 3D, with walking routes."}
+              Google Maps can&apos;t open inside this page, so the route opens in Google Maps
+              instead — it works from anywhere, even outside the school.
             </p>
             <a
               href={newTabUrl}
@@ -185,7 +189,22 @@ export default function DirectionsWindow({ request, onClose }: DirectionsWindowP
               rel="noreferrer"
               className="rounded-md bg-primary px-4 py-2 text-sm font-bold text-white"
             >
-              {choice === "google" ? "Open in Google Maps →" : "Open in FUTA Navigator →"}
+              Open in Google Maps →
+            </a>
+          </div>
+        ) : failed ? (
+          <div className="flex h-full flex-col items-center justify-center gap-3 bg-bg2 p-6 text-center">
+            <p className="font-bold text-textDefault">Directions didn&apos;t load here.</p>
+            <p className="max-w-xs text-sm text-text2">
+              Open it in FUTA Navigator instead — it shows the campus in 3D, with walking routes.
+            </p>
+            <a
+              href={newTabUrl}
+              target="_blank"
+              rel="noreferrer"
+              className="rounded-md bg-primary px-4 py-2 text-sm font-bold text-white"
+            >
+              Open in FUTA Navigator →
             </a>
             <button
               type="button"
