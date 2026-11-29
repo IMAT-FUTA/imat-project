@@ -273,6 +273,30 @@ CREATE TABLE IF NOT EXISTS defect_history (
   changed_at TIMESTAMPTZ DEFAULT now()
 );
 
+-- 7b. DEFECT DISCUSSION (migration 20261129_defect_discussion.sql)
+-- Member-only comments thread on a defect + follow/subscribe. Comments are
+-- NOT shown on the public /issues pages — dashboard defect detail only.
+CREATE TABLE IF NOT EXISTS defect_comments (
+  id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+  defect_id TEXT REFERENCES defects(id) ON DELETE CASCADE NOT NULL,
+  author_id UUID REFERENCES users(id) NOT NULL,
+  body TEXT NOT NULL,
+  created_at TIMESTAMPTZ DEFAULT now(),
+  updated_at TIMESTAMPTZ DEFAULT now()
+);
+
+CREATE TABLE IF NOT EXISTS defect_follows (
+  defect_id TEXT REFERENCES defects(id) ON DELETE CASCADE NOT NULL,
+  user_id UUID REFERENCES users(id) NOT NULL,
+  created_at TIMESTAMPTZ DEFAULT now(),
+  PRIMARY KEY (defect_id, user_id)
+);
+
+CREATE INDEX IF NOT EXISTS defect_comments_defect_created_idx
+  ON defect_comments (defect_id, created_at);
+CREATE INDEX IF NOT EXISTS defect_follows_user_idx
+  ON defect_follows (user_id);
+
 -- Trigger to auto-update defects.updated_at
 CREATE OR REPLACE FUNCTION update_updated_at_column()
 RETURNS TRIGGER AS $$
@@ -285,6 +309,11 @@ $$ language 'plpgsql';
 DROP TRIGGER IF EXISTS update_defects_updated_at ON defects;
 CREATE TRIGGER update_defects_updated_at
 BEFORE UPDATE ON defects
+FOR EACH ROW EXECUTE PROCEDURE update_updated_at_column();
+
+DROP TRIGGER IF EXISTS update_defect_comments_updated_at ON defect_comments;
+CREATE TRIGGER update_defect_comments_updated_at
+BEFORE UPDATE ON defect_comments
 FOR EACH ROW EXECUTE PROCEDURE update_updated_at_column();
 
 
@@ -779,6 +808,8 @@ ALTER TABLE campus_zones ENABLE ROW LEVEL SECURITY;
 ALTER TABLE severity_criteria ENABLE ROW LEVEL SECURITY;
 ALTER TABLE defects ENABLE ROW LEVEL SECURITY;
 ALTER TABLE defect_history ENABLE ROW LEVEL SECURITY;
+ALTER TABLE defect_comments ENABLE ROW LEVEL SECURITY;
+ALTER TABLE defect_follows ENABLE ROW LEVEL SECURITY;
 ALTER TABLE assessments ENABLE ROW LEVEL SECURITY;
 ALTER TABLE reports ENABLE ROW LEVEL SECURITY;
 ALTER TABLE announcements ENABLE ROW LEVEL SECURITY;
@@ -902,6 +933,30 @@ CREATE POLICY "Members can view defect history" ON defect_history FOR SELECT USI
 CREATE POLICY "Members can insert defect history" ON defect_history FOR INSERT WITH CHECK (
   auth.uid() = changed_by
 );
+
+-- Defect discussion (migration 20261129_defect_discussion.sql): comments
+-- are members-only; follows are per-member.
+DROP POLICY IF EXISTS "Members can view defect comments" ON defect_comments;
+DROP POLICY IF EXISTS "Members can comment on defects" ON defect_comments;
+DROP POLICY IF EXISTS "Authors can edit own defect comments" ON defect_comments;
+DROP POLICY IF EXISTS "Authors and admins can delete defect comments" ON defect_comments;
+CREATE POLICY "Members can view defect comments" ON defect_comments FOR SELECT USING (auth.uid() IS NOT NULL);
+CREATE POLICY "Members can comment on defects" ON defect_comments FOR INSERT WITH CHECK (
+  auth.uid() = author_id AND get_my_role() IS NOT NULL AND get_my_role() <> 'applicant'
+);
+CREATE POLICY "Authors can edit own defect comments" ON defect_comments FOR UPDATE
+  USING (auth.uid() = author_id)
+  WITH CHECK (auth.uid() = author_id);
+CREATE POLICY "Authors and admins can delete defect comments" ON defect_comments FOR DELETE USING (
+  auth.uid() = author_id OR get_my_role() IN ('admin', 'owner')
+);
+
+DROP POLICY IF EXISTS "Members can view own defect follows" ON defect_follows;
+DROP POLICY IF EXISTS "Members can follow defects" ON defect_follows;
+DROP POLICY IF EXISTS "Members can unfollow defects" ON defect_follows;
+CREATE POLICY "Members can view own defect follows" ON defect_follows FOR SELECT USING (auth.uid() = user_id);
+CREATE POLICY "Members can follow defects" ON defect_follows FOR INSERT WITH CHECK (auth.uid() = user_id);
+CREATE POLICY "Members can unfollow defects" ON defect_follows FOR DELETE USING (auth.uid() = user_id);
 
 -- Reports: Published reports public. All reports visible to members.
 DROP POLICY IF EXISTS "Public view published reports" ON reports;

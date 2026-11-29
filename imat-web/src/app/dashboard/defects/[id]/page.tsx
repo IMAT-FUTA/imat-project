@@ -2,14 +2,16 @@
 
 import { useEffect, useState } from "react";
 import { createSupabaseClient } from "@/lib/supabase/client";
-import { Clock, MapPin, AlertTriangle, FileText, CheckCircle, Camera, Activity, ArrowUpCircle, Wrench, History, Pencil, UserCog, ClipboardList, Plus, X, UploadCloud } from "lucide-react";
+import { Clock, MapPin, AlertTriangle, FileText, CheckCircle, Camera, Activity, ArrowUpCircle, Wrench, History, Pencil, UserCog, ClipboardList, Plus, X, UploadCloud, MessageSquare, Bell, BellOff, ChevronDown, ChevronUp, Send, Trash2 } from "lucide-react";
 import Image from "next/image";
 import optimizeCloudinaryUrl from "@/lib/cloudinary";
 import { formatDistanceToNow } from "date-fns";
 import { toast } from "react-hot-toast";
 import { useParams } from "next/navigation";
 import { Breadcrumbs } from "@/components/layout/Breadcrumbs";
+import RoleBadge from "@/components/RoleBadge";
 import Link from "next/link";
+import { sanitizeMultilineText } from "@/lib/inputSanitizer";
 import { severityBadgeText, severityLabel } from "@/lib/severity";
 import { STATUS_LABEL } from "@/lib/defects";
 import { DEFECT_TYPES, DEFECT_CATEGORIES } from "@/lib/defectOptions";
@@ -65,6 +67,16 @@ type AssessmentRow = {
 type OfficerRow = { id: string; full_name: string; role: string };
 type ZoneRow = { id: string; name: string };
 
+type CommentRow = {
+  id: string;
+  body: string;
+  created_at: string;
+  updated_at: string;
+  author_id: string;
+  authorName: string | null;
+  authorRole: string | null;
+};
+
 const OFFICER_ROLES = ["field_officer", "technical_officer", "works_dept", "admin", "owner"];
 
 export default function DefectDetailsPage() {
@@ -115,6 +127,17 @@ export default function DefectDetailsPage() {
   const [asmtPhotos, setAsmtPhotos] = useState<File[]>([]);
   const [asmtPhotoPreviews, setAsmtPhotoPreviews] = useState<string[]>([]);
 
+  // Discussion (member-only comments) + follow/subscribe.
+  const [comments, setComments] = useState<CommentRow[]>([]);
+  const [commentsOpen, setCommentsOpen] = useState(true);
+  const [commentDraft, setCommentDraft] = useState("");
+  const [postingComment, setPostingComment] = useState(false);
+  const [editingCommentId, setEditingCommentId] = useState<string | null>(null);
+  const [editCommentBody, setEditCommentBody] = useState("");
+  const [savingComment, setSavingComment] = useState(false);
+  const [following, setFollowing] = useState(false);
+  const [followBusy, setFollowBusy] = useState(false);
+
   const loadHistory = async (supabase: ReturnType<typeof createSupabaseClient>) => {
     const { data } = await supabase
       .from("defect_history")
@@ -154,6 +177,38 @@ export default function DefectDetailsPage() {
       for (const u of (users ?? []) as Array<{ id: string; full_name: string }>) names[u.id] = u.full_name;
     }
     setAssessments(rows.map((r) => ({ ...r, officerName: names[r.officer_id] ?? null })));
+  };
+
+  const loadComments = async (supabase: ReturnType<typeof createSupabaseClient>) => {
+    const { data } = await supabase
+      .from("defect_comments")
+      .select("id, body, created_at, updated_at, author_id")
+      .eq("defect_id", defectId)
+      .order("created_at", { ascending: true });
+    const rows = (data ?? []) as Array<Omit<CommentRow, "authorName" | "authorRole">>;
+    const authorIds = [...new Set(rows.map((r) => r.author_id))] as string[];
+    const authors: Record<string, { full_name: string; role: string }> = {};
+    if (authorIds.length > 0) {
+      const { data: users } = await supabase.from("users").select("id, full_name, role").in("id", authorIds);
+      for (const u of (users ?? []) as Array<{ id: string; full_name: string; role: string }>) authors[u.id] = u;
+    }
+    setComments(
+      rows.map((r) => ({
+        ...r,
+        authorName: authors[r.author_id]?.full_name ?? null,
+        authorRole: authors[r.author_id]?.role ?? null,
+      })),
+    );
+  };
+
+  const loadFollow = async (supabase: ReturnType<typeof createSupabaseClient>, userId: string) => {
+    const { data } = await supabase
+      .from("defect_follows")
+      .select("defect_id")
+      .eq("defect_id", defectId)
+      .eq("user_id", userId)
+      .maybeSingle();
+    setFollowing(Boolean(data));
   };
 
   useEffect(() => {
@@ -197,6 +252,8 @@ export default function DefectDetailsPage() {
         setLinkedEvidence((evidence ?? []) as Array<{ id: string; title: string; description: string; before_image_url: string; after_image_url: string | null; before_caption?: string | null; after_caption?: string | null }>);
         await loadHistory(supabase);
         await loadAssessments(supabase);
+        await loadComments(supabase);
+        if (session?.user?.id) await loadFollow(supabase, session.user.id);
         const { data: officerRows } = await supabase
           .from("users")
           .select("id, full_name, role")
@@ -400,6 +457,93 @@ export default function DefectDetailsPage() {
     }
   };
 
+  const toggleFollow = async () => {
+    if (!defect || !viewerId || followBusy) return;
+    setFollowBusy(true);
+    const supabase = createSupabaseClient();
+    if (following) {
+      const { error } = await supabase
+        .from("defect_follows")
+        .delete()
+        .eq("defect_id", defect.id)
+        .eq("user_id", viewerId);
+      if (error) {
+        toast.error("Could not unfollow this defect.");
+      } else {
+        setFollowing(false);
+        toast.success("Unfollowed — you will no longer be notified about this defect.");
+      }
+    } else {
+      const { error } = await supabase
+        .from("defect_follows")
+        .insert({ defect_id: defect.id, user_id: viewerId });
+      if (error) {
+        toast.error("Could not follow this defect.");
+      } else {
+        setFollowing(true);
+        toast.success("Following — you will be notified when this defect changes.");
+      }
+    }
+    setFollowBusy(false);
+  };
+
+  const submitComment = async () => {
+    if (!defect || !viewerId) return;
+    const cleanBody = sanitizeMultilineText(commentDraft, 2000).trim();
+    if (!cleanBody) {
+      toast.error("Write a comment first.");
+      return;
+    }
+    setPostingComment(true);
+    const supabase = createSupabaseClient();
+    const { error } = await supabase
+      .from("defect_comments")
+      .insert({ defect_id: defect.id, author_id: viewerId, body: cleanBody });
+    if (error) {
+      toast.error("Failed to post the comment.");
+    } else {
+      setCommentDraft("");
+      await loadComments(supabase);
+      toast.success("Comment posted.");
+    }
+    setPostingComment(false);
+  };
+
+  const saveEditComment = async (commentId: string) => {
+    const cleanBody = sanitizeMultilineText(editCommentBody, 2000).trim();
+    if (!cleanBody) {
+      toast.error("A comment cannot be empty.");
+      return;
+    }
+    setSavingComment(true);
+    const supabase = createSupabaseClient();
+    const { error } = await supabase
+      .from("defect_comments")
+      .update({ body: cleanBody })
+      .eq("id", commentId);
+    if (error) {
+      toast.error("Failed to save the comment.");
+    } else {
+      setEditingCommentId(null);
+      setEditCommentBody("");
+      await loadComments(supabase);
+      toast.success("Comment updated.");
+    }
+    setSavingComment(false);
+  };
+
+  const deleteComment = async (commentId: string) => {
+    if (!window.confirm("Delete this comment? This cannot be undone.")) return;
+    const supabase = createSupabaseClient();
+    const { error } = await supabase.from("defect_comments").delete().eq("id", commentId);
+    if (error) {
+      toast.error("Failed to delete the comment.");
+    } else {
+      await loadComments(supabase);
+      toast.success("Comment deleted.");
+    }
+  };
+
   if (!defect) {
     return (
       <div className="mx-auto max-w-4xl px-4 pb-20 sm:px-6">
@@ -459,6 +603,21 @@ export default function DefectDetailsPage() {
                    >
                      <Pencil size={13} /> Edit details
                    </button>
+                 )}
+                 {viewerId && (
+                   <button
+                     type="button"
+                     onClick={toggleFollow}
+                     disabled={followBusy}
+                     title={following ? "Stop getting notified about this defect" : "Get notified when this defect changes"}
+                     className="mt-3 inline-flex items-center gap-1.5 rounded-lg border border-soft px-3 py-1.5 text-xs font-bold text-textDefault hover:border-primary hover:text-primary transition-colors disabled:opacity-50"
+                   >
+                     {following ? <BellOff size={13} /> : <Bell size={13} />}
+                     {following ? "Following" : "Follow this defect"}
+                   </button>
+                 )}
+                 {following && (
+                   <p className="mt-1.5 text-[11px] text-text3">You will be notified when this defect changes.</p>
                  )}
               </div>
             </div>
@@ -848,6 +1007,123 @@ export default function DefectDetailsPage() {
                         </button>
                       </div>
                     </div>
+                  )}
+               </div>
+
+               <div>
+                  <button
+                    type="button"
+                    onClick={() => setCommentsOpen((open) => !open)}
+                    className="mb-3 flex w-full items-center justify-between border-b border-soft pb-1 text-left"
+                  >
+                    <span className="flex items-center gap-2 text-xs font-mono uppercase tracking-wider text-text3">
+                      <MessageSquare size={14} /> Discussion{comments.length > 0 ? ` (${comments.length})` : ""}
+                    </span>
+                    {commentsOpen ? <ChevronUp size={14} className="text-text3" /> : <ChevronDown size={14} className="text-text3" />}
+                  </button>
+                  {commentsOpen && (
+                    <>
+                      {comments.length === 0 ? (
+                        <p className="rounded-lg border border-dashed border-soft bg-bg p-5 text-sm italic text-text3">
+                          No comments yet — members can discuss this defect here. Comments are only visible to members, never on the public issue tracker.
+                        </p>
+                      ) : (
+                        <div className="space-y-4">
+                          {comments.map((c) => {
+                            const canManageComment = viewerId === c.author_id || isAdminOrOwner(viewerRole);
+                            return (
+                              <div key={c.id} className="rounded-lg border border-soft bg-bg p-4">
+                                <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+                                  <span className="flex flex-wrap items-center gap-2">
+                                    <span className="text-sm font-bold text-textDefault">{c.authorName ?? "Member"}</span>
+                                    {c.authorRole && <RoleBadge role={c.authorRole} />}
+                                  </span>
+                                  <span className="text-xs text-text3" title={new Date(c.created_at).toLocaleString()}>
+                                    {formatDistanceToNow(new Date(c.created_at), { addSuffix: true })}
+                                    {c.updated_at !== c.created_at ? " · edited" : ""}
+                                  </span>
+                                </div>
+                                {editingCommentId === c.id ? (
+                                  <div>
+                                    <textarea
+                                      rows={3}
+                                      maxLength={2000}
+                                      value={editCommentBody}
+                                      onChange={(e) => setEditCommentBody(e.target.value)}
+                                      className="w-full resize-none rounded-lg border border-soft bg-bg2 p-3 text-sm text-textDefault focus:border-primary focus:outline-none"
+                                    />
+                                    <div className="mt-2 flex flex-wrap gap-2">
+                                      <button
+                                        type="button"
+                                        onClick={() => saveEditComment(c.id)}
+                                        disabled={savingComment}
+                                        className="rounded-lg bg-primary px-3 py-1.5 text-xs font-bold text-white hover:brightness-110 transition-colors disabled:opacity-50"
+                                      >
+                                        {savingComment ? "Saving…" : "Save"}
+                                      </button>
+                                      <button
+                                        type="button"
+                                        onClick={() => { setEditingCommentId(null); setEditCommentBody(""); }}
+                                        className="rounded-lg border border-soft px-3 py-1.5 text-xs font-bold text-textDefault hover:border-text3 transition-colors"
+                                      >
+                                        Cancel
+                                      </button>
+                                    </div>
+                                  </div>
+                                ) : (
+                                  <>
+                                    <p className="whitespace-pre-wrap text-sm leading-relaxed text-text2">{c.body}</p>
+                                    {canManageComment && (
+                                      <div className="mt-2 flex gap-3">
+                                        {viewerId === c.author_id && (
+                                          <button
+                                            type="button"
+                                            onClick={() => { setEditingCommentId(c.id); setEditCommentBody(c.body); }}
+                                            className="inline-flex items-center gap-1 text-xs font-bold text-text3 hover:text-primary transition-colors"
+                                          >
+                                            <Pencil size={12} /> Edit
+                                          </button>
+                                        )}
+                                        <button
+                                          type="button"
+                                          onClick={() => deleteComment(c.id)}
+                                          className="inline-flex items-center gap-1 text-xs font-bold text-text3 hover:text-danger transition-colors"
+                                        >
+                                          <Trash2 size={12} /> Delete
+                                        </button>
+                                      </div>
+                                    )}
+                                  </>
+                                )}
+                              </div>
+                            );
+                          })}
+                        </div>
+                      )}
+                      <div className="mt-4 rounded-lg border border-soft bg-bg p-4">
+                        <label htmlFor="new-comment" className="mb-1 block text-xs font-bold uppercase tracking-wider text-text3">Add a comment</label>
+                        <textarea
+                          id="new-comment"
+                          rows={3}
+                          maxLength={2000}
+                          value={commentDraft}
+                          onChange={(e) => setCommentDraft(e.target.value)}
+                          placeholder="Share an update, ask a question, or note what you saw on site…"
+                          className="w-full resize-none rounded-lg border border-soft bg-bg2 p-3 text-sm text-textDefault placeholder-text3 focus:border-primary focus:outline-none"
+                        />
+                        <div className="mt-3 flex items-center justify-between gap-3">
+                          <span className="text-xs text-text3">{commentDraft.length}/2000</span>
+                          <button
+                            type="button"
+                            onClick={submitComment}
+                            disabled={postingComment || !commentDraft.trim()}
+                            className="inline-flex items-center gap-2 rounded-lg bg-primary px-4 py-2 text-sm font-bold text-white hover:brightness-110 transition-colors disabled:opacity-50"
+                          >
+                            <Send size={14} /> {postingComment ? "Posting…" : "Post comment"}
+                          </button>
+                        </div>
+                      </div>
+                    </>
                   )}
                </div>
 

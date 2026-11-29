@@ -60,10 +60,11 @@ const OFFICER_ROLES = ["field_officer", "technical_officer", "works_dept", "admi
 
 /**
  * Notify the people who care about a defect — the reporter (when a member),
- * the assigned officer, and owner/admin — on status changes and
- * reassignments only (never on edits or photo adds). Delivery respects
- * each recipient's defect-update preference and never throws, so a
- * notification failure can never fail the lifecycle action itself.
+ * the assigned officer, owner/admin, and anyone who followed the defect —
+ * on status changes and reassignments only (never on edits or photo adds).
+ * Delivery respects each recipient's defect-update preference and never
+ * throws, so a notification failure can never fail the lifecycle action
+ * itself.
  */
 async function notifyDefectWatchers(input: {
   defectId: string;
@@ -82,11 +83,16 @@ async function notifyDefectWatchers(input: {
     .select("id")
     .eq("status", "active")
     .in("role", ["owner", "admin"]);
+  const { data: followers } = await admin
+    .from("defect_follows")
+    .select("user_id")
+    .eq("defect_id", input.defectId);
 
   const recipientIds = [
     defect?.reported_by ?? null,
     defect?.assigned_to ?? null,
     ...(approvers ?? []).map((row) => row.id),
+    ...(followers ?? []).map((row) => row.user_id),
   ].filter((id): id is string => Boolean(id));
 
   await deliverNotification({
