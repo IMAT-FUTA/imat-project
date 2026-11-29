@@ -356,6 +356,9 @@ export default function Home() {
               <Link href="/issues" className="btn-outline btn-sm">
                 View issue tracker <ArrowRight size={15} />
               </Link>
+              <Link href="/map" className="btn-outline btn-sm">
+                View campus map <ArrowRight size={15} />
+              </Link>
               <Link href="/report" className="btn btn-accent btn-sm">
                 Record an issue <ArrowRight size={15} />
               </Link>

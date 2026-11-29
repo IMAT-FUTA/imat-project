@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { ImageOff, SearchX } from "lucide-react";
+import { ImageOff, MapPin, SearchX } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { createSupabaseClient } from "@/lib/supabase/client";
@@ -186,12 +186,17 @@ export default function IssuesTrackerPage() {
               ariaLabel="Filter issues by status"
             />
           </div>
-          <ExpandableSearch
-            placeholder="Search title, ID, zone, category…"
-            value={search}
-            onChange={setSearch}
-            className="w-full sm:w-[22rem]"
-          />
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
+            <ExpandableSearch
+              placeholder="Search title, ID, zone, category…"
+              value={search}
+              onChange={setSearch}
+              className="w-full sm:w-[22rem]"
+            />
+            <Link href="/map" className="btn-outline btn-sm shrink-0">
+              <MapPin size={15} /> View map
+            </Link>
+          </div>
         </div>
 
         <div className="mb-8 flex flex-col gap-3 sm:flex-row">

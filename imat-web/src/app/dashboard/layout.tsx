@@ -257,6 +257,9 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
             <Link href="/issues" className="flex items-center gap-3 rounded-md px-4 py-3 text-sm font-medium text-text2 transition-colors hover:bg-bg3 hover:text-textDefault">
               <Map size={18} /> Issue Tracker
             </Link>
+            <Link href="/map" className="flex items-center gap-3 rounded-md px-4 py-3 text-sm font-medium text-text2 transition-colors hover:bg-bg3 hover:text-textDefault">
+              <MapPin size={18} /> Campus Map
+            </Link>
             <Link href="/evidence" className="flex items-center gap-3 rounded-md px-4 py-3 text-sm font-medium text-text2 transition-colors hover:bg-bg3 hover:text-textDefault">
               <FileText size={18} /> Evidence Gallery
             </Link>
@@ -349,6 +352,9 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
                   <div className="px-4 pb-1 pt-2 font-mono text-[10px] uppercase tracking-wider text-text3">Public Portal</div>
                   <Link href="/issues" onClick={() => setMenuOpen(false)} className="flex items-center gap-3 rounded-md px-4 py-3 text-sm font-medium text-text2 transition-colors hover:bg-bg3 hover:text-textDefault">
                     <Map size={18} /> Issue Tracker
+                  </Link>
+                  <Link href="/map" onClick={() => setMenuOpen(false)} className="flex items-center gap-3 rounded-md px-4 py-3 text-sm font-medium text-text2 transition-colors hover:bg-bg3 hover:text-textDefault">
+                    <MapPin size={18} /> Campus Map
                   </Link>
                   <Link href="/evidence" onClick={() => setMenuOpen(false)} className="flex items-center gap-3 rounded-md px-4 py-3 text-sm font-medium text-text2 transition-colors hover:bg-bg3 hover:text-textDefault">
                     <FileText size={18} /> Evidence Gallery
