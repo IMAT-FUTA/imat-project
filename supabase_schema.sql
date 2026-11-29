@@ -680,12 +680,12 @@ FOR EACH ROW EXECUTE PROCEDURE update_updated_at_column();
 
 INSERT INTO site_social_links (platform, label, url, is_enabled, sort_order)
 VALUES
-  ('twitter', 'Twitter/X', 'https://x.com/', true, 1),
-  ('instagram', 'Instagram', 'https://instagram.com/', true, 2),
-  ('github', 'GitHub', 'https://github.com/', true, 3),
-  ('linkedin', 'LinkedIn', 'https://linkedin.com/', true, 4),
-  ('youtube', 'YouTube', 'https://youtube.com/', true, 5),
-  ('facebook', 'Facebook', 'https://facebook.com/', true, 6)
+  ('twitter', 'Twitter/X', 'https://x.com/', false, 1),
+  ('instagram', 'Instagram', 'https://instagram.com/', false, 2),
+  ('github', 'GitHub', 'https://github.com/', false, 3),
+  ('linkedin', 'LinkedIn', 'https://linkedin.com/', false, 4),
+  ('youtube', 'YouTube', 'https://youtube.com/', false, 5),
+  ('facebook', 'Facebook', 'https://facebook.com/', false, 6)
 ON CONFLICT (platform) DO NOTHING;
 
 -- 18. CONTACT MESSAGES (dashboard inbox copy of contact-form submissions)

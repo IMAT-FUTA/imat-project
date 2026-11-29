@@ -13,6 +13,8 @@ export type SocialLinkRecord = {
   url: string;
   is_enabled: boolean;
   sort_order: number;
+  updated_by?: string | null;
+  updated_at?: string | null;
 };
 
 export const defaultSocialLinks: SocialLinkRecord[] = [
@@ -21,7 +23,7 @@ export const defaultSocialLinks: SocialLinkRecord[] = [
     platform: "twitter",
     label: "Twitter/X",
     url: "https://x.com/",
-    is_enabled: true,
+    is_enabled: false,
     sort_order: 1,
   },
   {
@@ -29,7 +31,7 @@ export const defaultSocialLinks: SocialLinkRecord[] = [
     platform: "instagram",
     label: "Instagram",
     url: "https://instagram.com/",
-    is_enabled: true,
+    is_enabled: false,
     sort_order: 2,
   },
   {
@@ -37,7 +39,7 @@ export const defaultSocialLinks: SocialLinkRecord[] = [
     platform: "github",
     label: "GitHub",
     url: "https://github.com/",
-    is_enabled: true,
+    is_enabled: false,
     sort_order: 3,
   },
   {
@@ -45,7 +47,7 @@ export const defaultSocialLinks: SocialLinkRecord[] = [
     platform: "linkedin",
     label: "LinkedIn",
     url: "https://linkedin.com/",
-    is_enabled: true,
+    is_enabled: false,
     sort_order: 4,
   },
   {
@@ -53,7 +55,7 @@ export const defaultSocialLinks: SocialLinkRecord[] = [
     platform: "youtube",
     label: "YouTube",
     url: "https://youtube.com/",
-    is_enabled: true,
+    is_enabled: false,
     sort_order: 5,
   },
   {
@@ -61,7 +63,7 @@ export const defaultSocialLinks: SocialLinkRecord[] = [
     platform: "facebook",
     label: "Facebook",
     url: "https://facebook.com/",
-    is_enabled: true,
+    is_enabled: false,
     sort_order: 6,
   },
 ];

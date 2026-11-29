@@ -34,7 +34,16 @@ type SocialRow = {
   url: string;
   is_enabled: boolean;
   sort_order: number;
+  updated_by: string | null;
+  updated_at: string | null;
 };
+
+function formatUpdatedAt(value: string | null | undefined) {
+  if (!value) return null;
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return null;
+  return date.toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" });
+}
 
 export default function SocialLinksAdminPage() {
   const supabase = useMemo(() => createSupabaseClient(), []);
@@ -44,6 +53,8 @@ export default function SocialLinksAdminPage() {
   const [tableMissing, setTableMissing] = useState(false);
   const [links, setLinks] = useState<SocialLinkRecord[]>(defaultSocialLinks);
   const [userId, setUserId] = useState<string | null>(null);
+  const [currentUserName, setCurrentUserName] = useState<string | null>(null);
+  const [updaterNames, setUpdaterNames] = useState<Record<string, string>>({});
   const [errors, setErrors] = useState<Record<string, string>>({});
 
   useEffect(() => {
@@ -61,12 +72,13 @@ export default function SocialLinksAdminPage() {
 
       const { data: userProfile } = await supabase
         .from("users")
-        .select("role")
+        .select("role, full_name")
         .eq("id", session.user.id)
         .single();
 
       const allowed = canManageSocialLinks(userProfile?.role);
       setIsAdmin(allowed);
+      if (userProfile?.full_name) setCurrentUserName(userProfile.full_name);
 
       if (!allowed) {
         setLoading(false);
@@ -75,7 +87,7 @@ export default function SocialLinksAdminPage() {
 
       const { data, error } = await supabase
         .from("site_social_links")
-        .select("id, platform, label, url, is_enabled, sort_order")
+        .select("id, platform, label, url, is_enabled, sort_order, updated_by, updated_at")
         .order("sort_order", { ascending: true });
 
       if (error) {
@@ -83,7 +95,22 @@ export default function SocialLinksAdminPage() {
           setTableMissing(true);
         }
       } else {
-        setLinks(mergeSocialLinks((data ?? []) as SocialRow[]));
+        const merged = mergeSocialLinks((data ?? []) as SocialRow[]);
+        setLinks(merged);
+
+        // Resolve who last updated each link (active members are readable).
+        const updaterIds = [...new Set(merged.map((row) => row.updated_by).filter((id): id is string => Boolean(id)))];
+        if (updaterIds.length > 0) {
+          const { data: updaters } = await supabase
+            .from("users")
+            .select("id, full_name")
+            .in("id", updaterIds);
+          if (updaters) {
+            setUpdaterNames(
+              Object.fromEntries(updaters.map((u) => [u.id, u.full_name ?? "—"]))
+            );
+          }
+        }
       }
 
       setLoading(false);
@@ -140,6 +167,14 @@ export default function SocialLinksAdminPage() {
     if (error) {
       toast.error("Could not save social links.");
     } else {
+      // Stamp the just-saved state so "Last updated by" is fresh without a reload.
+      const now = new Date().toISOString();
+      setLinks((current) =>
+        current.map((row) => ({ ...row, updated_by: userId, updated_at: now }))
+      );
+      if (currentUserName) {
+        setUpdaterNames((current) => ({ ...current, [userId]: currentUserName }));
+      }
       toast.success("Social links updated.");
     }
 
@@ -179,7 +214,7 @@ export default function SocialLinksAdminPage() {
       <div className="glass-panel rounded-xl p-6 md:p-8">
         <h1 className="text-2xl font-bold text-textDefault">Social Links Manager</h1>
         <p className="mt-2 text-sm text-text2">
-          Update social URLs and toggle visibility. Disabled links stay hidden and cannot be clicked in the public footer dock.
+          Update social URLs and toggle visibility. Disabled links show dimmed and cannot be clicked in the public footer dock.
         </p>
         <p className="mt-3 text-sm">
           <a href="/" target="_blank" rel="noreferrer" className="inline-flex items-center gap-1.5 font-semibold text-primary hover:underline">
@@ -270,6 +305,18 @@ export default function SocialLinksAdminPage() {
                   <ExternalLink size={12} /> Open to test
                 </a>
               )}
+              <p className="mt-2 text-xs text-text3">
+                {(() => {
+                  const updatedDate = formatUpdatedAt(item.updated_at);
+                  if (item.updated_by) {
+                    const name = updaterNames[item.updated_by] ?? "—";
+                    return updatedDate
+                      ? `Last updated by ${name} · ${updatedDate}`
+                      : `Last updated by ${name}`;
+                  }
+                  return updatedDate ? `Last updated ${updatedDate}` : "Never updated";
+                })()}
+              </p>
             </div>
           ))}
         </div>
