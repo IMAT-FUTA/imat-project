@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { buildPageMetadata } from "@/lib/seo";
+import DashboardShell from "@/components/dashboard/DashboardShell";
 
 export const metadata: Metadata = buildPageMetadata({
   title: "Campus Map · IMAT FUTA",
@@ -9,5 +10,7 @@ export const metadata: Metadata = buildPageMetadata({
 });
 
 export default function MapLayout({ children }: { children: React.ReactNode }) {
-  return children;
+  // Signed-in members see the dashboard sidebar here; visitors see the
+  // public page unchanged.
+  return <DashboardShell requireAuth={false}>{children}</DashboardShell>;
 }

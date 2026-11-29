@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { buildPageMetadata } from "@/lib/seo";
+import DashboardShell from "@/components/dashboard/DashboardShell";
 
 export const metadata: Metadata = buildPageMetadata({
   title: "Public Issue Tracker · IMAT FUTA",
@@ -9,5 +10,7 @@ export const metadata: Metadata = buildPageMetadata({
 });
 
 export default function IssuesLayout({ children }: { children: React.ReactNode }) {
-  return children;
+  // Signed-in members see the dashboard sidebar here (including on an
+  // issue detail page); visitors see the public page unchanged.
+  return <DashboardShell requireAuth={false}>{children}</DashboardShell>;
 }

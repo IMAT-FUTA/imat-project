@@ -1,0 +1,432 @@
+"use client";
+
+import { useEffect, useMemo, useRef, useState } from "react";
+import { createSupabaseClient } from "@/lib/supabase/client";
+import { usePathname, useRouter } from "next/navigation";
+import Link from "next/link";
+import { LayoutDashboard, Users, Map, MapPin, BookOpen, LogOut, Loader2, FileText, BarChart2, Megaphone, Activity, Menu, X, User, Share2, ClipboardList, Mail, Clock, UserPlus, ClipboardCheck, CalendarDays } from "lucide-react";
+import Image from "next/image";
+import optimizeCloudinaryUrl from "@/lib/cloudinary";
+import { toast } from "react-hot-toast";
+import { OfflineBanner } from "@/components/OfflineBanner";
+import { AnimatePresence, motion } from "framer-motion";
+import { canApproveContent, canManageSocialLinks, isMemberAuthor } from "@/lib/access";
+import ThemeToggle from "@/components/ThemeToggle";
+import NotificationBell from "@/components/dashboard/NotificationBell";
+
+type UserProfile = {
+  id: string;
+  email: string;
+  full_name: string;
+  role: string;
+  avatar_url?: string | null;
+};
+
+async function waitForBrowserSession(supabase: ReturnType<typeof createSupabaseClient>) {
+  for (let attempt = 0; attempt < 20; attempt += 1) {
+    const {
+      data: { session },
+    } = await supabase.auth.getSession();
+
+    if (session) {
+      return session;
+    }
+
+    await new Promise((resolve) => window.setTimeout(resolve, 100));
+  }
+
+  return null;
+}
+
+// The dashboard sidebar + header, shared by the members-only dashboard
+// and by the sidebar-linked public pages (/portal/analytics, /issues,
+// /map, /evidence, /newsroom).
+//
+// requireAuth=true (default, /dashboard): no session means redirect to
+// /login. requireAuth=false (public pages): a signed-in member gets the
+// full shell, a signed-out visitor gets the page exactly as before —
+// no redirect, no sign-in wall, no delay while a session is awaited.
+export default function DashboardShell({
+  children,
+  requireAuth = true,
+}: {
+  children: React.ReactNode;
+  requireAuth?: boolean;
+}) {
+  const [profile, setProfile] = useState<UserProfile | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [hasSession, setHasSession] = useState(false);
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [pendingCounts, setPendingCounts] = useState({ news: 0, evidence: 0, wiki: 0, reports: 0 });
+  const router = useRouter();
+  const supabase = useMemo(() => createSupabaseClient(), []);
+  const pathname = usePathname();
+  const mainRef = useRef<HTMLElement | null>(null);
+
+  // On desktop the main column is its own scroll container (the window does
+  // not scroll), so reset it to the top when navigating between dashboard pages.
+  useEffect(() => {
+    mainRef.current?.scrollTo({ top: 0 });
+  }, [pathname]);
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    document.body.style.overflow = menuOpen ? "hidden" : "";
+    return () => {
+      document.body.style.overflow = "";
+    };
+  }, [menuOpen]);
+
+  useEffect(() => {
+    let cancelled = false;
+
+    const fetchUser = async () => {
+      // Members-only pages wait for the session to be restored after
+      // sign-in; public pages must not delay visitors, so they take one
+      // quick look and render bare when there is no session.
+      const session = requireAuth
+        ? await waitForBrowserSession(supabase)
+        : (await supabase.auth.getSession()).data.session;
+      if (!session) {
+        if (requireAuth && !cancelled) {
+          router.replace("/login");
+        }
+        if (!cancelled) {
+          setHasSession(false);
+          setLoading(false);
+        }
+        return;
+      }
+      if (!cancelled) {
+        setHasSession(true);
+      }
+
+      // A member deactivated, graduated or still unconfirmed while
+      // signed in must be signed out here too — otherwise the profile
+      // lookup below finds no row (RLS only exposes active members)
+      // and the dev fallback would wrongly treat them as an admin.
+      try {
+        const statusRes = await fetch("/api/auth/member-status");
+        const statusPayload = await statusRes.json().catch(() => ({}));
+        if (
+          statusRes.ok &&
+          (statusPayload.status === "inactive" ||
+            statusPayload.status === "graduated" ||
+            statusPayload.status === "pending")
+        ) {
+          await supabase.auth.signOut();
+          if (!cancelled) {
+            if (requireAuth) {
+              router.replace("/login");
+            } else {
+              // On a public page they simply become a visitor again.
+              setHasSession(false);
+              setLoading(false);
+            }
+          }
+          return;
+        }
+      } catch {
+        // A failed status check must not lock anyone out — the login
+        // page already enforces the block on sign-in.
+      }
+
+      // Fetch member profile details using the auth ID
+      const { data, error } = await supabase
+        .from("users")
+        .select("*")
+        .eq("id", session.user.id)
+        .single();
+
+      if (cancelled) return;
+
+      if (data && !error) {
+        setProfile(data);
+      } else {
+        // Fallback for new unlinked users during development
+        setProfile({ id: session.user.id, email: session.user.email!, full_name: "Admin", role: "admin" });
+      }
+      setLoading(false);
+    };
+    fetchUser();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [router, supabase, requireAuth]);
+
+  // Pending-approval counts for approvers, so the review queues are findable.
+  // Refetched on navigation (the layout persists across dashboard pages).
+  useEffect(() => {
+    if (!profile || !canApproveContent(profile.role)) {
+      setPendingCounts({ news: 0, evidence: 0, wiki: 0, reports: 0 });
+      return;
+    }
+    let cancelled = false;
+    const loadCounts = async () => {
+      const [news, evidence, wiki, reports] = await Promise.all([
+        supabase.from("announcements").select("id", { count: "exact", head: true }).eq("status", "pending_approval"),
+        supabase.from("evidence_gallery").select("id", { count: "exact", head: true }).eq("status", "pending_approval"),
+        supabase.from("wiki_pages").select("id", { count: "exact", head: true }).eq("status", "pending_approval"),
+        supabase.from("reports").select("id", { count: "exact", head: true }).eq("status", "pending_approval"),
+      ]);
+      if (!cancelled) {
+        setPendingCounts({ news: news.count ?? 0, evidence: evidence.count ?? 0, wiki: wiki.count ?? 0, reports: reports.count ?? 0 });
+      }
+    };
+    void loadCounts();
+    return () => {
+      cancelled = true;
+    };
+  }, [profile, pathname, supabase]);
+
+  const handleLogout = async () => {
+    await supabase.auth.signOut();
+    toast.success("Logged out successfully");
+    router.push("/login");
+    router.refresh();
+  };
+
+  if (loading) {
+    return (
+      <div className="min-h-screen flex flex-col items-center justify-center gap-3 bg-bg">
+        <Loader2 className="animate-spin text-primary" size={48} />
+        <p className="text-sm text-text3">Loading…</p>
+      </div>
+    );
+  }
+
+  // Public page, signed-out visitor: the page renders exactly as before,
+  // with the public navbar/footer from SiteShell.
+  if (!requireAuth && !hasSession) {
+    return <>{children}</>;
+  }
+
+  const initials = (profile?.full_name || profile?.email || "M").slice(0, 1).toUpperCase();
+
+  const isActiveNavItem = (href: string) => {
+    if (href === "/dashboard") return pathname === href;
+    return pathname === href || pathname.startsWith(`${href}/`);
+  };
+
+  const navItemClassName = (itemHref: string, baseClasses: string) => {
+    const active = isActiveNavItem(itemHref);
+    const activeClasses = active
+      ? "bg-accent/12 text-accent ring-1 ring-accent/35"
+      : baseClasses;
+
+    return `flex items-center gap-3 rounded-lg px-4 py-3 text-sm font-bold transition-colors ${activeClasses}`;
+  };
+
+  // The Public Portal links are plain links, not navItems — give them the
+  // same active treatment so the current page is highlighted when a member
+  // is on a sidebar-linked public page.
+  const portalLinkClassName = (href: string) => {
+    const active = isActiveNavItem(href);
+    return `flex items-center gap-3 rounded-md px-4 py-3 text-sm font-medium transition-colors ${
+      active
+        ? "bg-accent/12 text-accent ring-1 ring-accent/35"
+        : "text-text2 hover:bg-bg3 hover:text-textDefault"
+    }`;
+  };
+
+  const navItems = [
+    { href: "/dashboard", label: "Dashboard", icon: LayoutDashboard, classes: "text-text2 hover:bg-bg3 hover:text-textDefault" },
+    { href: "/dashboard/defects", label: "Defect Masterlist", icon: Map, classes: "text-text2 hover:bg-bg3 hover:text-textDefault" },
+    { href: "/dashboard/reports", label: "Engineering Reports", icon: FileText, classes: "text-text2 hover:bg-bg3 hover:text-textDefault" },
+    { href: "/portal/analytics", label: "Analytics", icon: BarChart2, classes: "text-text2 hover:bg-bg3 hover:text-textDefault" },
+    // Any member (except applicants) can submit news/evidence — the manager
+    // pages are their queue, so the links are open to all members. Approvers
+    // get a count badge for items waiting on them.
+    ...(isMemberAuthor(profile?.role) ? [{ href: "/dashboard/news", label: "Newsroom Manager", icon: Megaphone, classes: "text-text2 hover:bg-bg3 hover:text-textDefault", badge: pendingCounts.news }] : []),
+    ...(isMemberAuthor(profile?.role) ? [{ href: "/dashboard/evidence", label: "Evidence Gallery", icon: FileText, classes: "text-text2 hover:bg-bg3 hover:text-textDefault", badge: pendingCounts.evidence }] : []),
+    ...(canApproveContent(profile?.role) ? [{ href: "/dashboard/approvals", label: "Approvals", icon: ClipboardCheck, classes: "text-text2 hover:bg-bg3 hover:text-textDefault", badge: pendingCounts.news + pendingCounts.evidence + pendingCounts.wiki + pendingCounts.reports }] : []),
+    ...(canManageSocialLinks(profile?.role) ? [{ href: "/dashboard/social-links", label: "Social Links", icon: Share2, classes: "text-text2 hover:bg-bg3 hover:text-textDefault" }] : []),
+    { href: "/dashboard/directory", label: "Member Directory", icon: Users, classes: "text-text2 hover:bg-bg3 hover:text-textDefault" },
+    { href: "/dashboard/contact-messages", label: "Contact Inbox", icon: Mail, classes: "text-text2 hover:bg-bg3 hover:text-textDefault" },
+    { href: "/dashboard/applications", label: "Applications", icon: ClipboardList, classes: "text-text2 hover:bg-bg3 hover:text-textDefault" },
+    ...(["owner", "admin"].includes(profile?.role || "") ? [{ href: "/dashboard/intake", label: "Intake Cycles", icon: CalendarDays, classes: "text-text2 hover:bg-bg3 hover:text-textDefault" }] : []),
+    ...(["owner", "admin"].includes(profile?.role || "") ? [{ href: "/dashboard/zones", label: "Campus Zones", icon: MapPin, classes: "text-text2 hover:bg-bg3 hover:text-textDefault" }] : []),
+    ...(["owner", "admin"].includes(profile?.role || "") ? [{ href: "/dashboard/invite", label: "Invite Member", icon: UserPlus, classes: "text-text2 hover:bg-bg3 hover:text-textDefault" }] : []),
+    ...(["owner", "admin"].includes(profile?.role || "") ? [{ href: "/dashboard/email-logs", label: "Mail Log", icon: Mail, classes: "text-text2 hover:bg-bg3 hover:text-textDefault" }] : []),
+    { href: "/dashboard/profile", label: "My Profile", icon: User, classes: "text-text2 hover:bg-bg3 hover:text-textDefault" },
+    { href: "/dashboard/wiki", label: "Knowledge Base", icon: BookOpen, classes: "text-text2 hover:bg-bg3 hover:text-textDefault", badge: pendingCounts.wiki },
+    { href: "/dashboard/activity", label: "Activity Timeline", icon: Activity, classes: "text-text2 hover:bg-bg3 hover:text-textDefault" },
+    { href: "/dashboard/volunteer", label: "Volunteer Hours", icon: Clock, classes: "text-text2 hover:bg-bg3 hover:text-textDefault" },
+  ];
+
+  return (
+    <div className="min-h-screen flex flex-col md:h-dvh md:flex-row md:overflow-hidden">
+      <OfflineBanner />
+      <aside className="hidden w-72 flex-col border-r border-borderDark bg-surfaceStrong text-textDefault md:sticky md:top-0 md:flex md:h-dvh md:shrink-0">
+         <div className="flex items-center gap-3 border-b border-borderDark p-6">
+            <span className="relative inline-flex h-10 w-10 items-center justify-center rounded-lg border border-borderDark bg-bg2 shadow-[0_10px_24px_rgba(0,0,0,0.35)]">
+              <Image
+                src="/images/logo.png"
+                alt="IMAT"
+                width={32}
+                height={32}
+                loading="eager"
+                style={{ width: "32px", height: "32px" }}
+                className="rounded-xl object-contain"
+              />
+            </span>
+            <div>
+              <div className="font-bold tracking-tight text-textDefault">IMAT Portal</div>
+              <div className="truncate font-mono text-[10px] uppercase tracking-[0.16em] text-text3">{profile?.role.replace("_", " ")}</div>
+            </div>
+         </div>
+         <nav className="scrollbar-thin min-h-0 flex-grow space-y-2 overflow-y-auto p-4">
+            {navItems.map((item) => (
+              <Link
+                key={item.href}
+                href={item.href}
+                aria-current={isActiveNavItem(item.href) ? "page" : undefined}
+                className={navItemClassName(item.href, item.classes)}
+              >
+                <item.icon size={18} /> {item.label}
+                {"badge" in item && item.badge ? (
+                  <span className="ml-auto inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-warning px-1.5 text-[11px] font-bold text-black">{item.badge}</span>
+                ) : null}
+              </Link>
+            ))}
+
+            <div className="px-4 pb-1 pt-2 font-mono text-[10px] uppercase tracking-wider text-text3">Field Operations</div>
+
+            {['admin', 'owner', 'field_officer', 'technical_officer'].includes(profile?.role || '') && (
+              <Link href="/dashboard/defects/new" className="flex items-center gap-3 rounded-md px-4 py-3 text-sm font-bold text-warning transition-colors hover:bg-warning/10 hover:text-warning">
+                 + New Assessment
+               </Link>
+            )}
+
+            {isMemberAuthor(profile?.role) && (
+               <Link href="/dashboard/campaigns/new" className="flex items-center gap-3 rounded-md px-4 py-3 text-sm font-medium text-text2 transition-colors hover:bg-bg3 hover:text-textDefault">
+                 <Megaphone size={18} /> Broadcast & Campaigns
+               </Link>
+            )}
+
+            <div className="px-4 pb-1 pt-2 font-mono text-[10px] uppercase tracking-wider text-text3">Public Portal</div>
+
+            <Link href="/issues" aria-current={isActiveNavItem("/issues") ? "page" : undefined} className={portalLinkClassName("/issues")}>
+              <Map size={18} /> Issue Tracker
+            </Link>
+            <Link href="/map" aria-current={isActiveNavItem("/map") ? "page" : undefined} className={portalLinkClassName("/map")}>
+              <MapPin size={18} /> Campus Map
+            </Link>
+            <Link href="/evidence" aria-current={isActiveNavItem("/evidence") ? "page" : undefined} className={portalLinkClassName("/evidence")}>
+              <FileText size={18} /> Evidence Gallery
+            </Link>
+            <Link href="/newsroom" aria-current={isActiveNavItem("/newsroom") ? "page" : undefined} className={portalLinkClassName("/newsroom")}>
+              <Megaphone size={18} /> Newsroom
+            </Link>
+
+         </nav>
+         <div className="border-t border-borderDark bg-bg2 p-4 text-sm text-text3">
+            <button onClick={handleLogout} className="flex w-full items-center gap-3 rounded-md px-4 py-3 text-left font-medium transition-colors hover:bg-danger/10 hover:text-danger">
+              <LogOut size={18} /> Sign Out
+            </button>
+         </div>
+      </aside>
+
+      <main ref={mainRef} className="flex-grow flex flex-col min-h-screen md:h-dvh md:min-h-0 md:overflow-y-auto">
+        <header className="sticky top-0 z-10 flex h-16 items-center justify-between gap-2 border-b border-borderDark bg-surfaceStrong px-4 backdrop-blur-md sm:px-6 md:px-8">
+            <div className="flex items-center gap-3 min-w-0">
+              <button
+                onClick={() => setMenuOpen((current) => !current)}
+                className="btn-ghost btn-sm !px-2 md:hidden"
+                aria-label="Toggle dashboard menu"
+              >
+                {menuOpen ? <X size={18} /> : <Menu size={18} />}
+              </button>
+              <h1 className="truncate font-mono text-xs text-text3 sm:text-sm"><span className="hidden sm:inline">Operations console / </span><strong className="text-textDefault">{profile?.full_name}</strong></h1>
+            </div>
+            <div className="flex items-center gap-3">
+              <NotificationBell />
+              <ThemeToggle compact />
+              <Link href="/dashboard/profile" className="hidden sm:flex h-9 w-9 items-center justify-center rounded-full border border-soft overflow-hidden bg-primary/10 text-sm font-bold text-textDefault">
+                {profile?.avatar_url ? (
+                  <Image
+                    src={profile.avatar_url && profile.avatar_url.includes('res.cloudinary.com') ? optimizeCloudinaryUrl(profile.avatar_url) : profile.avatar_url}
+                    alt={profile?.full_name || "Profile"}
+                    width={36}
+                    height={36}
+                    unoptimized
+                    className="h-full w-full object-cover"
+                  />
+                ) : (
+                  initials
+                )}
+              </Link>
+              <Link href="/" className="text-xs font-bold uppercase tracking-[0.12em] text-text2 transition-colors hover:text-accent">Public Site</Link>
+            </div>
+        </header>
+        <AnimatePresence>
+          {menuOpen && (
+            <>
+              <motion.div
+                className="fixed inset-0 z-20 bg-slate-950/50 md:hidden"
+                initial={{ opacity: 0 }}
+                animate={{ opacity: 1 }}
+                exit={{ opacity: 0 }}
+                onClick={() => setMenuOpen(false)}
+              />
+              <motion.aside
+                className="scrollbar-thin fixed left-0 top-16 z-30 h-[calc(100dvh-4rem)] w-80 max-w-[88vw] overflow-y-auto overscroll-contain border-r border-borderDark bg-surfaceStrong p-4 pb-24 text-textDefault shadow-2xl md:hidden"
+                style={{ WebkitOverflowScrolling: "touch" }}
+                initial={{ x: -24, opacity: 0 }}
+                animate={{ x: 0, opacity: 1 }}
+                exit={{ x: -24, opacity: 0 }}
+              >
+                <nav className="space-y-2">
+                  {navItems.map((item) => (
+                    <Link
+                      key={item.href}
+                      href={item.href}
+                      onClick={() => setMenuOpen(false)}
+                      aria-current={isActiveNavItem(item.href) ? "page" : undefined}
+                      className={navItemClassName(item.href, item.classes)}
+                    >
+                      <item.icon size={18} /> {item.label}
+                      {"badge" in item && item.badge ? (
+                        <span className="ml-auto inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-warning px-1.5 text-[11px] font-bold text-black">{item.badge}</span>
+                      ) : null}
+                    </Link>
+                  ))}
+                  {['admin', 'owner', 'field_officer', 'technical_officer'].includes(profile?.role || '') && (
+                    <Link href="/dashboard/defects/new" onClick={() => setMenuOpen(false)} className="flex items-center gap-3 rounded-md px-4 py-3 text-sm font-bold text-warning transition-colors hover:bg-warning/10 hover:text-warning">
+                      + New Assessment
+                    </Link>
+                  )}
+                  {isMemberAuthor(profile?.role) && (
+                    <Link href="/dashboard/campaigns/new" onClick={() => setMenuOpen(false)} className="flex items-center gap-3 rounded-md px-4 py-3 text-sm font-medium text-text2 transition-colors hover:bg-bg3 hover:text-textDefault">
+                      <Megaphone size={18} /> Broadcast & Campaigns
+                    </Link>
+                  )}
+                  <div className="px-4 pb-1 pt-2 font-mono text-[10px] uppercase tracking-wider text-text3">Public Portal</div>
+                  <Link href="/issues" onClick={() => setMenuOpen(false)} aria-current={isActiveNavItem("/issues") ? "page" : undefined} className={portalLinkClassName("/issues")}>
+                    <Map size={18} /> Issue Tracker
+                  </Link>
+                  <Link href="/map" onClick={() => setMenuOpen(false)} aria-current={isActiveNavItem("/map") ? "page" : undefined} className={portalLinkClassName("/map")}>
+                    <MapPin size={18} /> Campus Map
+                  </Link>
+                  <Link href="/evidence" onClick={() => setMenuOpen(false)} aria-current={isActiveNavItem("/evidence") ? "page" : undefined} className={portalLinkClassName("/evidence")}>
+                    <FileText size={18} /> Evidence Gallery
+                  </Link>
+                  <Link href="/newsroom" onClick={() => setMenuOpen(false)} aria-current={isActiveNavItem("/newsroom") ? "page" : undefined} className={portalLinkClassName("/newsroom")}>
+                    <Megaphone size={18} /> Newsroom
+                  </Link>
+                  <button onClick={handleLogout} className="flex w-full items-center gap-3 rounded-md px-4 py-3 text-left text-sm font-medium text-text2 transition-colors hover:bg-danger/10 hover:text-danger">
+                    <LogOut size={18} /> Sign Out
+                  </button>
+                </nav>
+              </motion.aside>
+            </>
+          )}
+        </AnimatePresence>
+        <div className="flex-grow p-4 md:p-8">
+          {children}
+        </div>
+      </main>
+    </div>
+  );
+}
