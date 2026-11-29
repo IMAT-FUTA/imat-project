@@ -14,6 +14,7 @@ import ShareButton from "@/components/ui/ShareButton";
 import optimizeCloudinaryUrl from "@/lib/cloudinary";
 import DirectionsButton from "@/components/directions/DirectionsButton";
 import { locationSourceLabel } from "@/lib/landmarks";
+import PublicComments from "@/components/defects/PublicComments";
 
 // Public read-only defect detail view. Shows only public information:
 // no severity numbers, no officer assignments, no internal notes.
@@ -278,6 +279,8 @@ export default function PublicDefectDetail({
               showDetails={false}
             />
           </div>
+
+          <PublicComments defectId={defect.id} />
 
           <div className="flex flex-col gap-3 sm:flex-row">
             <Link

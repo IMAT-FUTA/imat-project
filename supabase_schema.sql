@@ -275,12 +275,18 @@ CREATE TABLE IF NOT EXISTS defect_history (
 );
 
 -- 7b. DEFECT DISCUSSION (migration 20261129_defect_discussion.sql)
--- Member-only comments thread on a defect + follow/subscribe. Comments are
--- NOT shown on the public /issues pages — dashboard defect detail only.
+-- Comments thread on a defect + follow/subscribe. Member discussion
+-- comments are member-only (dashboard defect detail only); comments
+-- posted through the public form carry is_public = true and are visible
+-- to visitors on /issues/[id] (migration
+-- 20261129_public_defect_comments.sql).
 CREATE TABLE IF NOT EXISTS defect_comments (
   id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
   defect_id TEXT REFERENCES defects(id) ON DELETE CASCADE NOT NULL,
-  author_id UUID REFERENCES users(id) NOT NULL,
+  author_id UUID REFERENCES users(id),
+  author_name TEXT,
+  is_hidden BOOLEAN NOT NULL DEFAULT false,
+  is_public BOOLEAN NOT NULL DEFAULT false,
   body TEXT NOT NULL,
   created_at TIMESTAMPTZ DEFAULT now(),
   updated_at TIMESTAMPTZ DEFAULT now()
@@ -955,12 +961,18 @@ CREATE POLICY "Members can insert defect history" ON defect_history FOR INSERT W
 );
 
 -- Defect discussion (migration 20261129_defect_discussion.sql): comments
--- are members-only; follows are per-member.
+-- are members-only; follows are per-member. Public comments (migration
+-- 20261129_public_defect_comments.sql): rows posted through the public
+-- form (is_public = true) are visible to anyone while not hidden;
+-- inserts and hide/unhide go through service-role API routes, so no new
+-- INSERT/UPDATE policy is needed.
 DROP POLICY IF EXISTS "Members can view defect comments" ON defect_comments;
 DROP POLICY IF EXISTS "Members can comment on defects" ON defect_comments;
 DROP POLICY IF EXISTS "Authors can edit own defect comments" ON defect_comments;
 DROP POLICY IF EXISTS "Authors and admins can delete defect comments" ON defect_comments;
+DROP POLICY IF EXISTS "Anyone can view visible public comments" ON defect_comments;
 CREATE POLICY "Members can view defect comments" ON defect_comments FOR SELECT USING (auth.uid() IS NOT NULL);
+CREATE POLICY "Anyone can view visible public comments" ON defect_comments FOR SELECT USING (is_public = true AND is_hidden = false);
 CREATE POLICY "Members can comment on defects" ON defect_comments FOR INSERT WITH CHECK (
   auth.uid() = author_id AND get_my_role() IS NOT NULL AND get_my_role() <> 'applicant'
 );

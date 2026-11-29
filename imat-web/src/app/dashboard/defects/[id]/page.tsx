@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { createSupabaseClient } from "@/lib/supabase/client";
-import { Clock, MapPin, AlertTriangle, FileText, CheckCircle, Camera, Activity, ArrowUpCircle, Wrench, History, Pencil, UserCog, ClipboardList, Plus, X, UploadCloud, MessageSquare, Bell, BellOff, ChevronDown, ChevronUp, Send, Trash2 } from "lucide-react";
+import { Clock, MapPin, AlertTriangle, FileText, CheckCircle, Camera, Activity, ArrowUpCircle, Wrench, History, Pencil, UserCog, ClipboardList, Plus, X, UploadCloud, MessageSquare, Bell, BellOff, ChevronDown, ChevronUp, Send, Trash2, EyeOff } from "lucide-react";
 import Image from "next/image";
 import optimizeCloudinaryUrl from "@/lib/cloudinary";
 import { platformPublicId, validateImageFile } from "@/lib/validateImageFile";
@@ -21,7 +21,7 @@ import { locationSourceLabel } from "@/lib/landmarks";
 import { STATUS_LABEL } from "@/lib/defects";
 import { DEFECT_TYPES, DEFECT_CATEGORIES } from "@/lib/defectOptions";
 import { boardCategory } from "@/lib/defects";
-import { canAssessDefect, canEditDefect, canReassignDefect, canUpdateDefectStatus, isAdminOrOwner } from "@/lib/access";
+import { canAssessDefect, canEditDefect, canReassignDefect, canUpdateDefectStatus, isAdminOrOwner, isMemberAuthor } from "@/lib/access";
 import DefectTimeline, { type TimelineEntry } from "@/components/defects/DefectTimeline";
 import { DetailSkeleton } from "@/components/ui/skeleton";
 import {
@@ -79,9 +79,11 @@ type CommentRow = {
   body: string;
   created_at: string;
   updated_at: string;
-  author_id: string;
+  author_id: string | null;
   authorName: string | null;
   authorRole: string | null;
+  isHidden: boolean;
+  isPublic: boolean;
 };
 
 const OFFICER_ROLES = ["field_officer", "technical_officer", "works_dept", "admin", "owner"];
@@ -211,6 +213,7 @@ export default function DefectDetailsPage() {
   const [savingComment, setSavingComment] = useState(false);
   const [commentToDelete, setCommentToDelete] = useState<string | null>(null);
   const [deletingComment, setDeletingComment] = useState(false);
+  const [hideBusyId, setHideBusyId] = useState<string | null>(null);
   const [following, setFollowing] = useState(false);
   const [followBusy, setFollowBusy] = useState(false);
 
@@ -258,11 +261,21 @@ export default function DefectDetailsPage() {
   const loadComments = async (supabase: ReturnType<typeof createSupabaseClient>) => {
     const { data } = await supabase
       .from("defect_comments")
-      .select("id, body, created_at, updated_at, author_id")
+      .select("id, body, created_at, updated_at, author_id, author_name, is_hidden, is_public")
       .eq("defect_id", defectId)
       .order("created_at", { ascending: true });
-    const rows = (data ?? []) as Array<Omit<CommentRow, "authorName" | "authorRole">>;
-    const authorIds = [...new Set(rows.map((r) => r.author_id))] as string[];
+    const rows = (data ?? []) as Array<{
+      id: string;
+      body: string;
+      created_at: string;
+      updated_at: string;
+      author_id: string | null;
+      author_name: string | null;
+      is_hidden: boolean;
+      is_public: boolean;
+    }>;
+    // Visitor comments have author_id null, so only look up real members.
+    const authorIds = [...new Set(rows.map((r) => r.author_id).filter(Boolean))] as string[];
     const authors: Record<string, { full_name: string; role: string }> = {};
     if (authorIds.length > 0) {
       const { data: users } = await supabase.from("users").select("id, full_name, role").in("id", authorIds);
@@ -270,9 +283,17 @@ export default function DefectDetailsPage() {
     }
     setComments(
       rows.map((r) => ({
-        ...r,
-        authorName: authors[r.author_id]?.full_name ?? null,
-        authorRole: authors[r.author_id]?.role ?? null,
+        id: r.id,
+        body: r.body,
+        created_at: r.created_at,
+        updated_at: r.updated_at,
+        author_id: r.author_id,
+        // Public comments carry their display name on the row; member
+        // discussion comments resolve through the users table.
+        authorName: r.author_name ?? (r.author_id ? (authors[r.author_id]?.full_name ?? null) : null),
+        authorRole: r.author_id ? (authors[r.author_id]?.role ?? null) : null,
+        isHidden: r.is_hidden,
+        isPublic: r.is_public,
       })),
     );
   };
@@ -626,6 +647,34 @@ export default function DefectDetailsPage() {
       toast.success("Comment deleted.");
     }
     setDeletingComment(false);
+  };
+
+  // Hide/unhide a public comment (same route as the public page). Member
+  // discussion comments are never public, so the route refuses them.
+  const toggleHideComment = async (comment: CommentRow) => {
+    setHideBusyId(comment.id);
+    try {
+      const res = await fetch(
+        `/api/defects/${encodeURIComponent(defectId)}/comments/${encodeURIComponent(comment.id)}/hide`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ hidden: !comment.isHidden }),
+        },
+      );
+      const json = (await res.json().catch(() => null)) as { error?: string } | null;
+      if (!res.ok) {
+        toast.error(json?.error ?? "Failed to update the comment.");
+        return;
+      }
+      const supabase = createSupabaseClient();
+      await loadComments(supabase);
+      toast.success(comment.isHidden ? "Comment is visible again." : "Comment hidden.");
+    } catch {
+      toast.error("Failed to update the comment.");
+    } finally {
+      setHideBusyId(null);
+    }
   };
 
   if (!defect) {
@@ -1113,18 +1162,30 @@ export default function DefectDetailsPage() {
                     <>
                       {comments.length === 0 ? (
                         <p className="rounded-lg border border-dashed border-soft bg-bg p-5 text-sm italic text-text3">
-                          No comments yet — members can discuss this defect here. Comments are only visible to members, never on the public issue tracker.
+                          No comments yet — members can discuss this defect here. Member comments stay
+                          private to members; comments posted on the public issue page show here marked Public.
                         </p>
                       ) : (
                         <div className="space-y-4">
                           {comments.map((c) => {
                             const canManageComment = viewerId === c.author_id || isAdminOrOwner(viewerRole);
+                            const canHideComment = isMemberAuthor(viewerRole) && c.isPublic;
                             return (
-                              <div key={c.id} className="rounded-lg border border-soft bg-bg p-4">
+                              <div key={c.id} className={`rounded-lg border p-4 ${c.isHidden ? "border-warning/40 bg-warning/5" : "border-soft bg-bg"}`}>
                                 <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
                                   <span className="flex flex-wrap items-center gap-2">
-                                    <span className="text-sm font-bold text-textDefault">{c.authorName ?? "Member"}</span>
+                                    <span className="text-sm font-bold text-textDefault">{c.authorName ?? "Visitor"}</span>
                                     {c.authorRole && <RoleBadge role={c.authorRole} />}
+                                    {c.isPublic && (
+                                      <span className="rounded border border-accent/40 bg-accent/10 px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-accent">
+                                        Public
+                                      </span>
+                                    )}
+                                    {c.isHidden && (
+                                      <span className="rounded border border-warning/40 bg-warning/10 px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-warning">
+                                        Hidden
+                                      </span>
+                                    )}
                                   </span>
                                   <span className="text-xs text-text3" title={new Date(c.created_at).toLocaleString()}>
                                     {formatDistanceToNow(new Date(c.created_at), { addSuffix: true })}
@@ -1161,7 +1222,7 @@ export default function DefectDetailsPage() {
                                 ) : (
                                   <>
                                     <p className="whitespace-pre-wrap text-sm leading-relaxed text-text2">{c.body}</p>
-                                    {canManageComment && (
+                                    {(canManageComment || canHideComment) && (
                                       <div className="mt-2 flex gap-3">
                                         {viewerId === c.author_id && (
                                           <button
@@ -1172,13 +1233,25 @@ export default function DefectDetailsPage() {
                                             <Pencil size={12} /> Edit
                                           </button>
                                         )}
-                                        <button
-                                          type="button"
-                                          onClick={() => setCommentToDelete(c.id)}
-                                          className="inline-flex items-center gap-1 text-xs font-bold text-text3 hover:text-danger transition-colors"
-                                        >
-                                          <Trash2 size={12} /> Delete
-                                        </button>
+                                        {canHideComment && (
+                                          <button
+                                            type="button"
+                                            onClick={() => toggleHideComment(c)}
+                                            disabled={hideBusyId === c.id}
+                                            className="inline-flex items-center gap-1 text-xs font-bold text-text3 hover:text-primary transition-colors disabled:opacity-50"
+                                          >
+                                            <EyeOff size={12} /> {c.isHidden ? "Unhide" : "Hide"}
+                                          </button>
+                                        )}
+                                        {canManageComment && (
+                                          <button
+                                            type="button"
+                                            onClick={() => setCommentToDelete(c.id)}
+                                            className="inline-flex items-center gap-1 text-xs font-bold text-text3 hover:text-danger transition-colors"
+                                          >
+                                            <Trash2 size={12} /> Delete
+                                          </button>
+                                        )}
                                       </div>
                                     )}
                                   </>
