@@ -20,7 +20,7 @@ const bodySchema = z.object({
   graduationYear: z.string().max(4).optional().default(""),
   leadership: z.string().max(10).optional().default(""),
   leadershipDetail: z.string().max(1000).optional().default(""),
-  workingGroups: z.array(z.string()).max(10),
+  workingGroups: z.array(z.string()).max(2),
   positions: z
     .array(
       z.enum([
@@ -32,6 +32,9 @@ const bodySchema = z.object({
         "advocacy_officer",
         "hse_officer",
         "member",
+        // Group-filtered positions opened by the working-group picker.
+        "documentation_officer",
+        "field_officer",
       ])
     )
     .max(10),

@@ -60,6 +60,61 @@ function buildDraftPayload(formDataObj: FormData): Record<string, DraftValue> {
   return payload;
 }
 
+const WORKING_GROUPS = [
+  "Assessment and Documentation Team",
+  "Advocacy and Awareness Team",
+  "Research and Technical Team",
+  "Media and Communications Team",
+] as const;
+
+// Which positions each working group opens up (platform role keys).
+const GROUP_POSITIONS: Record<string, string[]> = {
+  "Assessment and Documentation Team": ["documentation_officer", "technical_officer", "secretary"],
+  "Advocacy and Awareness Team": ["advocacy_officer"],
+  "Research and Technical Team": ["technical_officer", "hse_officer", "field_officer"],
+  "Media and Communications Team": ["advocacy_officer", "documentation_officer"],
+};
+
+// Positions open to everyone, whatever groups are picked.
+const ALWAYS_SHOWN_POSITIONS: Array<[string, string]> = [
+  ["financial_secretary", "Financial Secretary"],
+  ["member", "Member"],
+];
+
+// Canonical display order for the group-filtered positions.
+const GROUP_POSITION_ORDER = [
+  "documentation_officer",
+  "technical_officer",
+  "secretary",
+  "advocacy_officer",
+  "hse_officer",
+  "field_officer",
+] as const;
+const GROUP_POSITION_LABELS: Record<string, string> = {
+  documentation_officer: "Documentation Officer",
+  technical_officer: "Technical Officer",
+  secretary: "Secretary",
+  advocacy_officer: "Advocacy Officer",
+  hse_officer: "HSE Officer",
+  field_officer: "Field Officer",
+};
+
+// Every position value that may stay checked for the given groups — the
+// level-gated President / Vice President plus the always-shown ones are
+// never pruned; group positions only survive while their group is picked.
+function visiblePositionValues(selectedGroups: string[]): Set<string> {
+  const visible = new Set<string>(["president", "vice_president"]);
+  for (const [value] of ALWAYS_SHOWN_POSITIONS) {
+    visible.add(value);
+  }
+  for (const group of selectedGroups) {
+    for (const role of GROUP_POSITIONS[group] ?? []) {
+      visible.add(role);
+    }
+  }
+  return visible;
+}
+
 export default function ApplyPage() {
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [submitSuccess, setSubmitSuccess] = useState(false);
@@ -77,6 +132,12 @@ export default function ApplyPage() {
   // States to handle dynamic visibility and logic
   const [selectedLevel, setSelectedLevel] = useState("");
   const [hasLeadership, setHasLeadership] = useState("");
+  const [selectedWorkingGroups, setSelectedWorkingGroups] = useState<string[]>([]);
+
+  // Group-filtered positions shown for the picked working groups.
+  const shownGroupPositions = GROUP_POSITION_ORDER.filter((value) =>
+    visiblePositionValues(selectedWorkingGroups).has(value)
+  );
 
   const today = new Date().toISOString().split("T")[0];
 
@@ -150,6 +211,25 @@ export default function ApplyPage() {
     if (typeof restoredLeadership === "string") {
       setHasLeadership(restoredLeadership);
     }
+
+    // Sync the working-group state with the restored checkboxes. A draft
+    // saved before the 2-group cap may hold more — keep the first two
+    // and uncheck the rest — then drop any restored position whose group
+    // is no longer picked.
+    const restoredGroups = Array.from(
+      form.querySelectorAll<HTMLInputElement>('input[name="workingGroups"]:checked')
+    ).map((el) => el.value);
+    const keptGroups = restoredGroups.slice(0, 2);
+    if (restoredGroups.length > 2) {
+      form.querySelectorAll<HTMLInputElement>('input[name="workingGroups"]:checked').forEach((el) => {
+        if (!keptGroups.includes(el.value)) el.checked = false;
+      });
+    }
+    setSelectedWorkingGroups(keptGroups);
+    const restoredVisible = visiblePositionValues(keptGroups);
+    form.querySelectorAll<HTMLInputElement>('input[name="positions"]:checked').forEach((el) => {
+      if (!restoredVisible.has(el.value)) el.checked = false;
+    });
 
     toast("Restored your saved application draft.");
   }, []);
@@ -278,6 +358,28 @@ export default function ApplyPage() {
         onSubmit={handleSubmit}
         onChange={(event) => {
           const currentForm = event.currentTarget;
+          const changed = event.target as HTMLInputElement;
+
+          // Working groups are capped at 2 — revert a third check straight away.
+          if (changed.name === "workingGroups" && changed.checked) {
+            const picked = new FormData(currentForm).getAll("workingGroups").map((v) => v.toString());
+            if (picked.length > 2) {
+              changed.checked = false;
+              toast.error("Pick up to 2 working groups.");
+            }
+          }
+
+          const pickedGroups = new FormData(currentForm).getAll("workingGroups").map((v) => v.toString());
+          setSelectedWorkingGroups(pickedGroups);
+
+          // Drop positions that no longer belong to a picked group (the
+          // always-shown ones stay). Runs before the draft is saved so the
+          // saved draft never holds a hidden position.
+          const visible = visiblePositionValues(pickedGroups);
+          currentForm.querySelectorAll<HTMLInputElement>('input[name="positions"]:checked').forEach((el) => {
+            if (!visible.has(el.value)) el.checked = false;
+          });
+
           persistDraftFromForm(currentForm);
 
           const levelValue = new FormData(currentForm).get("level");
@@ -290,6 +392,7 @@ export default function ApplyPage() {
           clearDraft();
           setSelectedLevel("");
           setHasLeadership("");
+          setSelectedWorkingGroups([]);
           setTurnstileToken("");
           setTurnstileKey((k) => k + 1);
           setHoneypot("");
@@ -394,11 +497,18 @@ export default function ApplyPage() {
           <p className="text-sm text-text3 -mt-3 mb-6">Optional — pick the groups, positions and skills that fit you. You can leave any of these blank.</p>
           <div className="space-y-8">
             <div>
-              <label className="block font-bold text-primary mb-4 text-lg">Working Group(s) of Interest (check all that apply)</label>
+              <label className="block font-bold text-primary mb-4 text-lg">Working Group(s) of Interest (pick up to 2)</label>
+              <p className="text-xs text-text3 -mt-2 mb-3">Pick up to 2 — the positions below change to match the groups you pick.</p>
               <div className="flex flex-col gap-3 text-textDefault">
-                {["Assessment and Documentation Team", "Advocacy and Awareness Team", "Research and Technical Team", "Media and Communications Team"].map(group => (
-                  <label key={group} className="flex items-center gap-3 cursor-pointer">
-                    <input type="checkbox" name="workingGroups" value={group} className="w-5 h-5 cursor-pointer" /> {group}
+                {WORKING_GROUPS.map(group => (
+                  <label key={group} className={`flex items-center gap-3 ${selectedWorkingGroups.length >= 2 && !selectedWorkingGroups.includes(group) ? "opacity-50 cursor-not-allowed" : "cursor-pointer"}`}>
+                    <input
+                      type="checkbox"
+                      name="workingGroups"
+                      value={group}
+                      disabled={selectedWorkingGroups.length >= 2 && !selectedWorkingGroups.includes(group)}
+                      className="w-5 h-5 cursor-pointer"
+                    /> {group}
                   </label>
                 ))}
               </div>
@@ -406,6 +516,11 @@ export default function ApplyPage() {
 
             <div>
               <label className="block font-bold text-primary mb-4 text-lg">Position(s) of Interest (check all that apply)</label>
+              {selectedWorkingGroups.length === 0 ? (
+                <p className="text-xs text-text3 -mt-2 mb-3">Pick a working group above to see its positions. The roles below are open to everyone.</p>
+              ) : (
+                <p className="text-xs text-text3 -mt-2 mb-3">Showing positions for: {selectedWorkingGroups.join(" · ")}.</p>
+              )}
               <div className="flex flex-col gap-3 text-textDefault">
                 <div className="flex items-center flex-wrap gap-3">
                   <label className={`flex items-center gap-3 ${selectedLevel && selectedLevel !== "500L" ? "opacity-50 line-through" : "cursor-pointer"}`}>
@@ -421,17 +536,16 @@ export default function ApplyPage() {
                   </label>
                   <span className="text-[11px] bg-success/20 text-success px-2 py-0.5 rounded-full font-bold">400L Only</span>
                 </div>
-                
-                {[
-                  ["secretary", "Secretary"],
-                  ["financial_secretary", "Financial Secretary"],
-                  ["technical_officer", "Technical Officer"],
-                  ["advocacy_officer", "Advocacy Officer"],
-                  ["hse_officer", "HSE Officer"],
-                  ["member", "Member"],
-                ].map(([value, label]) => (
+
+                {ALWAYS_SHOWN_POSITIONS.map(([value, label]) => (
                   <label key={value} className="flex items-center gap-3 cursor-pointer">
                     <input type="checkbox" name="positions" value={value} className="w-5 h-5 cursor-pointer" /> {label}
+                  </label>
+                ))}
+
+                {shownGroupPositions.map((value) => (
+                  <label key={value} className="flex items-center gap-3 cursor-pointer">
+                    <input type="checkbox" name="positions" value={value} className="w-5 h-5 cursor-pointer" /> {GROUP_POSITION_LABELS[value]}
                   </label>
                 ))}
               </div>
