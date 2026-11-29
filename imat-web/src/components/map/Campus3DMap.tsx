@@ -1,7 +1,6 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import * as maplibregl from "maplibre-gl";
 import "maplibre-gl/dist/maplibre-gl.css";
 import {
   CAMPUS_CENTER,
@@ -20,22 +19,98 @@ import MapSkeleton from "@/components/map/MapSkeleton";
  * buildings render in 3D once the map is pitched. No onboarding, no
  * directions in here: the tab just shows the campus in 3D with the defect
  * locations pinpointed, the same pins as the 2D map.
+ *
+ * WebGL version fallback: MapLibre v6 dropped WebGL1 — it needs WebGL2, and
+ * its Map constructor throws GPUInitializationError on a device without it
+ * (seen on a low-end phone: the fallback appeared immediately, while the
+ * 2D map worked fine). So we probe first: WebGL2 → MapLibre v6 as before;
+ * WebGL1 only → MapLibre v5 (the last version with WebGL1 support),
+ * installed as the aliased "maplibre-gl-v5" dependency. The v5 map renders
+ * the same style, pins and popups. Its web worker is inlined in the bundle
+ * as a blob: URL, so it works under the existing CSP (worker-src 'self'
+ * blob:). The v6 stylesheet imported above already covers the v5 map too
+ * (verified: v6 CSS is a superset of v5's maplibregl-* classes), so no
+ * second stylesheet is loaded.
  */
 const OFM_STYLE = "https://tiles.openfreemap.org/styles/liberty";
 
-/** MapLibre v6 has no supported() export — check WebGL directly. */
-function webglSupported(): boolean {
+/** Minimal surface of MapLibre used here — shared by the v5 and v6 modules. */
+interface LngLatBoundsLike {
+  extend(lngLat: [number, number]): LngLatBoundsLike;
+}
+interface PopupLike {
+  setHTML(html: string): PopupLike;
+}
+interface MarkerLike {
+  setLngLat(lngLat: [number, number]): MarkerLike;
+  setPopup(popup: PopupLike): MarkerLike;
+  addTo(map: MapLike): MarkerLike;
+  remove(): void;
+}
+interface MapLike {
+  addControl(control: unknown, position?: string): void;
+  on(type: string, listener: () => void): void;
+  off(type: string, listener: () => void): void;
+  remove(): void;
+  fitBounds(
+    bounds: LngLatBoundsLike,
+    options: { padding: number; maxZoom: number; duration: number },
+  ): void;
+}
+interface MapLibreLike {
+  Map: new (options: {
+    container: HTMLElement;
+    style: string;
+    center: [number, number];
+    zoom: number;
+    pitch: number;
+    maxPitch: number;
+  }) => MapLike;
+  Marker: new (options: { element: HTMLElement }) => MarkerLike;
+  Popup: new (options: { offset: number; closeButton: boolean }) => PopupLike;
+  NavigationControl: new (options: { visualizePitch: boolean }) => unknown;
+  LngLatBounds: new () => LngLatBoundsLike;
+}
+
+/** 2 = WebGL2, 1 = WebGL1 only, 0 = no WebGL at all. */
+function getWebGLVersion(): 2 | 1 | 0 {
   try {
     const canvas = document.createElement("canvas");
-    return Boolean(
-      canvas.getContext("webgl2") ||
-        canvas.getContext("webgl") ||
-        canvas.getContext("experimental-webgl"),
-    );
+    if (canvas.getContext("webgl2")) return 2;
+    if (canvas.getContext("webgl") || canvas.getContext("experimental-webgl")) return 1;
+    return 0;
   } catch {
-    return false;
+    return 0;
   }
 }
+
+type FailReason = "none" | "webgl" | "timeout" | "error" | "init";
+
+const FAIL_COPY: Record<
+  Exclude<FailReason, "none">,
+  { title: string; body: string; retry: boolean }
+> = {
+  webgl: {
+    title: "This device can't show the 3D map.",
+    body: "Your device doesn't support the 3D view — the 2D map has the same defects pinned.",
+    retry: false,
+  },
+  timeout: {
+    title: "The 3D map couldn't load.",
+    body: "The map is taking too long to load — check your connection and try again.",
+    retry: true,
+  },
+  error: {
+    title: "The 3D map couldn't load.",
+    body: "The map server didn't respond — check your connection and try again.",
+    retry: true,
+  },
+  init: {
+    title: "The 3D map couldn't start.",
+    body: "Something went wrong starting the 3D view — try again, or use the 2D map.",
+    retry: true,
+  },
+};
 
 function pinElement(status: string): HTMLDivElement {
   const color = STATUS_PIN_COLOR[status] ?? "#525252";
@@ -90,56 +165,84 @@ export default function Campus3DMap({
   onShow2D?: () => void;
 }) {
   const containerRef = useRef<HTMLDivElement | null>(null);
-  const mapRef = useRef<maplibregl.Map | null>(null);
-  const markersRef = useRef<maplibregl.Marker[]>([]);
+  const mapRef = useRef<MapLike | null>(null);
+  const mlRef = useRef<MapLibreLike | null>(null);
+  const markersRef = useRef<MarkerLike[]>([]);
   const fittedRef = useRef(false);
   const loadedRef = useRef(false);
   const [loaded, setLoaded] = useState(false);
-  const [failed, setFailed] = useState(false);
-  const [unsupported, setUnsupported] = useState(false);
+  const [failReason, setFailReason] = useState<FailReason>("none");
   const [mapKey, setMapKey] = useState(0);
 
   useEffect(() => {
-    if (!containerRef.current || mapRef.current) return;
-    // No WebGL, no 3D map — say so instead of spinning forever.
-    if (!webglSupported()) {
-      setUnsupported(true);
-      return;
-    }
-    loadedRef.current = false;
-    // A stalled style/tiles fetch never fires "load" — the 15s timeout
-    // is what stops the skeleton from spinning forever (seen on a real
-    // phone: ~2 minutes on "Loading campus map…"). A tile/style error
-    // before first load fails the same way.
-    const loadTimer = window.setTimeout(() => {
-      if (!loadedRef.current) setFailed(true);
-    }, 15000);
-    const map = new maplibregl.Map({
-      container: containerRef.current,
-      style: OFM_STYLE,
-      center: [CAMPUS_CENTER[1], CAMPUS_CENTER[0]],
-      zoom: 16,
-      pitch: 60,
-      maxPitch: 75,
-    });
-    map.addControl(new maplibregl.NavigationControl({ visualizePitch: true }), "top-right");
-    map.on("load", () => {
-      loadedRef.current = true;
-      window.clearTimeout(loadTimer);
-      setLoaded(true);
-    });
+    let cancelled = false;
+    let map: MapLike | null = null;
+    let loadTimer: number | undefined;
     const onError = () => {
-      if (!loadedRef.current) setFailed(true);
+      if (!loadedRef.current && !cancelled) setFailReason("error");
     };
-    map.on("error", onError);
-    mapRef.current = map;
+    async function init() {
+      if (!containerRef.current) return;
+      // No WebGL at all — say so honestly instead of spinning forever.
+      const version = getWebGLVersion();
+      if (version === 0) {
+        if (!cancelled) setFailReason("webgl");
+        return;
+      }
+      try {
+        // WebGL2 → v6; WebGL1 only → v5 (the last version with WebGL1).
+        const ml =
+          version === 2
+            ? ((await import("maplibre-gl")) as unknown as MapLibreLike)
+            : ((await import("maplibre-gl-v5")) as unknown as MapLibreLike);
+        if (cancelled || !containerRef.current) return;
+        mlRef.current = ml;
+        loadedRef.current = false;
+        // A stalled style/tiles fetch never fires "load" — the 15s timeout
+        // is what stops the skeleton from spinning forever (seen on a real
+        // phone: ~2 minutes on "Loading campus map…"). A tile/style error
+        // before first load fails the same way.
+        loadTimer = window.setTimeout(() => {
+          if (!loadedRef.current && !cancelled) setFailReason("timeout");
+        }, 15000);
+        const created = new ml.Map({
+          container: containerRef.current,
+          style: OFM_STYLE,
+          center: [CAMPUS_CENTER[1], CAMPUS_CENTER[0]],
+          zoom: 16,
+          pitch: 60,
+          maxPitch: 75,
+        });
+        created.addControl(
+          new ml.NavigationControl({ visualizePitch: true }),
+          "top-right",
+        );
+        created.on("load", () => {
+          loadedRef.current = true;
+          if (loadTimer !== undefined) window.clearTimeout(loadTimer);
+          if (!cancelled) setLoaded(true);
+        });
+        created.on("error", onError);
+        map = created;
+        mapRef.current = created;
+      } catch {
+        // Covers a constructor that throws (e.g. GPU init failure) and a
+        // failed dynamic import of the map library itself.
+        if (!cancelled) setFailReason("init");
+      }
+    }
+    void init();
     return () => {
-      window.clearTimeout(loadTimer);
-      map.off("error", onError);
+      cancelled = true;
+      if (loadTimer !== undefined) window.clearTimeout(loadTimer);
+      if (map) {
+        map.off("error", onError);
+        map.remove();
+      }
       for (const marker of markersRef.current) marker.remove();
       markersRef.current = [];
-      map.remove();
       mapRef.current = null;
+      mlRef.current = null;
     };
     // mapKey is the retry signal: bumping it re-creates the map cleanly.
   }, [mapKey]);
@@ -147,15 +250,16 @@ export default function Campus3DMap({
   // Rebuild the pins whenever the defects or the landmark toggle change.
   useEffect(() => {
     const map = mapRef.current;
-    if (!map || !loaded) return;
+    const ml = mlRef.current;
+    if (!map || !ml || !loaded) return;
     for (const marker of markersRef.current) marker.remove();
     markersRef.current = [];
     const placed = spreadDuplicatePins(defects);
     for (const d of placed) {
-      const popup = new maplibregl.Popup({ offset: 12, closeButton: true }).setHTML(
+      const popup = new ml.Popup({ offset: 12, closeButton: true }).setHTML(
         defectPopupHtml(d),
       );
-      const marker = new maplibregl.Marker({ element: pinElement(d.status) })
+      const marker = new ml.Marker({ element: pinElement(d.status) })
         .setLngLat([d.location_lng, d.location_lat])
         .setPopup(popup)
         .addTo(map);
@@ -163,10 +267,10 @@ export default function Campus3DMap({
     }
     if (landmarksVisible) {
       for (const landmark of CAMPUS_LANDMARKS) {
-        const popup = new maplibregl.Popup({ offset: 12, closeButton: true }).setHTML(
+        const popup = new ml.Popup({ offset: 12, closeButton: true }).setHTML(
           landmarkPopupHtml(landmark),
         );
-        const marker = new maplibregl.Marker({ element: landmarkElement() })
+        const marker = new ml.Marker({ element: landmarkElement() })
           .setLngLat([landmark.lng, landmark.lat])
           .setPopup(popup)
           .addTo(map);
@@ -175,7 +279,7 @@ export default function Campus3DMap({
     }
     if (!fittedRef.current && placed.length > 0) {
       fittedRef.current = true;
-      const bounds = new maplibregl.LngLatBounds();
+      const bounds = new ml.LngLatBounds();
       for (const d of placed) bounds.extend([d.location_lng, d.location_lat]);
       map.fitBounds(bounds, { padding: 60, maxZoom: 16, duration: 0 });
     }
@@ -184,11 +288,12 @@ export default function Campus3DMap({
   const retry = () => {
     fittedRef.current = false;
     loadedRef.current = false;
-    setFailed(false);
-    setUnsupported(false);
+    setFailReason("none");
     setLoaded(false);
     setMapKey((k) => k + 1);
   };
+
+  const fail = failReason === "none" ? null : FAIL_COPY[failReason];
 
   return (
     <div className="relative h-[420px] w-full sm:h-[520px]">
@@ -198,24 +303,16 @@ export default function Campus3DMap({
         role="application"
         aria-label="3D campus map of reported defects and landmarks"
       />
-      {!loaded && !failed && !unsupported && (
+      {!loaded && failReason === "none" && (
         <div className="absolute inset-0">
           <MapSkeleton />
         </div>
       )}
-      {(failed || unsupported) && (
+      {fail && (
         <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 bg-bg2 p-6 text-center">
-          <p className="font-bold text-textDefault">
-            {unsupported
-              ? "3D isn't supported on this device or browser."
-              : "The 3D map couldn't load."}
-          </p>
-          <p className="max-w-xs text-sm text-text2">
-            {unsupported
-              ? "Your device or browser can't show the 3D view — the 2D map has the same defects pinned."
-              : "Check your connection and try again — or view the same defects on the 2D map."}
-          </p>
-          {!unsupported && (
+          <p className="font-bold text-textDefault">{fail.title}</p>
+          <p className="max-w-xs text-sm text-text2">{fail.body}</p>
+          {fail.retry && (
             <button
               type="button"
               onClick={retry}
