@@ -25,7 +25,9 @@ import {
 } from "./actions";
 import FilterChips from "@/components/list/FilterChips";
 import ConfirmDialog from "@/components/ui/ConfirmDialog";
+import DraftResumeBanner from "@/components/ui/DraftResumeBanner";
 import EmptyState from "@/components/ui/EmptyState";
+import { useFormDraft } from "@/lib/drafts";
 import { useListUrlState } from "@/lib/useListUrlState";
 
 export type ContactMessageRow = {
@@ -60,11 +62,23 @@ function formatPurpose(purpose: string) {
 }
 
 /** In-app reply composer (owner/admin only). Sends via Resend and stores
- * the reply on the message; the sent reply then shows on the card. */
+ * the reply on the message; the sent reply then shows on the card.
+ * A half-written reply is autosaved per message (retention audit TOP 5 #2)
+ * and offered back with a Resume banner when the card is opened again. */
 function ReplyComposer({ message }: { message: ContactMessageRow }) {
   const router = useRouter();
   const [text, setText] = useState("");
   const [sending, setSending] = useState(false);
+  const { pendingDraft, resumeDraft, discardDraft, clearDraft } = useFormDraft(
+    `imat_draft_contact_reply_${message.id}`,
+    text,
+    (v) => v.trim().length > 0,
+  );
+
+  const resumeSavedDraft = () => {
+    const data = resumeDraft();
+    if (data !== null) setText(data);
+  };
 
   async function onSend() {
     if (text.trim().length < 2 || sending) return;
@@ -76,6 +90,7 @@ function ReplyComposer({ message }: { message: ContactMessageRow }) {
     setSending(false);
     if (result.ok) {
       toast.success("Reply sent.");
+      clearDraft();
       setText("");
       router.refresh();
     } else {
@@ -91,6 +106,15 @@ function ReplyComposer({ message }: { message: ContactMessageRow }) {
       >
         {message.reply_text ? "Send another reply" : "Reply"}
       </label>
+      {pendingDraft && (
+        <div className="mb-3">
+          <DraftResumeBanner
+            savedAt={pendingDraft.savedAt}
+            onResume={resumeSavedDraft}
+            onDiscard={discardDraft}
+          />
+        </div>
+      )}
       <textarea
         id={`reply-${message.id}`}
         value={text}

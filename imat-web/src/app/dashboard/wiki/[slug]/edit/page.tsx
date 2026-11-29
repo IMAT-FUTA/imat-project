@@ -12,9 +12,22 @@ import ConfirmDialog from "@/components/ui/ConfirmDialog";
 import { sanitizeMarkdown, sanitizePlainText } from "@/lib/inputSanitizer";
 import { Breadcrumbs } from "@/components/layout/Breadcrumbs";
 import MarkdownEditor from "@/components/content/MarkdownEditor";
+import DraftResumeBanner from "@/components/ui/DraftResumeBanner";
+import { useFormDraft } from "@/lib/drafts";
 import { approveWikiPage, rejectWikiPage, submitWikiPageForApproval } from "../../actions";
 
 const CATEGORIES = ["SOPs", "Assessment Guides", "Past Reports", "Decisions", "Operations"];
+
+// Autosave draft (retention audit TOP 5 #2): unsaved edits are saved to
+// localStorage as typed, keyed by the page slug, and offered back with a
+// Resume banner — never applied silently, cleared only on a successful
+// save/submit. A draft that matches the saved page is not a draft at all.
+type WikiDraft = {
+  title: string;
+  slug: string;
+  category: string;
+  content: string;
+};
 
 function toSlug(value: string) {
   return value
@@ -68,6 +81,52 @@ export default function EditWikiPage() {
   const [confirmCancel, setConfirmCancel] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [content, setContent] = useState("");
+
+  // The saved page, snapshotted when it loads: a draft only counts when it
+  // differs from this, so reopening an untouched edit never shows a banner.
+  // State, not a ref — the banner visibility is decided during render.
+  const [original, setOriginal] = useState<WikiDraft | null>(null);
+  const draftValue = useMemo<WikiDraft>(
+    () => ({ title, slug, category, content }),
+    [title, slug, category, content],
+  );
+  const { pendingDraft, resumeDraft, discardDraft, clearDraft } = useFormDraft(
+    `imat_draft_wiki_edit_${params.slug}`,
+    draftValue,
+    (d) => {
+      if (!original) return false;
+      if (!d.title.trim() && !d.content.trim()) return false;
+      return (
+        d.title !== original.title ||
+        d.slug !== original.slug ||
+        d.category !== original.category ||
+        d.content !== original.content
+      );
+    },
+    // The saved page loads asynchronously — only read the draft once the
+    // original is known, or shouldSave can never compare against it.
+    !loading,
+  );
+
+  // Offer the draft only while the form still shows the saved page — once
+  // the author has started typing, the banner would be noise.
+  const showDraftBanner =
+    pendingDraft !== null &&
+    original !== null &&
+    (pendingDraft.data.title !== original.title ||
+      pendingDraft.data.slug !== original.slug ||
+      pendingDraft.data.category !== original.category ||
+      pendingDraft.data.content !== original.content);
+
+  const resumeSavedDraft = () => {
+    const data = resumeDraft();
+    if (!data) return;
+    setTitle(data.title);
+    setSlug(data.slug);
+    setCategory(data.category);
+    setContent(data.content);
+    toast.success("Draft restored.");
+  };
 
   useEffect(() => {
     const setup = async () => {
@@ -126,12 +185,13 @@ export default function EditWikiPage() {
       setCategory(data.category);
       // Prefer the Markdown column; fall back to the legacy TipTap JSON
       // (flattened text) for pages written before the Markdown move.
-      setContent(
+      const loadedContent =
         typeof (data as { content_markdown?: string | null }).content_markdown === "string" &&
           (data as { content_markdown?: string | null }).content_markdown
           ? (data as { content_markdown: string }).content_markdown
-          : extractText(data.content_tiptap_json),
-      );
+          : extractText(data.content_tiptap_json);
+      setContent(loadedContent);
+      setOriginal({ title: data.title, slug: data.slug, category: data.category, content: loadedContent });
       setLoading(false);
     };
 
@@ -215,6 +275,7 @@ export default function EditWikiPage() {
     });
 
     toast.success(flipsToPending ? "Saved and submitted for approval — the page is hidden until an owner or admin approves it." : "Knowledge page updated.");
+    clearDraft();
     if (opts?.navigate !== false) router.push(`/dashboard/wiki/${slugPreview}`);
     return true;
   };
@@ -249,6 +310,7 @@ export default function EditWikiPage() {
     });
 
     toast.success("Knowledge page deleted.");
+    clearDraft();
     setShowDeleteConfirm(false);
     router.push("/dashboard/wiki");
     router.refresh();
@@ -313,6 +375,13 @@ export default function EditWikiPage() {
       )}
 
       <form onSubmit={handleSave} className="space-y-6 rounded-xl border border-soft bg-bg2 p-6 md:p-8">
+        {showDraftBanner && pendingDraft && (
+          <DraftResumeBanner
+            savedAt={pendingDraft.savedAt}
+            onResume={resumeSavedDraft}
+            onDiscard={discardDraft}
+          />
+        )}
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
           <div>
             <label htmlFor="wiki-title" className="block text-xs font-mono uppercase tracking-wider text-text3 mb-2">Title *</label>

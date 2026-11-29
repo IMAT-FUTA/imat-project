@@ -7,12 +7,28 @@ import { Loader2, MailPlus } from "lucide-react";
 import { Breadcrumbs } from "@/components/layout/Breadcrumbs";
 import { ROLE_DESCRIPTIONS, ROLE_LABELS, canAssignRole } from "@/lib/roleHierarchy";
 import { sanitizePlainText } from "@/lib/inputSanitizer";
+import DraftResumeBanner from "@/components/ui/DraftResumeBanner";
+import { useFormDraft } from "@/lib/drafts";
 
 // Roles that can be assigned through an invite. "applicant" is not
 // assignable: an invited person becomes a member with a working role.
 const INVITABLE_ROLES = Object.keys(ROLE_LABELS).filter(
   (role) => role !== "applicant"
 );
+
+// Autosave draft (retention audit TOP 5 #2): name + email (+ role) are saved
+// to localStorage as typed and offered back with a Resume banner — never
+// applied silently, cleared only when the invite is sent.
+type InviteDraft = {
+  name: string;
+  email: string;
+  role: string;
+};
+
+const INVITE_DRAFT_KEY = "imat_draft_invite";
+
+const isInviteDraftNonEmpty = (d: InviteDraft) =>
+  d.name.trim().length > 0 || d.email.trim().length > 0;
 
 export default function InviteMemberPage() {
   const supabase = useMemo(() => createSupabaseClient(), []);
@@ -26,6 +42,25 @@ export default function InviteMemberPage() {
   const [manualLink, setManualLink] = useState<string | null>(null);
   const [linkCopied, setLinkCopied] = useState(false);
   const [history, setHistory] = useState<{ id: string; recipient: string; status: string; created_at: string }[]>([]);
+
+  const draftValue = useMemo<InviteDraft>(
+    () => ({ name, email, role }),
+    [name, email, role],
+  );
+  const { pendingDraft, resumeDraft, discardDraft, clearDraft } = useFormDraft(
+    INVITE_DRAFT_KEY,
+    draftValue,
+    isInviteDraftNonEmpty,
+  );
+
+  const resumeSavedDraft = () => {
+    const data = resumeDraft();
+    if (!data) return;
+    setName(data.name);
+    setEmail(data.email);
+    if (data.role) setRole(data.role);
+    toast.success("Draft restored.");
+  };
 
   useEffect(() => {
     const loadRole = async () => {
@@ -114,6 +149,7 @@ export default function InviteMemberPage() {
       } else {
         toast.success(`Invite sent to ${safeEmail}.`);
       }
+      clearDraft();
       setName("");
       setEmail("");
       // Keep the role just chosen, so repeat invites do not need re-picking.
@@ -180,6 +216,13 @@ export default function InviteMemberPage() {
       </div>
 
       <form onSubmit={handleSubmit} className="space-y-6 bg-bg2 border border-soft rounded-xl p-6 md:p-10">
+        {pendingDraft && (
+          <DraftResumeBanner
+            savedAt={pendingDraft.savedAt}
+            onResume={resumeSavedDraft}
+            onDiscard={discardDraft}
+          />
+        )}
         <div>
           <label htmlFor="invite-name" className="block font-bold text-textDefault mb-2 uppercase tracking-wide font-mono text-xs">Full name</label>
           <input

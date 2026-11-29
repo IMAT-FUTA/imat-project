@@ -24,6 +24,8 @@ import optimizeCloudinaryUrl from "@/lib/cloudinary";
 import { Breadcrumbs } from "@/components/layout/Breadcrumbs";
 import ConfirmDialog from "@/components/ui/ConfirmDialog";
 import { sanitizeMarkdown, sanitizePlainText, sanitizeUrl } from "@/lib/inputSanitizer";
+import DraftResumeBanner from "@/components/ui/DraftResumeBanner";
+import { useFormDraft } from "@/lib/drafts";
 import { approveEvidence, rejectEvidence, submitEvidenceForApproval } from "./actions";
 import {
   EVIDENCE_UNLINKED_MESSAGE,
@@ -41,6 +43,29 @@ type ManagerEvidenceItem = EvidenceGalleryItem & {
 };
 
 const MANAGER_SELECT = "id, title, description, category, before_image_url, after_image_url, before_caption, after_caption, sort_order, created_at, is_active, status, review_note, created_by, defect_id";
+
+// Autosave draft (retention audit TOP 5 #2): the add form is saved to
+// localStorage as typed and offered back with a Resume banner when the form
+// is opened again — never applied silently, cleared only when the item is
+// successfully added. Uploaded image URLs restore as-is (no re-upload).
+type EvidenceDraft = {
+  title: string;
+  description: string;
+  category: string;
+  before_image_url: string;
+  after_image_url: string | null;
+  before_caption: string | null;
+  after_caption: string | null;
+  defect_id: string | null;
+  sort_order: number | undefined;
+};
+
+const EVIDENCE_NEW_DRAFT_KEY = "imat_draft_evidence_new";
+
+const isEvidenceDraftNonEmpty = (d: EvidenceDraft) =>
+  [d.title, d.description, d.before_image_url, d.after_image_url ?? "", d.before_caption ?? "", d.after_caption ?? ""].some(
+    (v) => v.trim().length > 0,
+  ) || d.defect_id !== null;
 
 const emptyItem: ManagerEvidenceItem = {
   id: "new-item",
@@ -106,6 +131,34 @@ function DashboardEvidenceContent() {
     });
   const [newItemError, setNewItemError] = useState<string | null>(null);
   const [saveErrors, setSaveErrors] = useState<Record<string, string>>({});
+
+  const newItemDraftValue = useMemo<EvidenceDraft>(
+    () => ({
+      title: newItem.title,
+      description: newItem.description,
+      category: newItem.category,
+      before_image_url: newItem.before_image_url,
+      after_image_url: newItem.after_image_url ?? null,
+      before_caption: newItem.before_caption ?? null,
+      after_caption: newItem.after_caption ?? null,
+      defect_id: newItem.defect_id ?? null,
+      sort_order: newItem.sort_order,
+    }),
+    [newItem],
+  );
+  const {
+    pendingDraft: pendingEvidenceDraft,
+    resumeDraft: resumeEvidenceDraft,
+    discardDraft: discardEvidenceDraft,
+    clearDraft: clearEvidenceDraft,
+  } = useFormDraft(EVIDENCE_NEW_DRAFT_KEY, newItemDraftValue, isEvidenceDraftNonEmpty);
+
+  const resumeSavedEvidenceDraft = () => {
+    const data = resumeEvidenceDraft();
+    if (!data) return;
+    setNewItem({ ...emptyItem, ...data, id: "new-item" });
+    toast.success("Draft restored.");
+  };
 
   const isEditor = canEditEvidenceGallery(role);
   const isApprover = canApproveContent(role);
@@ -415,6 +468,7 @@ function DashboardEvidenceContent() {
       setItems((data ?? []) as ManagerEvidenceItem[]);
       if (isNew) {
         setNewItem(emptyItem);
+        clearEvidenceDraft();
       }
     }
 
@@ -502,6 +556,13 @@ function DashboardEvidenceContent() {
         </div>
         {showAddForm && (
         <>
+        {pendingEvidenceDraft && (
+          <DraftResumeBanner
+            savedAt={pendingEvidenceDraft.savedAt}
+            onResume={resumeSavedEvidenceDraft}
+            onDiscard={discardEvidenceDraft}
+          />
+        )}
         <p className="text-sm text-text2">Fields marked * are required. A before photo is required; the after photo can be added later, once the repair is done.</p>
         <div className="grid gap-4 md:grid-cols-2">
           <label className="space-y-2">

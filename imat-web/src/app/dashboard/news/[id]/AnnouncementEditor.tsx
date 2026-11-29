@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { createSupabaseClient } from "@/lib/supabase/client";
@@ -13,6 +13,8 @@ import { toast } from "react-hot-toast";
 import { Check, Image as ImageIcon, Loader2, Save, Send, Trash2, FileText, Globe, Lock, AlertTriangle, Upload, Video, X } from "lucide-react";
 import { Breadcrumbs } from "@/components/layout/Breadcrumbs";
 import MarkdownEditor from "@/components/content/MarkdownEditor";
+import DraftResumeBanner from "@/components/ui/DraftResumeBanner";
+import { useFormDraft } from "@/lib/drafts";
 import { uploadImageToCloudinary } from "@/lib/cloudinaryUpload";
 import { approveAnnouncement, rejectAnnouncement, submitAnnouncementForApproval } from "../actions";
 
@@ -32,6 +34,20 @@ type Announcement = {
   author_id: string | null;
   review_note: string | null;
   author: { full_name: string | null } | null;
+};
+
+// Autosave draft (retention audit TOP 5 #2): unsaved edits are saved to
+// localStorage as typed, keyed by the broadcast id, and offered back with a
+// Resume banner — never applied silently, cleared only on a successful
+// save/publish/submit. A draft that matches the saved broadcast is not one.
+type NewsDraft = {
+  title: string;
+  topic: string;
+  excerpt: string;
+  body: string;
+  imageUrl: string;
+  videoUrl: string;
+  visibility: "public" | "members_only";
 };
 
 export default function AnnouncementEditor({
@@ -62,6 +78,63 @@ export default function AnnouncementEditor({
   const [isDeleteModalOpen, setIsDeleteModalOpen] = useState(false);
   const [isUploadingCover, setIsUploadingCover] = useState(false);
   const coverInputRef = useRef<HTMLInputElement | null>(null);
+
+  // The saved broadcast, snapshotted from props: a draft only counts when
+  // it differs from this, so reopening an untouched edit never shows a banner.
+  const original = useMemo<NewsDraft>(
+    () => ({
+      title: announcement.title,
+      topic: announcement.topic ?? "General",
+      excerpt: announcement.excerpt ?? "",
+      body: announcement.body,
+      imageUrl: announcement.image_url ?? "",
+      videoUrl: announcement.video_url ?? "",
+      visibility: announcement.visibility,
+    }),
+    [announcement],
+  );
+  const draftValue = useMemo<NewsDraft>(
+    () => ({ title, topic, excerpt, body, imageUrl, videoUrl, visibility }),
+    [title, topic, excerpt, body, imageUrl, videoUrl, visibility],
+  );
+  const { pendingDraft, resumeDraft, discardDraft, clearDraft } = useFormDraft(
+    `imat_draft_news_${announcement.id}`,
+    draftValue,
+    (d) =>
+      (d.title.trim().length > 0 || d.body.trim().length > 0) &&
+      (d.title !== original.title ||
+        d.topic !== original.topic ||
+        d.excerpt !== original.excerpt ||
+        d.body !== original.body ||
+        d.imageUrl !== original.imageUrl ||
+        d.videoUrl !== original.videoUrl ||
+        d.visibility !== original.visibility),
+  );
+
+  // Offer the draft only while the form still shows the saved broadcast —
+  // once the author has started typing, the banner would be noise.
+  const showDraftBanner =
+    pendingDraft !== null &&
+    (pendingDraft.data.title !== original.title ||
+      pendingDraft.data.topic !== original.topic ||
+      pendingDraft.data.excerpt !== original.excerpt ||
+      pendingDraft.data.body !== original.body ||
+      pendingDraft.data.imageUrl !== original.imageUrl ||
+      pendingDraft.data.videoUrl !== original.videoUrl ||
+      pendingDraft.data.visibility !== original.visibility);
+
+  const resumeSavedDraft = () => {
+    const data = resumeDraft();
+    if (!data) return;
+    setTitle(data.title);
+    setTopic(data.topic);
+    setExcerpt(data.excerpt);
+    setBody(data.body);
+    setImageUrl(data.imageUrl);
+    setVideoUrl(data.videoUrl);
+    setVisibility(data.visibility);
+    toast.success("Draft restored.");
+  };
 
   const video = videoUrl.trim() ? parseVideoUrl(videoUrl) : null;
   const videoInvalid = videoUrl.trim().length > 0 && !video;
@@ -226,6 +299,7 @@ export default function AnnouncementEditor({
     });
 
     toast.success("Broadcast updated.");
+    clearDraft();
     router.replace(`/dashboard/news/${announcement.slug ?? announcement.id}`);
     router.refresh();
   };
@@ -302,6 +376,7 @@ export default function AnnouncementEditor({
     });
 
     toast.success("Broadcast published!");
+    clearDraft();
     router.replace(`/dashboard/news/${announcement.slug ?? announcement.id}`);
     router.refresh();
   };
@@ -316,6 +391,7 @@ export default function AnnouncementEditor({
     const formData = new FormData();
     formData.set("announcement_id", announcement.id);
     await submitAnnouncementForApproval(formData);
+    clearDraft();
     setPublishing(false);
   };
 
@@ -329,6 +405,7 @@ export default function AnnouncementEditor({
     const formData = new FormData();
     formData.set("announcement_id", announcement.id);
     await approveAnnouncement(formData);
+    clearDraft();
     setPublishing(false);
   };
 
@@ -361,6 +438,7 @@ export default function AnnouncementEditor({
     });
 
     toast.success("Broadcast deleted.");
+    clearDraft();
     router.push("/dashboard/news");
     router.refresh();
   };
@@ -436,6 +514,13 @@ export default function AnnouncementEditor({
       )}
 
       <form onSubmit={handleSave} className="space-y-6 rounded-xl border border-soft bg-bg2 p-6 md:p-8">
+        {showDraftBanner && pendingDraft && (
+          <DraftResumeBanner
+            savedAt={pendingDraft.savedAt}
+            onResume={resumeSavedDraft}
+            onDiscard={discardDraft}
+          />
+        )}
         <div>
           <label htmlFor="broadcast-headline" className="block text-xs font-mono uppercase tracking-wider text-text3 mb-2">Headline *</label>
           <input id="broadcast-headline" value={title} onChange={(e) => setTitle(e.target.value)} maxLength={120} className="w-full rounded-lg border border-soft bg-bg px-4 py-3 text-textDefault focus:outline-none focus:border-primary" required />

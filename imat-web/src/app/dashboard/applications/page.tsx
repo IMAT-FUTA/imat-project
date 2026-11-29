@@ -9,7 +9,18 @@ import { ROLE_DESCRIPTIONS, ROLE_LABELS } from "@/lib/roleHierarchy";
 import FilterChips from "@/components/list/FilterChips";
 import EmptyState from "@/components/ui/EmptyState";
 import ConfirmDialog from "@/components/ui/ConfirmDialog";
+import DraftResumeBanner from "@/components/ui/DraftResumeBanner";
+import { useFormDraft } from "@/lib/drafts";
 import { useListUrlState } from "@/lib/useListUrlState";
+
+// Autosave draft (retention audit TOP 5 #2): a reviewer's role + notes are
+// saved per application as typed and offered back with a Resume banner —
+// never applied silently, cleared only when a decision is made. A note is
+// the draft content; a role pick on its own is one tap to redo.
+type ReviewDraft = {
+  role: string;
+  notes: string;
+};
 
 // Only the owner and admins may accept/reject applications or download
 // the CSV. Every logged-in member may view the list and the details.
@@ -112,6 +123,31 @@ function ApplicationsContent() {
   const setSortMode = (value: "pending-first" | "newest" | "oldest") => updateUrlFilters({ sort: value });
   const [roleDefaultNote, setRoleDefaultNote] = useState<string | null>(null);
   const [confirmDecision, setConfirmDecision] = useState<"accept" | "reject" | "waitlist" | null>(null);
+
+  // The review draft follows the open panel: the key changes with
+  // reviewingId, so each application keeps its own notes.
+  const reviewDraftValue = useMemo<ReviewDraft>(
+    () => ({ role: selectedRole, notes }),
+    [selectedRole, notes],
+  );
+  const {
+    pendingDraft: pendingReviewDraft,
+    resumeDraft: resumeReviewDraft,
+    discardDraft: discardReviewDraft,
+    clearDraft: clearReviewDraft,
+  } = useFormDraft(
+    reviewingId ? `imat_draft_app_review_${reviewingId}` : "imat_draft_app_review_none",
+    reviewDraftValue,
+    (d) => d.notes.trim().length > 0,
+  );
+
+  const resumeSavedReviewDraft = () => {
+    const data = resumeReviewDraft();
+    if (!data) return;
+    if (data.role && assignableRoles.includes(data.role)) setSelectedRole(data.role);
+    setNotes(data.notes);
+    toast.success("Draft restored.");
+  };
 
   const supabase = useMemo(() => createSupabaseClient(), []);
 
@@ -301,6 +337,7 @@ function ApplicationsContent() {
             item.id === app.id ? { ...item, status: "waitlisted" } : item
           )
         );
+        clearReviewDraft();
         setReviewingId(null);
         return;
       }
@@ -345,6 +382,7 @@ function ApplicationsContent() {
             : item
         )
       );
+      clearReviewDraft();
       setReviewingId(null);
     } catch (error) {
       toast.error((error as Error).message || "Something went wrong. Please try again.");
@@ -373,6 +411,7 @@ function ApplicationsContent() {
           item.id === app.id ? { ...item, status: "under_review" } : item
         )
       );
+      clearReviewDraft();
       setReviewingId(null);
     } catch (error) {
       toast.error((error as Error).message || "Something went wrong. Please try again.");
@@ -680,6 +719,13 @@ function ApplicationsContent() {
 
                       {canReview && isPending && isReviewing && (
                         <div className="mt-4 space-y-4 border-t border-soft pt-4">
+                          {pendingReviewDraft && (
+                            <DraftResumeBanner
+                              savedAt={pendingReviewDraft.savedAt}
+                              onResume={resumeSavedReviewDraft}
+                              onDiscard={discardReviewDraft}
+                            />
+                          )}
                           <div>
                             <label className="block text-sm font-bold text-textDefault mb-2">
                               Assign role on accept

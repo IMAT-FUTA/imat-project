@@ -15,9 +15,11 @@ export type ListUrlStateOptions<T extends Record<string, string>> = {
  *
  * - Initial values come from the URL (defaults when a key is absent, or
  *   when its value is not in the `allowed` list for that key).
- * - Changes are written back with router.replace (no scroll jump, no new
- *   history entry), debounced 300ms so typing in a search box doesn't
- *   spam the URL.
+ * - Changes are written back debounced 300ms (no scroll jump). Discrete
+ *   changes — tapping a chip, picking a select/sort option, clearing —
+ *   use router.push, so Back steps back through filter changes instead of
+ *   leaving the page. Text input (q / search / review_q) keeps using
+ *   router.replace, so typing does not spam history.
  * - Keys at their default value are omitted from the URL, keeping links short.
  * - Unknown query params (e.g. activity's ?limit=) are left untouched.
  * - Back / forward navigation re-reads the URL into state.
@@ -25,6 +27,11 @@ export type ListUrlStateOptions<T extends Record<string, string>> = {
  * Any component using this hook must sit under a <Suspense> boundary —
  * useSearchParams needs one while the route is prerendered.
  */
+
+// Keys fed by a text input: typing in them replaces the URL (no history
+// entry per keystroke). Every other key is a chip/select/toggle, and a
+// change to one pushes a history entry so Back restores the previous filter.
+const TEXT_KEYS = new Set(["q", "search", "review_q"]);
 export function useListUrlState<T extends Record<string, string>>(
   defaults: T,
   options: ListUrlStateOptions<T> = {},
@@ -54,10 +61,15 @@ export function useListUrlState<T extends Record<string, string>>(
 
   // Adopt external URL changes (Back / forward / a shared link / a server link).
   const lastWrittenRef = useRef<string>(paramsString);
+  // The state the URL was last written from — what a new write is diffed
+  // against to decide push (discrete change) vs replace (typing only).
+  const lastWrittenStateRef = useRef<T>(readFrom(searchParams));
   useEffect(() => {
     if (paramsString === lastWrittenRef.current) return;
     lastWrittenRef.current = paramsString;
-    setState(readFrom(new URLSearchParams(paramsString)));
+    const adopted = readFrom(new URLSearchParams(paramsString));
+    lastWrittenStateRef.current = adopted;
+    setState(adopted);
     // readFrom is stable (refs only) — re-running on the params string is enough.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [paramsString]);
@@ -72,8 +84,17 @@ export function useListUrlState<T extends Record<string, string>>(
       }
       const next = params.toString();
       if (next === lastWrittenRef.current) return;
+      // A change to any non-text key is a discrete filter step (chip,
+      // select, sort, clear) — push a history entry so Back restores the
+      // previous filter. Typing only replaces, so the history stays clean.
+      const isDiscreteChange = Object.keys(state).some(
+        (key) => !TEXT_KEYS.has(key) && state[key as keyof T] !== lastWrittenStateRef.current[key as keyof T],
+      );
       lastWrittenRef.current = next;
-      router.replace(next ? `${pathname}?${next}` : pathname, { scroll: false });
+      lastWrittenStateRef.current = state;
+      const url = next ? `${pathname}?${next}` : pathname;
+      if (isDiscreteChange) router.push(url, { scroll: false });
+      else router.replace(url, { scroll: false });
     }, 300);
     return () => window.clearTimeout(timer);
     // paramsString is read fresh from the latest render's closure each time

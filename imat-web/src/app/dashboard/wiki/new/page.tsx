@@ -11,8 +11,25 @@ import { canEditWiki, isMemberAuthor } from "@/lib/access";
 import { Breadcrumbs } from "@/components/layout/Breadcrumbs";
 import MarkdownEditor from "@/components/content/MarkdownEditor";
 import ConfirmDialog from "@/components/ui/ConfirmDialog";
+import DraftResumeBanner from "@/components/ui/DraftResumeBanner";
+import { useFormDraft } from "@/lib/drafts";
 
 const CATEGORIES = ["SOPs", "Assessment Guides", "Past Reports", "Decisions", "Operations"];
+
+// Autosave draft (retention audit TOP 5 #2): title/slug/category/content are
+// saved to localStorage as typed and offered back with a Resume banner —
+// never applied silently, cleared only on a successful save/submit.
+type WikiDraft = {
+  title: string;
+  slug: string;
+  category: string;
+  content: string;
+};
+
+const WIKI_NEW_DRAFT_KEY = "imat_draft_wiki_new";
+
+const isWikiDraftNonEmpty = (d: WikiDraft) =>
+  [d.title, d.slug, d.content].some((v) => v.trim().length > 0);
 
 function toSlug(value: string) {
   return value
@@ -38,6 +55,26 @@ export default function NewWikiPage() {
   const [content, setContent] = useState("");
   const [formError, setFormError] = useState<string | null>(null);
   const [confirmCancel, setConfirmCancel] = useState(false);
+
+  const draftValue = useMemo<WikiDraft>(
+    () => ({ title, slug, category, content }),
+    [title, slug, category, content],
+  );
+  const { pendingDraft, resumeDraft, discardDraft, clearDraft } = useFormDraft(
+    WIKI_NEW_DRAFT_KEY,
+    draftValue,
+    isWikiDraftNonEmpty,
+  );
+
+  const resumeSavedDraft = () => {
+    const data = resumeDraft();
+    if (!data) return;
+    setTitle(data.title);
+    setSlug(data.slug);
+    setCategory(data.category);
+    setContent(data.content);
+    toast.success("Draft restored.");
+  };
 
   useEffect(() => {
     const setup = async () => {
@@ -153,6 +190,7 @@ export default function NewWikiPage() {
           ? "Draft saved."
           : "Knowledge page created."
     );
+    clearDraft();
     router.push(mode === "publish" ? `/dashboard/wiki/${data.slug}` : "/dashboard/wiki");
   };
 
@@ -170,6 +208,13 @@ export default function NewWikiPage() {
       </div>
 
       <form onSubmit={handleSave} className="space-y-6 rounded-xl border border-soft bg-bg2 p-6 md:p-8">
+        {pendingDraft && (
+          <DraftResumeBanner
+            savedAt={pendingDraft.savedAt}
+            onResume={resumeSavedDraft}
+            onDiscard={discardDraft}
+          />
+        )}
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
           <div>
             <label htmlFor="wiki-title" className="block text-xs font-mono uppercase tracking-wider text-text3 mb-2">Title *</label>
@@ -239,6 +284,7 @@ export default function NewWikiPage() {
             confirmLabel="Yes, discard"
             onConfirm={() => {
               setConfirmCancel(false);
+              clearDraft();
               router.push("/dashboard/wiki");
             }}
             onClose={() => setConfirmCancel(false)}

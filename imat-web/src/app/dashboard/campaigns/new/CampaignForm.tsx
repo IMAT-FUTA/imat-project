@@ -36,6 +36,8 @@ import {
 } from "lucide-react";
 import { toast } from "react-hot-toast";
 import ConfirmDialog from "@/components/ui/ConfirmDialog";
+import DraftResumeBanner from "@/components/ui/DraftResumeBanner";
+import { useFormDraft } from "@/lib/drafts";
 import { format } from "date-fns";
 
 const SAMPLE_OUTLINE = `## What happened
@@ -46,6 +48,29 @@ const SAMPLE_OUTLINE = `## What happened
 `;
 
 type Tab = "write" | "preview" | "email";
+
+// Autosave draft (retention audit TOP 5 #2): the composer holds an hour of
+// work, so the headline/body/cover/video/schedule are saved to localStorage
+// as typed and offered back with a Resume banner — never applied silently,
+// cleared only on a successful save/publish/submit.
+type CampaignDraft = {
+  title: string;
+  topic: string;
+  excerpt: string;
+  body: string;
+  visibility: "public" | "members_only";
+  videoInput: string;
+  coverUrl: string;
+  scheduleEnabled: boolean;
+  scheduleValue: string;
+};
+
+const CAMPAIGN_DRAFT_KEY = "imat_draft_campaign";
+
+const isCampaignDraftNonEmpty = (d: CampaignDraft) =>
+  [d.title, d.excerpt, d.body, d.videoInput, d.coverUrl, d.scheduleValue].some(
+    (v) => v.trim().length > 0,
+  );
 
 // Upload with real progress (fetch cannot report upload progress).
 function uploadToCloudinary(file: File, onProgress: (pct: number) => void): Promise<string> {
@@ -123,6 +148,31 @@ export default function CampaignForm({ userId, authorName, canPublish }: { userI
   const videoInvalid = videoInput.trim().length > 0 && !video;
   const effectiveExcerpt = excerpt.trim() || markdownToPlainText(body).slice(0, 200);
   const coverPreview = coverLocalPreview || coverUrl;
+
+  const draftValue = useMemo<CampaignDraft>(
+    () => ({ title, topic, excerpt, body, visibility, videoInput, coverUrl, scheduleEnabled, scheduleValue }),
+    [title, topic, excerpt, body, visibility, videoInput, coverUrl, scheduleEnabled, scheduleValue],
+  );
+  const { pendingDraft, resumeDraft, discardDraft, clearDraft } = useFormDraft(
+    CAMPAIGN_DRAFT_KEY,
+    draftValue,
+    isCampaignDraftNonEmpty,
+  );
+
+  const resumeSavedDraft = () => {
+    const data = resumeDraft();
+    if (!data) return;
+    setTitle(data.title);
+    setTopic(data.topic);
+    setExcerpt(data.excerpt);
+    setBody(data.body);
+    setVisibility(data.visibility);
+    setVideoInput(data.videoInput);
+    setCoverUrl(data.coverUrl);
+    setScheduleEnabled(data.scheduleEnabled);
+    setScheduleValue(data.scheduleValue);
+    toast.success("Draft restored.");
+  };
 
   useEffect(() => {
     return () => {
@@ -276,6 +326,7 @@ export default function CampaignForm({ userId, authorName, canPublish }: { userI
           ? `Broadcast scheduled for ${format(new Date(scheduledIso), "MMM d, yyyy h:mm a")}.`
           : "Broadcast scheduled.",
       );
+      clearDraft();
       router.push("/dashboard/news");
       router.refresh();
       return;
@@ -296,6 +347,7 @@ export default function CampaignForm({ userId, authorName, canPublish }: { userI
           ? "Draft saved. Publish it from the news manager when ready."
           : "Draft saved. Submit it for approval from the news manager when ready.",
       );
+      clearDraft();
       router.push("/dashboard/news");
       router.refresh();
       return;
@@ -323,6 +375,7 @@ export default function CampaignForm({ userId, authorName, canPublish }: { userI
         isRelevant: true,
       });
       toast.success("Submitted for approval. An owner or admin will review it before it publishes.");
+      clearDraft();
       router.push("/dashboard/news");
       router.refresh();
       return;
@@ -374,6 +427,7 @@ export default function CampaignForm({ userId, authorName, canPublish }: { userI
     });
 
     toast.success("Broadcast published!");
+    clearDraft();
     router.push(visibility === "public" ? "/newsroom" : "/dashboard");
     router.refresh();
   };
@@ -386,6 +440,13 @@ export default function CampaignForm({ userId, authorName, canPublish }: { userI
 
   return (
     <div className="space-y-6">
+      {pendingDraft && (
+        <DraftResumeBanner
+          savedAt={pendingDraft.savedAt}
+          onResume={resumeSavedDraft}
+          onDiscard={discardDraft}
+        />
+      )}
       {/* Tabs */}
       <div className="flex gap-2 rounded-xl border border-soft bg-bg2 p-1.5" role="tablist" aria-label="Composer views">
         {(
@@ -857,6 +918,7 @@ export default function CampaignForm({ userId, authorName, canPublish }: { userI
           confirmLabel="Yes, discard"
           onConfirm={() => {
             setConfirmCancel(false);
+            clearDraft();
             router.back();
           }}
           onClose={() => setConfirmCancel(false)}

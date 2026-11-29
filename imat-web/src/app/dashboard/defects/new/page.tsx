@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useMemo, useRef } from "react";
 import { useRouter } from "next/navigation";
 import dynamic from "next/dynamic";
 import Link from "next/link";
@@ -13,6 +13,8 @@ import Image from "next/image";
 import { sanitizeMultilineText, sanitizePlainText, sanitizeNumericText } from "@/lib/inputSanitizer";
 import { boardCategory } from "@/lib/defects";
 import { severityLabel } from "@/lib/severity";
+import DraftResumeBanner from "@/components/ui/DraftResumeBanner";
+import { useFormDraft } from "@/lib/drafts";
 import { DEFECT_CATEGORIES, DEFECT_TYPES } from "@/lib/defectOptions";
 import { findSimilarDefects, type SimilarCandidate, type SimilarMatch } from "@/lib/defects/findSimilar";
 import type { PickedLocation } from "@/components/map/LocationPicker";
@@ -28,6 +30,30 @@ const LocationPicker = dynamic(() => import("@/components/map/LocationPicker"), 
 });
 
 type Zone = { id: string; name: string };
+
+// Autosave draft (retention audit TOP 5 #2): title/notes/location are saved
+// to localStorage as typed and offered back with a Resume banner — never
+// applied silently, cleared only on a successful submit. Defaults (category
+// drainage, severity 3, first zone) do not count as draft content, so an
+// untouched form never shows a banner.
+type DefectDraft = {
+  title: string;
+  description: string;
+  category: string;
+  defectType: string;
+  severity: string;
+  affectedArea: string;
+  campusZoneId: string;
+  location: PickedLocation | null;
+};
+
+const DEFECT_DRAFT_KEY = "imat_draft_defect_new";
+
+const isDefectDraftNonEmpty = (d: DefectDraft) =>
+  [d.title, d.description, d.affectedArea].some((v) => v.trim().length > 0) ||
+  d.location !== null ||
+  d.category !== "drainage" ||
+  d.severity !== "3";
 
 export default function NewAssessmentPage() {
   const router = useRouter();
@@ -64,6 +90,38 @@ export default function NewAssessmentPage() {
   // Duplicate warning: similar open defects in the same category + zone.
   const [similar, setSimilar] = useState<SimilarMatch[]>([]);
   const [similarDismissed, setSimilarDismissed] = useState(false);
+
+  // Restoring a draft sets category + defect type together; the category
+  // effect below would otherwise reset the restored type to the default.
+  const suppressDefectTypeReset = useRef(false);
+
+  const draftValue = useMemo<DefectDraft>(
+    () => ({ title, description, category, defectType, severity, affectedArea, campusZoneId, location }),
+    [title, description, category, defectType, severity, affectedArea, campusZoneId, location],
+  );
+  const { pendingDraft, resumeDraft, discardDraft, clearDraft } = useFormDraft(
+    DEFECT_DRAFT_KEY,
+    draftValue,
+    isDefectDraftNonEmpty,
+  );
+
+  const resumeSavedDraft = () => {
+    const data = resumeDraft();
+    if (!data) return;
+    // Keep a type that belongs to the restored category; fall back to the
+    // category's first type when the saved one does not fit.
+    const types = DEFECT_TYPES[data.category] ?? DEFECT_TYPES["drainage"];
+    suppressDefectTypeReset.current = true;
+    setTitle(data.title);
+    setDescription(data.description);
+    setCategory(data.category);
+    setDefectType(types.includes(data.defectType) ? data.defectType : types[0]);
+    setSeverity(data.severity);
+    setAffectedArea(data.affectedArea);
+    if (data.campusZoneId) setCampusZoneId(data.campusZoneId);
+    setLocation(data.location);
+    toast.success("Draft restored.");
+  };
 
   useEffect(() => {
     if (title.trim().length < 4 || !campusZoneId) {
@@ -116,7 +174,9 @@ export default function NewAssessmentPage() {
         setZonesError("Could not load campus zones — check your connection and reload the page.");
       } else if (zData && zData.length > 0) {
         setZones(zData);
-        setCampusZoneId(zData[0].id);
+        // Keep a zone a restored draft already picked; only default to the
+        // first zone when nothing is set yet.
+        setCampusZoneId((prev) => prev || zData[0].id);
       } else {
         setZonesError("No campus zones are set up yet — ask an admin to add zones before logging an assessment.");
       }
@@ -126,6 +186,10 @@ export default function NewAssessmentPage() {
 
   // Effect to update defect types when category changes
   useEffect(() => {
+    if (suppressDefectTypeReset.current) {
+      suppressDefectTypeReset.current = false;
+      return;
+    }
     setDefectType(DEFECT_TYPES[category][0]);
   }, [category]);
 
@@ -260,6 +324,7 @@ export default function NewAssessmentPage() {
       });
 
       toast.success(`Field assessment logged: ${defect.id}`);
+      clearDraft();
       router.push(`/dashboard/defects/${defect.id}`);
     } catch (error) {
       console.error("Defect submission failed.");
@@ -311,7 +376,14 @@ export default function NewAssessmentPage() {
       </div>
 
       <form onSubmit={handleSubmit} className="space-y-8 bg-bg2 border border-soft rounded-xl p-6 md:p-10">
-        
+        {pendingDraft && (
+          <DraftResumeBanner
+            savedAt={pendingDraft.savedAt}
+            onResume={resumeSavedDraft}
+            onDiscard={discardDraft}
+          />
+        )}
+
         <section className="space-y-6 border-b border-soft pb-8">
           <h2 className="text-lg font-bold text-textDefault">Core details</h2>
           <div>

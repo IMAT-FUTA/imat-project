@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createSupabaseClient } from "@/lib/supabase/client";
 import { FileText, Download, Loader2 } from "lucide-react";
 import { PDFViewer, PDFDownloadLink } from "@react-pdf/renderer";
@@ -12,6 +12,8 @@ import { Breadcrumbs } from "@/components/layout/Breadcrumbs";
 import ConfirmDialog from "@/components/ui/ConfirmDialog";
 import { boardCategory } from "@/lib/defects";
 import { severityBadgeText } from "@/lib/severity";
+import DraftResumeBanner from "@/components/ui/DraftResumeBanner";
+import { useFormDraft } from "@/lib/drafts";
 
 // The inline PDF preview needs a wide viewport. Touch alone does not make a
 // device "mobile" — a touch laptop still shows the preview fine.
@@ -62,6 +64,27 @@ function formatPeriodDate(iso: string) {
   });
 }
 
+// Autosave draft (retention audit TOP 5 #2): title, period and the
+// excluded-defect choices are saved to localStorage as typed and offered
+// back with a Resume banner — never applied silently, cleared only on a
+// successful save/submit. The default period (last 3 months) does not count
+// as draft content, so an untouched form never shows a banner.
+type ReportDraftData = {
+  title: string;
+  periodStart: string;
+  periodEnd: string;
+  excludedIds: string[];
+};
+
+const REPORT_DRAFT_KEY = "imat_draft_report_new";
+
+function defaultPeriod(): { start: string; end: string } {
+  const end = new Date();
+  const start = new Date();
+  start.setMonth(start.getMonth() - 3);
+  return { start: start.toISOString().split("T")[0], end: end.toISOString().split("T")[0] };
+}
+
 export default function ReportGenerator() {
   const router = useRouter();
   const [defects, setDefects] = useState<Defect[]>([]);
@@ -82,6 +105,37 @@ export default function ReportGenerator() {
   const [saving, setSaving] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
   const [confirmPublish, setConfirmPublish] = useState(false);
+
+  // The default period is computed once, so the draft check can tell a
+  // deliberately chosen period apart from the untouched default.
+  const [periodDefault] = useState(defaultPeriod);
+  // Exclusions a resumed draft asked for, applied once the defects for the
+  // restored period have loaded (fetchDefects resets exclusions otherwise).
+  const pendingExclusionsRef = useRef<string[] | null>(null);
+
+  const draftValue = useMemo<ReportDraftData>(
+    () => ({ title, periodStart, periodEnd, excludedIds: [...excludedIds] }),
+    [title, periodStart, periodEnd, excludedIds],
+  );
+  const { pendingDraft, resumeDraft, discardDraft, clearDraft } = useFormDraft(
+    REPORT_DRAFT_KEY,
+    draftValue,
+    (d) =>
+      d.title.trim().length > 0 ||
+      d.excludedIds.length > 0 ||
+      d.periodStart !== periodDefault.start ||
+      d.periodEnd !== periodDefault.end,
+  );
+
+  const resumeSavedDraft = () => {
+    const data = resumeDraft();
+    if (!data) return;
+    pendingExclusionsRef.current = data.excludedIds;
+    setTitle(data.title);
+    setPeriodStart(data.periodStart);
+    setPeriodEnd(data.periodEnd);
+    toast.success("Draft restored.");
+  };
 
   const derivedTitle = useMemo(() => {
     if (!periodStart || !periodEnd) return "Infrastructure Assessment Report";
@@ -117,10 +171,19 @@ export default function ReportGenerator() {
     if (error || !data) {
       setFetchError("Could not load defects for this period. Check your connection and try again.");
       setDefects([]);
+      setExcludedIds(new Set());
     } else {
       setDefects((data as DbDefect[]).map(normalizeDefect));
+      // A resumed draft asked for these exclusions — re-apply them now that
+      // the period's defects are known (only ids present in this period).
+      if (pendingExclusionsRef.current) {
+        const wanted = new Set(pendingExclusionsRef.current);
+        pendingExclusionsRef.current = null;
+        setExcludedIds(new Set((data as DbDefect[]).map((d) => d.id).filter((id) => wanted.has(id))));
+      } else {
+        setExcludedIds(new Set());
+      }
     }
-    setExcludedIds(new Set());
     setLoading(false);
   }, []);
 
@@ -149,17 +212,17 @@ export default function ReportGenerator() {
         );
       }
 
-      // Default period: the last 3 months.
-      const end = new Date();
-      const start = new Date();
-      start.setMonth(start.getMonth() - 3);
-      setPeriodEnd(end.toISOString().split("T")[0]);
-      setPeriodStart(start.toISOString().split("T")[0]);
+      // Default period: the last 3 months. Keep a period a restored draft
+      // already picked — only fill in when nothing is set yet.
+      setPeriodEnd((prev) => prev || periodDefault.end);
+      setPeriodStart((prev) => prev || periodDefault.start);
     };
 
     void initData();
 
     return () => window.removeEventListener("resize", updateViewport);
+    // periodDefault never changes (useState initial value).
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   // Re-fetch whenever the period changes, so the report only ever contains
@@ -242,6 +305,7 @@ export default function ReportGenerator() {
           ? "Submitted for approval. An owner or admin will review it before it publishes."
           : "Report saved as a draft.",
       );
+      clearDraft();
       router.push("/dashboard/reports");
     }
     setSaving(false);
@@ -263,6 +327,16 @@ export default function ReportGenerator() {
           Compile and generate official formatted PDF reports for the FUTA Works Department.
         </p>
       </div>
+
+      {pendingDraft && (
+        <div className="mb-8">
+          <DraftResumeBanner
+            savedAt={pendingDraft.savedAt}
+            onResume={resumeSavedDraft}
+            onDiscard={discardDraft}
+          />
+        </div>
+      )}
 
       <div className="grid grid-cols-1 lg:grid-cols-4 gap-8">
 
