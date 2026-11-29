@@ -22,14 +22,18 @@ CREATE TABLE IF NOT EXISTS campus_zones (
 
 -- Seed Campus Zones
 INSERT INTO campus_zones (name, description, zone_area_factor) VALUES
-  ('Hostel Zone A', 'Includes main student residential blocks A-C', 3),
-  ('Hostel Zone B', 'Includes student residential blocks D-F', 3),
-  ('Academic Block', 'Main lecture theaters and faculty buildings', 5),
-  ('Admin Complex', 'Senate building and administrative offices', 2),
-  ('Sports Complex', 'University stadium and indoor sports halls', 4),
-  ('Main Gate Road', 'Entrance avenue and immediate vicinity', 2),
-  ('Workshop Area', 'Engineering workshops and laboratories', 3),
-  ('Staff Quarters', 'University staff residential area', 4)
+  ('North Gate & Obanla Entrance', 'North Gate on the Akure–Owo Expressway (A122), the entrance roundabout, shuttle/tricycle park and gate security post.', 2),
+  ('Obanla Academic Core — Schools & Library', 'School buildings for SOC, SLS, SPS, SEMS, SET, SESE, SIMME, SAAT, SLIT and SBMS/CHS, the (former SEET) Engineering building, Albert Ilemobade Library, SAAT/SEET libraries, DRC/CRC and the Engineering Central Workshop.', 5),
+  ('Lecture Theatres & Auditoria', 'LT1, LT2, 2-in-1 and 3-in-1 Lecture Theatres, FBN and ETF Lecture Theatres, 1000-Seater Theatre, SOC Lecture Theatre, T.I. Francis Auditorium, Obafemi Awolowo Auditorium (2,500) and Hilltop Auditorium / CCE halls.', 3),
+  ('Senate & Administration — Obanla', 'Senate Building and New Senate Building, Student Affairs Division (behind T.I. Francis Auditorium) and central admin offices around the roundabout.', 2),
+  ('Obanla Student Residential — Malu Road Halls', 'Jibowu Hall (+ Annexes 1–3), Jadesola, Adeniyi, Adeboye, Awosika, FUTASCOOP, Abiola and Oba Adesida halls along Malu Road.', 3),
+  ('Obakekere — South Gate / Mini Campus', 'South Gate, Akindeko Hall and Bisi Balogun Postgraduate Hall, Junior Staff Quarters, Works Section, staff primary/secondary schools, Great Hall, Printing Press, Physics/Chemistry/Microbiology and FAT/EWM/CSP labs, Agricultural/Mechanical/FWT workshops and the old (closed) Health Centre.', 3),
+  ('Sports Complex', 'FUTA Sports Complex: Main Pitch (stadium + running track), Mini Pitch, basketball, volleyball, tennis, handball and table-tennis courts, Indoor Sport House and the Gym, opposite the Obafemi Awolowo Auditorium.', 4),
+  ('Student Life & Commercial — SUB / Aluta Market', 'Student Union Building (SUB), Aluta Market, banks and ATMs (Wema, FirstBank, GTBank, UBA, Zenith), University Bookshop, FUTA Bakery, printing shops and food outlets.', 3),
+  ('Staff Quarters — Obanla (Senior)', 'Senior Staff Quarters off Staff Quarters Road, Obanla (Junior Staff Quarters are in the Obakekere zone).', 4),
+  ('Health Centre & Worship', 'New FUTA Clinic on Malu/Oduduwa Road, Chapel of Faith (opposite CRC, Obanla) and FUTA Central Mosque (Obanla), plus LT2 Mosque.', 3),
+  ('Teaching & Research Farm, Botanical Garden & Wildlife Park', 'SAAT Teaching and Research Farm (crops, fish farm, cattle ranch, poultry, feed mill, greenhouses), Botanical Garden / Akure Tech Hub, Prof. T.A. Afolayan Wildlife Park and the CRET solar plant, between Obanla and Obakekere.', 2),
+  ('West Gate & Apatapiti Access', 'West Gate and its approach road toward Apatapiti.', 2);
 ON CONFLICT (name) DO NOTHING;
 
 

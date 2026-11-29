@@ -6,7 +6,7 @@
  * Matching is deliberately simple and transparent. Within the same
  * category and zone, a match needs the same defect type or a similar title.
  * A similar title (word-overlap >= 0.25) ALSO matches across categories:
- * a reporter who files "Cracked walkway slab near Academic Block" under
+ * a reporter who files "Cracked walkway slab near the Obanla academic core" under
  * Structures should still be warned about the identical open report under
  * Walkways. Title similarity is word-overlap (Jaccard) over normalised
  * words, ignoring short filler words.

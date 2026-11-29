@@ -212,7 +212,7 @@ export default function CampusZonesPage() {
                 type="text"
                 value={name}
                 onChange={(e) => setName(e.target.value)}
-                placeholder="e.g. Hostel Zone C"
+                placeholder="e.g. North Gate & Obanla Entrance"
                 maxLength={120}
                 className="mt-1 w-full rounded-lg border border-borderDark bg-surfaceStrong p-3 text-sm font-normal text-textDefault focus:border-primary focus:outline-none"
               />
