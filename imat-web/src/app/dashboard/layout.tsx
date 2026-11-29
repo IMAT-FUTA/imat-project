@@ -42,7 +42,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
   const [profile, setProfile] = useState<UserProfile | null>(null);
   const [loading, setLoading] = useState(true);
   const [menuOpen, setMenuOpen] = useState(false);
-  const [pendingCounts, setPendingCounts] = useState({ news: 0, evidence: 0, wiki: 0 });
+  const [pendingCounts, setPendingCounts] = useState({ news: 0, evidence: 0, wiki: 0, reports: 0 });
   const router = useRouter();
   const supabase = useMemo(() => createSupabaseClient(), []);
   const pathname = usePathname();
@@ -102,18 +102,19 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
   // Refetched on navigation (the layout persists across dashboard pages).
   useEffect(() => {
     if (!profile || !canApproveContent(profile.role)) {
-      setPendingCounts({ news: 0, evidence: 0, wiki: 0 });
+      setPendingCounts({ news: 0, evidence: 0, wiki: 0, reports: 0 });
       return;
     }
     let cancelled = false;
     const loadCounts = async () => {
-      const [news, evidence, wiki] = await Promise.all([
+      const [news, evidence, wiki, reports] = await Promise.all([
         supabase.from("announcements").select("id", { count: "exact", head: true }).eq("status", "pending_approval"),
         supabase.from("evidence_gallery").select("id", { count: "exact", head: true }).eq("status", "pending_approval"),
         supabase.from("wiki_pages").select("id", { count: "exact", head: true }).eq("status", "pending_approval"),
+        supabase.from("reports").select("id", { count: "exact", head: true }).eq("status", "pending_approval"),
       ]);
       if (!cancelled) {
-        setPendingCounts({ news: news.count ?? 0, evidence: evidence.count ?? 0, wiki: wiki.count ?? 0 });
+        setPendingCounts({ news: news.count ?? 0, evidence: evidence.count ?? 0, wiki: wiki.count ?? 0, reports: reports.count ?? 0 });
       }
     };
     void loadCounts();
@@ -164,7 +165,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
     // get a count badge for items waiting on them.
     ...(isMemberAuthor(profile?.role) ? [{ href: "/dashboard/news", label: "Newsroom Manager", icon: Megaphone, classes: "text-slate-300 hover:bg-white/5 hover:text-white", badge: pendingCounts.news }] : []),
     ...(isMemberAuthor(profile?.role) ? [{ href: "/dashboard/evidence", label: "Evidence Gallery", icon: FileText, classes: "text-slate-300 hover:bg-white/5 hover:text-white", badge: pendingCounts.evidence }] : []),
-    ...(canApproveContent(profile?.role) ? [{ href: "/dashboard/approvals", label: "Approvals", icon: ClipboardCheck, classes: "text-slate-300 hover:bg-white/5 hover:text-white", badge: pendingCounts.news + pendingCounts.evidence + pendingCounts.wiki }] : []),
+    ...(canApproveContent(profile?.role) ? [{ href: "/dashboard/approvals", label: "Approvals", icon: ClipboardCheck, classes: "text-slate-300 hover:bg-white/5 hover:text-white", badge: pendingCounts.news + pendingCounts.evidence + pendingCounts.wiki + pendingCounts.reports }] : []),
     ...(canManageSocialLinks(profile?.role) ? [{ href: "/dashboard/social-links", label: "Social Links", icon: Share2, classes: "text-slate-300 hover:bg-white/5 hover:text-white" }] : []),
     { href: "/dashboard/directory", label: "Member Directory", icon: Users, classes: "text-slate-300 hover:bg-white/5 hover:text-white" },
     { href: "/dashboard/contact-messages", label: "Contact Inbox", icon: Mail, classes: "text-slate-300 hover:bg-white/5 hover:text-white" },
