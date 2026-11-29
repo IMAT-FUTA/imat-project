@@ -3,7 +3,7 @@
 import { useEffect, useRef } from "react";
 import L from "leaflet";
 import "leaflet/dist/leaflet.css";
-import { CAMPUS_CENTER, CAMPUS_ZOOM, MAP_STATUS_LABEL, STATUS_PIN_COLOR } from "@/lib/mapPins";
+import { CAMPUS_CENTER, CAMPUS_ZOOM, MAP_STATUS_LABEL, STATUS_PIN_COLOR, spreadDuplicatePins } from "@/lib/mapPins";
 import { CAMPUS_LANDMARKS, locationSourceLabel } from "@/lib/landmarks";
 import { getStoredDirectionsChoice, requestDirections } from "@/lib/directions";
 
@@ -28,7 +28,7 @@ export type MapFocus = {
   nonce: number;
 };
 
-function escapeHtml(value: string): string {
+export function escapeHtml(value: string): string {
   return value
     .replace(/&/g, "&amp;")
     .replace(/</g, "&lt;")
@@ -110,6 +110,16 @@ export default function CampusMap({
   useEffect(() => {
     if (!containerRef.current || mapRef.current) return;
     const map = L.map(containerRef.current, { scrollWheelZoom: true }).setView(CAMPUS_CENTER, CAMPUS_ZOOM);
+    // Landmarks live in their own pane BELOW the marker pane (z 600), so
+    // teal diamonds can never cover the defect pins that share their spot.
+    // That was the first-paint bug: diamonds are added after the pins, so
+    // on first load they sat on top and the map read as all green/teal;
+    // a filter tap re-created the pins last (on top) and the real colours
+    // appeared. With this pane the pins are always above the diamonds,
+    // whatever order the effects run in.
+    map.createPane("imat-landmarks");
+    const landmarkPane = map.getPane("imat-landmarks");
+    if (landmarkPane) landmarkPane.style.zIndex = "590";
     L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
       maxZoom: 19,
       attribution:
@@ -153,7 +163,10 @@ export default function CampusMap({
     layer.clearLayers();
     defectMarkersRef.current.clear();
     const points: L.LatLngExpression[] = [];
-    for (const d of defects) {
+    // Exact-duplicate coordinates stack, hiding all but one pin (and its
+    // colour) — spread them onto a tiny ring so every pin is visible.
+    const placed = spreadDuplicatePins(defects);
+    for (const d of placed) {
       const marker = L.marker([d.location_lat, d.location_lng], { icon: pinIcon(d.status) });
       const label = MAP_STATUS_LABEL[d.status] ?? d.status;
       marker.bindPopup(
@@ -190,7 +203,10 @@ export default function CampusMap({
     landmarkMarkersRef.current.clear();
     if (!landmarksVisible) return;
     for (const landmark of CAMPUS_LANDMARKS) {
-      const marker = L.marker([landmark.lat, landmark.lng], { icon: landmarkIcon() });
+      const marker = L.marker([landmark.lat, landmark.lng], {
+        icon: landmarkIcon(),
+        pane: "imat-landmarks",
+      });
       marker.bindPopup(
         `<div style="min-width:200px">` +
           `<div style="font-weight:700;font-size:14px;line-height:1.3;margin-bottom:4px">${escapeHtml(landmark.name)}</div>` +

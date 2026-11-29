@@ -11,14 +11,23 @@ import { Breadcrumbs } from "@/components/layout/Breadcrumbs";
 import { publicStatusGroup } from "@/lib/defects";
 import { MAP_STATUSES, MAP_STATUS_LABEL, STATUS_PIN_COLOR } from "@/lib/mapPins";
 import { CAMPUS_LANDMARKS, zoneAnchor } from "@/lib/landmarks";
-import { FUTA_NAVIGATOR_URL } from "@/lib/directions";
+import MapSkeleton from "@/components/map/MapSkeleton";
 import type { MapDefect, MapFocus } from "@/components/map/CampusMap";
 
 const CampusMap = dynamic(() => import("@/components/map/CampusMap"), {
   ssr: false,
   loading: () => (
-    <div className="flex h-[420px] w-full items-center justify-center rounded-lg border border-soft bg-bg2 font-mono text-sm text-text3 sm:h-[520px]">
-      Loading map…
+    <div className="h-[420px] w-full sm:h-[520px]">
+      <MapSkeleton />
+    </div>
+  ),
+});
+
+const Campus3DMap = dynamic(() => import("@/components/map/Campus3DMap"), {
+  ssr: false,
+  loading: () => (
+    <div className="h-[420px] w-full sm:h-[520px]">
+      <MapSkeleton />
     </div>
   ),
 });
@@ -50,9 +59,6 @@ export default function CampusMapPage() {
   const [filterCategory, setFilterCategory] = useState("all");
   const [landmarksVisible, setLandmarksVisible] = useState(true);
   const [view, setView] = useState<"map" | "3d">("map");
-  const [embedFailed, setEmbedFailed] = useState(false);
-  const [embedLoaded, setEmbedLoaded] = useState(false);
-  const embedLoadedRef = useRef(false);
   const [searchQuery, setSearchQuery] = useState("");
   const [searchOpen, setSearchOpen] = useState(false);
   const [focus, setFocus] = useState<MapFocus | null>(null);
@@ -97,20 +103,6 @@ export default function CampusMapPage() {
     document.addEventListener("pointerdown", onPointerDown);
     return () => document.removeEventListener("pointerdown", onPointerDown);
   }, []);
-
-  // The 3D iframe's onError never fires for a blocked or stalled frame,
-  // so a load timeout is the fallback trigger: if the 3D map hasn't
-  // reported loaded within 12s of opening the tab, show our own fallback
-  // panel instead of leaving the browser's bare blocked message.
-  useEffect(() => {
-    if (view !== "3d" || embedFailed) return;
-    embedLoadedRef.current = false;
-    setEmbedLoaded(false);
-    const timer = window.setTimeout(() => {
-      if (!embedLoadedRef.current) setEmbedFailed(true);
-    }, 12000);
-    return () => window.clearTimeout(timer);
-  }, [view, embedFailed]);
 
   // Only defects with GPS coordinates can be pinned. The rest stay in the
   // issue tracker and are counted below so the gap is visible, not silent.
@@ -362,8 +354,8 @@ export default function CampusMapPage() {
       {view === "map" ? (
         <div className="overflow-hidden rounded-lg border border-soft">
           {loading ? (
-            <div className="flex h-[420px] w-full items-center justify-center bg-bg2 font-mono text-sm text-text3 sm:h-[520px]">
-              Loading map…
+            <div className="h-[420px] w-full sm:h-[520px]">
+              <MapSkeleton />
             </div>
           ) : (
             <CampusMap defects={visible} landmarksVisible={landmarksVisible} focus={focus} />
@@ -372,56 +364,12 @@ export default function CampusMapPage() {
       ) : (
         <div>
           <div className="overflow-hidden rounded-lg border border-soft">
-            {embedFailed ? (
-              <div className="flex h-[420px] w-full flex-col items-center justify-center gap-3 bg-bg2 p-6 text-center sm:h-[520px]">
-                <p className="font-bold text-textDefault">The 3D map didn&apos;t load here.</p>
-                <p className="max-w-md text-sm text-text2">
-                  Open it in a new tab instead — it shows the whole campus in 3D, with every
-                  building named and turn-by-turn directions.
-                </p>
-                <a
-                  href={FUTA_NAVIGATOR_URL}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="rounded-md bg-primary px-4 py-2 text-sm font-bold text-white"
-                >
-                  Open FUTA Navigator →
-                </a>
-                <button
-                  type="button"
-                  onClick={() => setEmbedFailed(false)}
-                  className="rounded-md border border-soft px-4 py-2 text-sm font-semibold text-text2 transition-colors hover:border-text3 hover:text-textDefault"
-                >
-                  Try again
-                </button>
-              </div>
-            ) : (
-              <div className="relative h-[420px] w-full sm:h-[520px]">
-                <iframe
-                  src={FUTA_NAVIGATOR_URL}
-                  title="FUTA Navigator — 3D campus map"
-                  allow="geolocation"
-                  loading="lazy"
-                  onLoad={() => {
-                    embedLoadedRef.current = true;
-                    setEmbedLoaded(true);
-                  }}
-                  onError={() => setEmbedFailed(true)}
-                  className="absolute inset-0 h-full w-full"
-                />
-                {!embedLoaded && (
-                  <div className="absolute inset-0 flex items-center justify-center bg-bg2 font-mono text-sm text-text3">
-                    Loading 3D map…
-                  </div>
-                )}
-              </div>
-            )}
+            <Campus3DMap defects={visible} landmarksVisible={landmarksVisible} />
           </div>
           <p className="mt-3 text-xs leading-relaxed text-text3">
-            3D map by AgbejoyeEzekiel · Map data © OpenStreetMap contributors.{" "}
-            <a href={FUTA_NAVIGATOR_URL} target="_blank" rel="noreferrer" className="font-semibold text-primary hover:underline">
-              Open FUTA Navigator in a new tab →
-            </a>
+            3D map · Map data © OpenStreetMap contributors · © OpenMapTiles · Tiles by
+            OpenFreeMap. The same reported defects as the 2D map, pinpointed on the campus in
+            3D.
           </p>
         </div>
       )}
