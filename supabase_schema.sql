@@ -288,9 +288,26 @@ CREATE TABLE IF NOT EXISTS defect_comments (
   is_hidden BOOLEAN NOT NULL DEFAULT false,
   is_public BOOLEAN NOT NULL DEFAULT false,
   body TEXT NOT NULL,
+  parent_comment_id UUID REFERENCES defect_comments(id) ON DELETE CASCADE,
   created_at TIMESTAMPTZ DEFAULT now(),
   updated_at TIMESTAMPTZ DEFAULT now()
 );
+
+-- Comment reactions (20261129_comment_reactions.sql): thumbs up / down on
+-- public comments. No RLS policies — all reads/writes go through
+-- service-role API routes.
+CREATE TABLE IF NOT EXISTS comment_reactions (
+  id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+  comment_id UUID NOT NULL REFERENCES defect_comments(id) ON DELETE CASCADE,
+  reactor_key TEXT NOT NULL,
+  reaction TEXT NOT NULL CHECK (reaction IN ('up', 'down')),
+  ip_hash TEXT,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  UNIQUE (comment_id, reactor_key)
+);
+
+CREATE INDEX IF NOT EXISTS comment_reactions_comment_idx
+  ON comment_reactions (comment_id);
 
 CREATE TABLE IF NOT EXISTS defect_follows (
   defect_id TEXT REFERENCES defects(id) ON DELETE CASCADE NOT NULL,
@@ -301,6 +318,8 @@ CREATE TABLE IF NOT EXISTS defect_follows (
 
 CREATE INDEX IF NOT EXISTS defect_comments_defect_created_idx
   ON defect_comments (defect_id, created_at);
+CREATE INDEX IF NOT EXISTS defect_comments_parent_idx
+  ON defect_comments (defect_id, parent_comment_id);
 CREATE INDEX IF NOT EXISTS defect_follows_user_idx
   ON defect_follows (user_id);
 
@@ -835,6 +854,7 @@ ALTER TABLE severity_criteria ENABLE ROW LEVEL SECURITY;
 ALTER TABLE defects ENABLE ROW LEVEL SECURITY;
 ALTER TABLE defect_history ENABLE ROW LEVEL SECURITY;
 ALTER TABLE defect_comments ENABLE ROW LEVEL SECURITY;
+ALTER TABLE comment_reactions ENABLE ROW LEVEL SECURITY;
 ALTER TABLE defect_follows ENABLE ROW LEVEL SECURITY;
 ALTER TABLE assessments ENABLE ROW LEVEL SECURITY;
 ALTER TABLE reports ENABLE ROW LEVEL SECURITY;

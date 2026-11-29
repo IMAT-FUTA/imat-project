@@ -15,6 +15,7 @@ import ConfirmDialog from "@/components/ui/ConfirmDialog";
 import RoleBadge from "@/components/RoleBadge";
 import Link from "next/link";
 import { sanitizeMultilineText } from "@/lib/inputSanitizer";
+import { chunkCommentBody } from "@/lib/commentChunks";
 import { severityBadgeText, severityLabel } from "@/lib/severity";
 import DirectionsButton from "@/components/directions/DirectionsButton";
 import { locationSourceLabel } from "@/lib/landmarks";
@@ -84,6 +85,7 @@ type CommentRow = {
   authorRole: string | null;
   isHidden: boolean;
   isPublic: boolean;
+  parentCommentId: string | null;
 };
 
 const OFFICER_ROLES = ["field_officer", "technical_officer", "works_dept", "admin", "owner"];
@@ -214,6 +216,10 @@ export default function DefectDetailsPage() {
   const [commentToDelete, setCommentToDelete] = useState<string | null>(null);
   const [deletingComment, setDeletingComment] = useState(false);
   const [hideBusyId, setHideBusyId] = useState<string | null>(null);
+  // Long bodies collapse to the first chunk; "Read more" reveals the
+  // next chunk, "Show less" collapses back. Per-comment, component
+  // state only.
+  const [visibleChunks, setVisibleChunks] = useState<Record<string, number>>({});
   const [following, setFollowing] = useState(false);
   const [followBusy, setFollowBusy] = useState(false);
 
@@ -261,7 +267,7 @@ export default function DefectDetailsPage() {
   const loadComments = async (supabase: ReturnType<typeof createSupabaseClient>) => {
     const { data } = await supabase
       .from("defect_comments")
-      .select("id, body, created_at, updated_at, author_id, author_name, is_hidden, is_public")
+      .select("id, body, created_at, updated_at, author_id, author_name, is_hidden, is_public, parent_comment_id")
       .eq("defect_id", defectId)
       .order("created_at", { ascending: true });
     const rows = (data ?? []) as Array<{
@@ -273,6 +279,7 @@ export default function DefectDetailsPage() {
       author_name: string | null;
       is_hidden: boolean;
       is_public: boolean;
+      parent_comment_id: string | null;
     }>;
     // Visitor comments have author_id null, so only look up real members.
     const authorIds = [...new Set(rows.map((r) => r.author_id).filter(Boolean))] as string[];
@@ -294,6 +301,7 @@ export default function DefectDetailsPage() {
         authorRole: r.author_id ? (authors[r.author_id]?.role ?? null) : null,
         isHidden: r.is_hidden,
         isPublic: r.is_public,
+        parentCommentId: r.parent_comment_id,
       })),
     );
   };
@@ -1170,6 +1178,9 @@ export default function DefectDetailsPage() {
                           {comments.map((c) => {
                             const canManageComment = viewerId === c.author_id || isAdminOrOwner(viewerRole);
                             const canHideComment = isMemberAuthor(viewerRole) && c.isPublic;
+                            const chunks = chunkCommentBody(c.body);
+                            const shown = Math.min(visibleChunks[c.id] ?? 1, chunks.length);
+                            const fullyShown = shown >= chunks.length;
                             return (
                               <div key={c.id} className={`rounded-lg border p-4 ${c.isHidden ? "border-warning/40 bg-warning/5" : "border-soft bg-bg"}`}>
                                 <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
@@ -1192,6 +1203,12 @@ export default function DefectDetailsPage() {
                                     {c.updated_at !== c.created_at ? " · edited" : ""}
                                   </span>
                                 </div>
+                                {c.parentCommentId && (
+                                  <p className="mb-1 text-xs font-semibold text-primary">
+                                    Replying to @
+                                    {comments.find((p) => p.id === c.parentCommentId)?.authorName ?? "…"}
+                                  </p>
+                                )}
                                 {editingCommentId === c.id ? (
                                   <div>
                                     <textarea
@@ -1221,7 +1238,23 @@ export default function DefectDetailsPage() {
                                   </div>
                                 ) : (
                                   <>
-                                    <p className="whitespace-pre-wrap text-sm leading-relaxed text-text2">{c.body}</p>
+                                    <p className="whitespace-pre-wrap text-sm leading-relaxed text-text2">
+                                      {chunks.slice(0, shown).join("")}
+                                    </p>
+                                    {chunks.length > 1 && (
+                                      <button
+                                        type="button"
+                                        onClick={() =>
+                                          setVisibleChunks((prev) => ({
+                                            ...prev,
+                                            [c.id]: fullyShown ? 1 : shown + 1,
+                                          }))
+                                        }
+                                        className="mt-1 text-xs font-bold text-primary transition-colors hover:text-primary/80"
+                                      >
+                                        {fullyShown ? "Show less" : "Read more"}
+                                      </button>
+                                    )}
                                     {(canManageComment || canHideComment) && (
                                       <div className="mt-2 flex gap-3">
                                         {viewerId === c.author_id && (
