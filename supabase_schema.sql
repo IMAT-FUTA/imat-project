@@ -461,6 +461,7 @@ CREATE TABLE IF NOT EXISTS volunteer_logs (
   hours NUMERIC(4,1) NOT NULL,
   description TEXT,
   verified_by UUID REFERENCES users(id),
+  verified_at TIMESTAMPTZ,
   created_at TIMESTAMPTZ DEFAULT now()
 );
 
@@ -916,6 +917,10 @@ CREATE POLICY "Members can update own volunteer logs" ON volunteer_logs FOR UPDA
   auth.uid() = member_id OR get_my_role() IN ('admin', 'owner')
 ) WITH CHECK (
   auth.uid() = member_id OR get_my_role() IN ('admin', 'owner')
+);
+DROP POLICY IF EXISTS "Members can delete own volunteer logs" ON volunteer_logs;
+CREATE POLICY "Members can delete own volunteer logs" ON volunteer_logs FOR DELETE USING (
+  auth.uid() = member_id
 );
 
 -- Announcements: Public if marked public AND published. Members view all.

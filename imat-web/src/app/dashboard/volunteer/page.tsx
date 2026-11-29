@@ -3,20 +3,50 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { createSupabaseClient } from "@/lib/supabase/client";
 import { toast } from "react-hot-toast";
-import { Clock, Loader2, Pencil, Trash2, Search, Check, X } from "lucide-react";
+import { Clock, Loader2, Pencil, Trash2, Search, Check, X, ShieldCheck, Trophy } from "lucide-react";
 import { Breadcrumbs } from "@/components/layout/Breadcrumbs";
 import ConfirmDialog from "@/components/ui/ConfirmDialog";
 import EmptyState from "@/components/ui/EmptyState";
+import FilterChips from "@/components/list/FilterChips";
+import { isAdminOrOwner } from "@/lib/access";
+import { toRoleLabel } from "@/lib/roleHierarchy";
 import { sanitizeMultilineText, sanitizePlainText, sanitizeNumericText } from "@/lib/inputSanitizer";
 
 type VolunteerLog = {
   id: string;
+  member_id: string;
   activity_date: string;
   activity_type: string;
   hours: number;
   description: string | null;
   verified_by: string | null;
+  verified_at: string | null;
   created_at: string;
+};
+
+type LeaderboardRow = {
+  memberId: string;
+  name: string;
+  role: string;
+  verifiedHours: number;
+  totalHours: number;
+  verifiedEntries: number;
+  totalEntries: number;
+};
+
+type VolunteerStats = {
+  totals: {
+    totalHours: number;
+    verifiedHours: number;
+    pendingHours: number;
+    totalEntries: number;
+    verifiedEntries: number;
+    memberCount: number;
+  };
+  leaderboard: LeaderboardRow[];
+  byActivity: { activity: string; hours: number; verifiedHours: number; entries: number }[];
+  byRole: { role: string; verifiedHours: number; totalHours: number; memberCount: number }[];
+  verifiers: Record<string, string>;
 };
 
 function todayLocal(): string {
@@ -64,6 +94,15 @@ export default function VolunteerHoursPage() {
   const [editHours, setEditHours] = useState("");
   const [editDescription, setEditDescription] = useState("");
   const [editSaving, setEditSaving] = useState(false);
+  const [viewerRole, setViewerRole] = useState<string | null>(null);
+  const [allLogs, setAllLogs] = useState<VolunteerLog[]>([]);
+  const [memberNames, setMemberNames] = useState<Record<string, { name: string; role: string }>>({});
+  const [reviewFilter, setReviewFilter] = useState("all");
+  const [reviewQuery, setReviewQuery] = useState("");
+  const [stats, setStats] = useState<VolunteerStats | null>(null);
+  const [verifyingId, setVerifyingId] = useState<string | null>(null);
+
+  const isAdmin = isAdminOrOwner(viewerRole);
 
   const loadLogs = useCallback(async () => {
     const {
@@ -75,9 +114,17 @@ export default function VolunteerHoursPage() {
     }
     setUserId(session.user.id);
 
+    const { data: profile } = await supabase
+      .from("users")
+      .select("role")
+      .eq("id", session.user.id)
+      .single();
+    const role = profile?.role ?? null;
+    setViewerRole(role);
+
     const { data, error } = await supabase
       .from("volunteer_logs")
-      .select("id, activity_date, activity_type, hours, description, verified_by, created_at")
+      .select("id, member_id, activity_date, activity_type, hours, description, verified_by, verified_at, created_at")
       .eq("member_id", session.user.id)
       .order("activity_date", { ascending: false })
       .order("created_at", { ascending: false });
@@ -88,6 +135,34 @@ export default function VolunteerHoursPage() {
       setLogs((data ?? []) as VolunteerLog[]);
     }
     setLoadingLogs(false);
+
+    // Leaderboard + totals for everyone (aggregates only, no log detail).
+    try {
+      const res = await fetch("/api/volunteer-logs/stats");
+      if (res.ok) setStats((await res.json()) as VolunteerStats);
+    } catch {
+      // Stats are a bonus section; the page works without them.
+    }
+
+    // Owners/admins review every member's logs. RLS already lets them
+    // read all rows; members only ever see their own.
+    if (isAdminOrOwner(role)) {
+      const { data: allData } = await supabase
+        .from("volunteer_logs")
+        .select("id, member_id, activity_date, activity_type, hours, description, verified_by, verified_at, created_at")
+        .order("activity_date", { ascending: false })
+        .order("created_at", { ascending: false });
+      setAllLogs((allData ?? []) as VolunteerLog[]);
+      const { data: members } = await supabase
+        .from("users")
+        .select("id, full_name, role")
+        .eq("status", "active");
+      const names: Record<string, { name: string; role: string }> = {};
+      for (const m of members ?? []) {
+        names[m.id] = { name: m.full_name, role: m.role };
+      }
+      setMemberNames(names);
+    }
   }, [supabase]);
 
   useEffect(() => {
@@ -215,6 +290,7 @@ export default function VolunteerHoursPage() {
         hours: Math.round(parsedHours * 10) / 10,
         description: safeDescription || null,
         verified_by: null,
+        verified_at: null,
       })
       .eq("id", log.id)
       .eq("member_id", userId);
@@ -242,6 +318,59 @@ export default function VolunteerHoursPage() {
       await loadLogs();
     }
     setDeleteId(null);
+  };
+
+  const handleVerify = async (log: VolunteerLog, action: "verify" | "unverify") => {
+    setVerifyingId(log.id);
+    try {
+      const res = await fetch(`/api/volunteer-logs/${log.id}/verify`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action }),
+      });
+      if (!res.ok) {
+        const body = (await res.json().catch(() => null)) as { error?: string } | null;
+        toast.error(body?.error ?? "Could not update that entry.");
+      } else {
+        toast.success(action === "verify" ? "Entry verified." : "Verification removed — entry is pending again.");
+        await loadLogs();
+      }
+    } catch {
+      toast.error("Could not update that entry.");
+    } finally {
+      setVerifyingId(null);
+    }
+  };
+
+  const reviewedLogs = useMemo(() => {
+    const q = reviewQuery.trim().toLowerCase();
+    return allLogs.filter((log) => {
+      if (reviewFilter === "pending" && log.verified_by) return false;
+      if (reviewFilter === "verified" && !log.verified_by) return false;
+      if (!q) return true;
+      const member = memberNames[log.member_id];
+      return (
+        log.activity_type.toLowerCase().includes(q) ||
+        (log.description ?? "").toLowerCase().includes(q) ||
+        (member?.name ?? "").toLowerCase().includes(q)
+      );
+    });
+  }, [allLogs, reviewFilter, reviewQuery, memberNames]);
+
+  const reviewCounts = useMemo(
+    () => ({
+      all: allLogs.length,
+      pending: allLogs.filter((log) => !log.verified_by).length,
+      verified: allLogs.filter((log) => log.verified_by).length,
+    }),
+    [allLogs]
+  );
+
+  const formatVerifiedAt = (value: string | null) => {
+    if (!value) return "";
+    const parsed = new Date(value);
+    if (Number.isNaN(parsed.getTime())) return "";
+    return parsed.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
   };
 
   return (
@@ -330,6 +459,68 @@ export default function VolunteerHoursPage() {
           {saving ? <span className="animate-pulse">Saving hours...</span> : "Log Volunteer Hours"}
         </button>
       </form>
+
+      {stats && stats.totals.totalEntries > 0 && (
+        <section className="mt-10">
+          <div className="mb-4 flex flex-wrap items-end justify-between gap-3">
+            <h2 className="flex items-center gap-2 text-xl font-bold text-textDefault">
+              <Trophy size={20} className="text-primary" /> Leaderboard
+            </h2>
+            <p className="text-sm text-text2">
+              <span className="font-bold text-textDefault">{stats.totals.verifiedHours.toFixed(1)}h verified</span>
+              {" of "}
+              {stats.totals.totalHours.toFixed(1)}h across {stats.totals.memberCount} {stats.totals.memberCount === 1 ? "member" : "members"}
+            </p>
+          </div>
+          <div className="grid gap-4 md:grid-cols-2">
+            <div className="glass-panel rounded-xl p-4">
+              <h3 className="mb-3 text-sm font-bold uppercase tracking-wider text-text3">Top contributors · verified hours</h3>
+              <ol className="space-y-2">
+                {stats.leaderboard.slice(0, 5).map((row, i) => (
+                  <li key={row.memberId} className="flex items-center gap-3 text-sm">
+                    <span className="w-6 shrink-0 text-center font-mono font-bold text-text3">{i + 1}</span>
+                    <span className="min-w-0 flex-1 truncate font-semibold text-textDefault">{row.name}</span>
+                    <span className="shrink-0 text-xs text-text3">{toRoleLabel(row.role)}</span>
+                    <span className="shrink-0 font-bold text-textDefault">
+                      {row.verifiedHours.toFixed(1)}h <span className="font-normal text-text3">/ {row.totalHours.toFixed(1)}h</span>
+                    </span>
+                  </li>
+                ))}
+              </ol>
+            </div>
+            <div className="space-y-4">
+              <div className="glass-panel rounded-xl p-4">
+                <h3 className="mb-3 text-sm font-bold uppercase tracking-wider text-text3">By activity</h3>
+                <ul className="space-y-2">
+                  {stats.byActivity.slice(0, 5).map((row) => (
+                    <li key={row.activity} className="flex items-center justify-between gap-3 text-sm">
+                      <span className="min-w-0 truncate text-text2">{row.activity}</span>
+                      <span className="shrink-0 font-semibold text-textDefault">
+                        {row.hours.toFixed(1)}h <span className="font-normal text-text3">({row.verifiedHours.toFixed(1)}h verified)</span>
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+              <div className="glass-panel rounded-xl p-4">
+                <h3 className="mb-3 text-sm font-bold uppercase tracking-wider text-text3">By role</h3>
+                <ul className="space-y-2">
+                  {stats.byRole.slice(0, 5).map((row) => (
+                    <li key={row.role} className="flex items-center justify-between gap-3 text-sm">
+                      <span className="min-w-0 truncate text-text2">
+                        {row.role} · {row.memberCount} {row.memberCount === 1 ? "member" : "members"}
+                      </span>
+                      <span className="shrink-0 font-semibold text-textDefault">
+                        {row.totalHours.toFixed(1)}h <span className="font-normal text-text3">({row.verifiedHours.toFixed(1)}h verified)</span>
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            </div>
+          </div>
+        </section>
+      )}
 
       <div className="mt-10">
         <div className="mb-4 flex flex-wrap items-end justify-between gap-3">
@@ -439,6 +630,12 @@ export default function VolunteerHoursPage() {
                           {log.description ? (
                             <p className="mt-2 text-sm text-text2 break-words whitespace-pre-wrap">{log.description}</p>
                           ) : null}
+                          {log.verified_by && (
+                            <p className="mt-2 text-xs text-text3">
+                              Verified by {stats?.verifiers[log.verified_by] ?? "an admin"}
+                              {formatVerifiedAt(log.verified_at) ? ` · ${formatVerifiedAt(log.verified_at)}` : ""}
+                            </p>
+                          )}
                           <div className="mt-3 flex gap-2 border-t border-soft pt-3">
                             <button type="button" onClick={() => startEditing(log)} className="inline-flex items-center gap-1 rounded-lg border border-soft px-3 py-1.5 text-xs font-semibold text-text2 hover:border-primary hover:text-primary">
                               <Pencil size={12} /> Edit
@@ -457,6 +654,126 @@ export default function VolunteerHoursPage() {
           </div>
         )}
       </div>
+
+      {isAdmin && (
+        <section className="mt-10">
+          <div className="mb-4 flex flex-wrap items-end justify-between gap-3">
+            <h2 className="flex items-center gap-2 text-xl font-bold text-textDefault">
+              <ShieldCheck size={20} className="text-primary" /> Review all logs
+            </h2>
+            <p className="text-sm text-text2">
+              {reviewCounts.pending} pending · {reviewCounts.verified} verified
+            </p>
+          </div>
+
+          <div className="mb-4">
+            <FilterChips
+              chips={[
+                { id: "all", label: "All", count: reviewCounts.all },
+                { id: "pending", label: "Pending", count: reviewCounts.pending },
+                { id: "verified", label: "Verified", count: reviewCounts.verified },
+              ]}
+              activeId={reviewFilter}
+              onChange={setReviewFilter}
+              ariaLabel="Filter volunteer logs by verification status"
+            />
+          </div>
+
+          {allLogs.length > 0 && (
+            <div className="relative mb-4">
+              <Search size={16} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-text3" />
+              <input
+                type="search"
+                value={reviewQuery}
+                onChange={(e) => setReviewQuery(e.target.value)}
+                placeholder="Search by member, activity or description…"
+                aria-label="Search all volunteer entries"
+                className="w-full rounded-lg border border-soft bg-bg p-3 pl-9 text-textDefault placeholder-text3 focus:border-primary focus:outline-none"
+              />
+            </div>
+          )}
+
+          {loadingLogs ? (
+            <div className="glass-panel rounded-xl p-8 text-center text-text3">
+              <Loader2 size={20} className="mx-auto mb-3 animate-spin" />
+              Loading all logs...
+            </div>
+          ) : allLogs.length === 0 ? (
+            <EmptyState
+              title="No volunteer hours yet"
+              body="Nothing to review — entries will show up here once members log them."
+            />
+          ) : reviewedLogs.length === 0 ? (
+            <EmptyState title="No entries match" body="Try a different filter or word." />
+          ) : (
+            <ul className="space-y-3">
+              {reviewedLogs.map((log) => {
+                const member = memberNames[log.member_id];
+                const verifierName = log.verified_by
+                  ? (stats?.verifiers[log.verified_by] ?? memberNames[log.verified_by]?.name)
+                  : null;
+                return (
+                  <li key={log.id} className="glass-panel rounded-xl p-4">
+                    <div className="flex flex-wrap items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <p className="font-bold text-textDefault break-words">{log.activity_type}</p>
+                        <p className="mt-1 text-sm text-text2">
+                          {member?.name ?? "Unknown member"}
+                          {member ? ` · ${toRoleLabel(member.role)}` : ""} · {formatLogDate(log.activity_date)}
+                        </p>
+                        {log.verified_by && (
+                          <p className="mt-1 text-xs text-text3">
+                            Verified by {verifierName ?? "an admin"}
+                            {formatVerifiedAt(log.verified_at) ? ` · ${formatVerifiedAt(log.verified_at)}` : ""}
+                          </p>
+                        )}
+                      </div>
+                      <div className="flex items-center gap-2 shrink-0">
+                        <span className="rounded-full border border-soft bg-bg px-2.5 py-1 text-xs font-bold text-textDefault">
+                          {Number(log.hours).toFixed(1)}h
+                        </span>
+                        <span
+                          className={`rounded-full border px-2.5 py-1 text-[10px] font-mono uppercase tracking-wider ${
+                            log.verified_by
+                              ? "border-success/40 bg-success/10 text-success"
+                              : "border-soft bg-bg text-text3"
+                          }`}
+                        >
+                          {log.verified_by ? "Verified" : "Pending"}
+                        </span>
+                      </div>
+                    </div>
+                    {log.description ? (
+                      <p className="mt-2 text-sm text-text2 break-words whitespace-pre-wrap">{log.description}</p>
+                    ) : null}
+                    <div className="mt-3 flex gap-2 border-t border-soft pt-3">
+                      {log.verified_by ? (
+                        <button
+                          type="button"
+                          disabled={verifyingId === log.id}
+                          onClick={() => void handleVerify(log, "unverify")}
+                          className="inline-flex items-center gap-1 rounded-lg border border-soft px-3 py-1.5 text-xs font-semibold text-text2 hover:border-primary hover:text-primary disabled:opacity-50"
+                        >
+                          {verifyingId === log.id ? "Working…" : "Remove verification"}
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          disabled={verifyingId === log.id}
+                          onClick={() => void handleVerify(log, "verify")}
+                          className="inline-flex items-center gap-1 rounded-lg bg-primary px-3 py-1.5 text-xs font-bold text-white hover:brightness-110 disabled:opacity-50"
+                        >
+                          <ShieldCheck size={12} /> {verifyingId === log.id ? "Verifying…" : "Verify"}
+                        </button>
+                      )}
+                    </div>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+        </section>
+      )}
 
       <ConfirmDialog
         open={deleteId !== null}

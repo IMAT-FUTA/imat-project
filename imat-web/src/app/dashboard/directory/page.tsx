@@ -284,7 +284,11 @@ export default function MemberDirectoryPage() {
           <div className="col-span-full p-12 text-center text-text3 font-mono">Loading active personnel...</div>
         ) : filteredMembers.length === 0 ? (
           <div className="col-span-full empty-state">
-            <p>No active members matched your search.</p>
+            <p>
+              {activeStatus === "all"
+                ? "No members matched your search."
+                : `No ${(STATUS_LABELS[activeStatus] ?? activeStatus).toLowerCase()} members matched your search.`}
+            </p>
             {search ? (
               <button
                 type="button"
