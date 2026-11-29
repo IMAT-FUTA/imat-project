@@ -128,6 +128,7 @@ export function Footer() {
             <li><Link href="/search" className="text-text2 transition-all hover:text-accent">Search</Link></li>
             <li><Link href="/report" className="text-text2 transition-all hover:text-accent">Quick Report</Link></li>
             <li><Link href="/faq" className="text-text2 transition-all hover:text-accent">FAQ</Link></li>
+            <li><Link href="/portal" className="text-text2 transition-all hover:text-accent">Portal</Link></li>
             <li><Link href="/dashboard" className="text-text2 transition-all hover:text-accent">Member Portal</Link></li>
           </ul>
         </div>
