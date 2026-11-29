@@ -12,6 +12,7 @@ import ConfirmDialog from "@/components/ui/ConfirmDialog";
 import DraftResumeBanner from "@/components/ui/DraftResumeBanner";
 import { useFormDraft } from "@/lib/drafts";
 import { useListUrlState } from "@/lib/useListUrlState";
+import { DashboardListSkeleton } from "@/components/ui/skeleton";
 
 // Autosave draft (retention audit TOP 5 #2): a reviewer's role + notes are
 // saved per application as typed and offered back with a Resume banner —
@@ -84,7 +85,7 @@ type Application = {
 
 export default function ApplicationsPage() {
   return (
-    <Suspense fallback={<div className="p-12 text-center text-text3 font-mono">Loading applications...</div>}>
+    <Suspense fallback={<DashboardListSkeleton />}>
       <ApplicationsContent />
     </Suspense>
   );
@@ -428,12 +429,7 @@ function ApplicationsContent() {
     });
 
   if (loading) {
-    return (
-      <div className="mx-auto max-w-6xl animate-in fade-in duration-500 px-4 py-6 sm:px-6">
-        <Breadcrumbs className="mb-8" />
-        <div className="p-12 text-center text-text3 font-mono">Loading applications...</div>
-      </div>
-    );
+    return <DashboardListSkeleton />;
   }
 
   return (

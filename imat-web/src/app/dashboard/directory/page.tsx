@@ -13,6 +13,7 @@ import ConfirmDialog from "@/components/ui/ConfirmDialog";
 import RoleBadge from "@/components/RoleBadge";
 import FilterChips from "@/components/list/FilterChips";
 import { useListUrlState } from "@/lib/useListUrlState";
+import { DashboardListSkeleton } from "@/components/ui/skeleton";
 
 type Member = {
   id: string;
@@ -67,7 +68,7 @@ const ROLE_OPTIONS = [
 
 export default function MemberDirectoryPage() {
   return (
-    <Suspense fallback={<div className="p-12 text-center text-text3 font-mono">Loading active personnel...</div>}>
+    <Suspense fallback={<DashboardListSkeleton />}>
       <MemberDirectoryContent />
     </Suspense>
   );

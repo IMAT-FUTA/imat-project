@@ -4,13 +4,14 @@ import { ChangeEvent, useEffect, useMemo, useState } from "react";
 import optimizeCloudinaryUrl from "@/lib/cloudinary";
 import Image from "next/image";
 import { createSupabaseClient } from "@/lib/supabase/client";
-import { Loader2, Trash2, Upload, Edit2, Check, X } from "lucide-react";
+import { Trash2, Upload, Edit2, Check, X } from "lucide-react";
 import { toast } from "react-hot-toast";
 import { Breadcrumbs } from "@/components/layout/Breadcrumbs";
 import { sanitizePlainText, sanitizeNumericText } from "@/lib/inputSanitizer";
 import ConfirmDialog from "@/components/ui/ConfirmDialog";
 import RoleBadge from "@/components/RoleBadge";
 import { requestDataDeletion } from "./actions";
+import { FormSkeleton } from "@/components/ui/skeleton";
 
 type ProfileRow = {
   id: string;
@@ -318,12 +319,7 @@ export default function DashboardProfilePage() {
   };
 
   if (loading) {
-    return (
-      <div className="glass-panel rounded-xl p-8 text-center text-text3">
-        <Loader2 size={20} className="mx-auto mb-3 animate-spin" />
-        Loading profile...
-      </div>
-    );
+    return <FormSkeleton />;
   }
 
   if (!profile) {

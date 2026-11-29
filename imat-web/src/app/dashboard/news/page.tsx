@@ -11,6 +11,7 @@ import { publishDueBroadcasts } from "@/lib/announcements/scheduled";
 import { approveAnnouncement, cancelScheduledBroadcast, publishScheduledAnnouncementNow, rejectAnnouncement } from "./actions";
 import { Breadcrumbs } from "@/components/layout/Breadcrumbs";
 import NewsManagerList from "./NewsManagerList";
+import { SkListRows } from "@/components/ui/skeleton";
 import {
   ANNOUNCEMENT_MANAGER_SELECT,
   ANNOUNCEMENT_MANAGER_SELECT_WITH_PIN,
@@ -314,7 +315,7 @@ export default async function DashboardNewsPage() {
         </div>
       </div>
 
-      <Suspense fallback={<div className="p-12 text-center text-text3 font-mono">Loading broadcasts...</div>}>
+      <Suspense fallback={<SkListRows count={5} />}>
         <NewsManagerList
           items={announcements}
         isApprover={isApprover}

@@ -13,6 +13,7 @@ import { STATUS_LABEL,  boardCategory } from "@/lib/defects";
 import { daysOverdue, isOverdue, type SlaCriteria } from "@/lib/sla";
 import DirectionsButton from "@/components/directions/DirectionsButton";
 import { useListUrlState } from "@/lib/useListUrlState";
+import { DashboardListSkeleton, Sk, SkListRows } from "@/components/ui/skeleton";
 
 type DefectRecord = {
   id: string;
@@ -32,7 +33,7 @@ type DefectRecord = {
 
 export default function InternalDefectsLogPage() {
   return (
-    <Suspense fallback={<div className="p-12 text-center text-text3 font-mono">Loading secure database records...</div>}>
+    <Suspense fallback={<DashboardListSkeleton />}>
       <InternalDefectsLogContent />
     </Suspense>
   );
@@ -331,8 +332,12 @@ function InternalDefectsLogContent() {
           <tbody className="divide-y divide-borderDark/50 text-sm text-textDefault">
             {loading ? (
               <tr>
-                <td colSpan={8} className="p-12 text-center text-text3 font-mono">
-                  Loading secure database records...
+                <td colSpan={8} className="p-4">
+                  <div className="space-y-3" aria-hidden="true">
+                    {Array.from({ length: 5 }).map((_, i) => (
+                      <Sk key={i} className="h-10 w-full" />
+                    ))}
+                  </div>
                 </td>
               </tr>
             ) : filteredDefects.length === 0 ? (
@@ -408,9 +413,7 @@ function InternalDefectsLogContent() {
 
       <div className="space-y-4 md:hidden">
         {loading ? (
-          <div className="p-12 text-center text-text3 font-mono">
-            Loading secure database records...
-          </div>
+          <SkListRows count={4} />
         ) : filteredDefects.length === 0 ? (
           <div className="empty-state">No internal records found.</div>
         ) : (

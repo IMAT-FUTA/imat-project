@@ -3,6 +3,7 @@
 import { Suspense, useEffect, useMemo, useState } from "react";
 import { FolderKanban, Camera } from "lucide-react";
 import Link from "next/link";
+import { PublicListSkeleton } from "@/components/ui/skeleton";
 import { createSupabaseClient } from "@/lib/supabase/client";
 import EvidenceGalleryGrid, { type EvidenceGalleryItem } from "@/components/evidence/EvidenceGalleryGrid";
 import EvidenceFilterBar from "@/components/evidence/EvidenceFilterBar";
@@ -18,7 +19,7 @@ import { Breadcrumbs } from "@/components/layout/Breadcrumbs";
 
 export default function EvidencePage() {
   return (
-    <Suspense fallback={<div className="p-12 text-center text-text3 font-mono">Loading evidence...</div>}>
+    <Suspense fallback={<PublicListSkeleton variant="cards" />}>
       <EvidenceContent />
     </Suspense>
   );

@@ -4,6 +4,7 @@ import { Mail } from "lucide-react";
 import { createSupabaseClient } from "@/lib/supabase/server";
 import { Breadcrumbs } from "@/components/layout/Breadcrumbs";
 import ContactMessagesList, { type ContactMessageRow } from "./ContactMessagesList";
+import { SkListRows } from "@/components/ui/skeleton";
 
 export const dynamic = "force-dynamic";
 
@@ -93,7 +94,7 @@ export default async function DashboardContactMessagesPage() {
           Could not load contact messages. Please try again later.
         </div>
       ) : (
-        <Suspense fallback={<div className="p-12 text-center text-text3 font-mono">Loading messages...</div>}>
+        <Suspense fallback={<SkListRows count={5} />}>
           <ContactMessagesList messages={messages} isOwner={isOwner} canReply={canReply} />
         </Suspense>
       )}

@@ -7,6 +7,7 @@ import { canModerateActivity } from "@/lib/access";
 import ActivityTimelineClient, { type EntityLink } from "./ActivityTimelineClient";
 import Link from "next/link";
 import { Breadcrumbs } from "@/components/layout/Breadcrumbs";
+import { SkListRows } from "@/components/ui/skeleton";
 
 export const dynamic = "force-dynamic";
 
@@ -163,7 +164,7 @@ export default async function ActivityPage({
         </div>
       ) : (
         <>
-          <Suspense fallback={<div className="p-12 text-center text-text3 font-mono">Loading activity...</div>}>
+          <Suspense fallback={<SkListRows count={6} />}>
             <ActivityTimelineClient
               logs={logs}
               entityLinks={entityLinks}

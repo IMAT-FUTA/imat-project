@@ -1,10 +1,6 @@
-import { Loader2 } from "lucide-react";
+import { DashboardListSkeleton } from "@/components/ui/skeleton";
 
+/** Loading skeleton shaped like this page — shown while the route loads. */
 export default function Loading() {
-  return (
-    <div className="flex flex-col items-center justify-center gap-3 py-20 text-center">
-      <Loader2 className="animate-spin text-primary" size={32} />
-      <p className="text-sm text-text3">Loading…</p>
-    </div>
-  );
+  return <DashboardListSkeleton />;
 }

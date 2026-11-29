@@ -16,6 +16,7 @@ import { markdownToPlainText } from "@/lib/markdown";
 import { Breadcrumbs } from "@/components/layout/Breadcrumbs";
 import { useListUrlState } from "@/lib/useListUrlState";
 import { motion } from "framer-motion";
+import { PublicListSkeleton, SkListRows } from "@/components/ui/skeleton";
 import { sectionReveal } from "@/lib/animations";
 
 type Defect = {
@@ -32,7 +33,7 @@ type Defect = {
 
 export default function IssuesTrackerPage() {
   return (
-    <Suspense fallback={<div className="p-12 text-center text-text3 font-mono">Loading reports...</div>}>
+    <Suspense fallback={<PublicListSkeleton variant="rows" />}>
       <IssuesTrackerContent />
     </Suspense>
   );
@@ -273,7 +274,7 @@ function IssuesTrackerContent() {
         {/* Desktop: table. Phones: stacked cards with a photo thumbnail —
             tapping a card opens the public defect detail view. */}
         {loading ? (
-          <div className="p-12 text-center text-text3 font-mono">Loading reports...</div>
+          <SkListRows count={6} withImage />
         ) : filteredDefects.length === 0 ? (
           <EmptyState
             icon={SearchX}

@@ -18,13 +18,15 @@ import { useFormDraft } from "@/lib/drafts";
 import { DEFECT_CATEGORIES, DEFECT_TYPES } from "@/lib/defectOptions";
 import { findSimilarDefects, type SimilarCandidate, type SimilarMatch } from "@/lib/defects/findSimilar";
 import type { PickedLocation } from "@/components/map/LocationPicker";
+import { FormSkeleton } from "@/components/ui/skeleton";
+import MapSkeleton from "@/components/map/MapSkeleton";
 
 // Leaflet needs the browser — the picker is loaded client-only.
 const LocationPicker = dynamic(() => import("@/components/map/LocationPicker"), {
   ssr: false,
   loading: () => (
-    <div className="flex h-[300px] w-full items-center justify-center rounded-lg border border-soft bg-bg2 font-mono text-sm text-text3">
-      Loading map…
+    <div className="h-[300px] w-full overflow-hidden rounded-lg border border-soft">
+      <MapSkeleton />
     </div>
   ),
 });
@@ -337,12 +339,7 @@ export default function NewAssessmentPage() {
   };
 
   if (!roleChecked) {
-    return (
-      <div className="mx-auto max-w-4xl animate-in fade-in duration-500 px-4 pb-20 sm:px-6">
-        <Breadcrumbs className="mb-8" />
-        <p className="text-center text-text3">Loading…</p>
-      </div>
-    );
+    return <FormSkeleton />;
   }
 
   if (!allowed) {

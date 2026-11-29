@@ -22,6 +22,7 @@ import { DEFECT_TYPES, DEFECT_CATEGORIES } from "@/lib/defectOptions";
 import { boardCategory } from "@/lib/defects";
 import { canAssessDefect, canEditDefect, canReassignDefect, canUpdateDefectStatus, isAdminOrOwner } from "@/lib/access";
 import DefectTimeline, { type TimelineEntry } from "@/components/defects/DefectTimeline";
+import { DetailSkeleton } from "@/components/ui/skeleton";
 import {
   addAssessment,
   addDefectPhotos,
@@ -281,12 +282,7 @@ export default function DefectDetailsPage() {
   }, [defectId]);
 
   if (loading) {
-    return (
-      <div className="mx-auto max-w-4xl px-4 pb-20 sm:px-6">
-        <Breadcrumbs className="mb-8" />
-        <p className="p-12 text-center text-text3">Loading defect…</p>
-      </div>
-    );
+    return <DetailSkeleton />;
   }
 
   const canChangeStatus = canUpdateDefectStatus(viewerRole);

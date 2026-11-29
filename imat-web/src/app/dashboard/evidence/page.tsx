@@ -6,7 +6,7 @@ import { createSupabaseClient } from "@/lib/supabase/client";
 import { canApproveContent, canEditEvidenceGallery, isMemberAuthor } from "@/lib/access";
 import { logActivityEvent } from "@/lib/activity/logEvent";
 import { toast } from "react-hot-toast";
-import { Check, Edit3, Loader2, Plus, Trash2, Upload } from "lucide-react";
+import { Check, Edit3, Plus, Trash2, Upload } from "lucide-react";
 import Link from "next/link";
 import Image from "next/image";
 import type { EvidenceGalleryItem } from "@/components/evidence/EvidenceGalleryGrid";
@@ -27,6 +27,7 @@ import { sanitizeMarkdown, sanitizePlainText, sanitizeUrl } from "@/lib/inputSan
 import DraftResumeBanner from "@/components/ui/DraftResumeBanner";
 import { useFormDraft } from "@/lib/drafts";
 import ReturnedBadge from "@/components/lastVisit/ReturnedBadge";
+import { DashboardListSkeleton } from "@/components/ui/skeleton";
 import { approveEvidence, rejectEvidence, submitEvidenceForApproval } from "./actions";
 import {
   EVIDENCE_UNLINKED_MESSAGE,
@@ -85,7 +86,7 @@ const emptyItem: ManagerEvidenceItem = {
 
 export default function DashboardEvidencePage() {
   return (
-    <Suspense fallback={<div className="p-12 text-center text-text3 font-mono">Loading evidence...</div>}>
+    <Suspense fallback={<DashboardListSkeleton />}>
       <DashboardEvidenceContent />
     </Suspense>
   );
@@ -501,12 +502,7 @@ function DashboardEvidenceContent() {
   };
 
   if (loading) {
-    return (
-      <div className="glass-panel rounded-xl p-8 text-center text-text3">
-        <Loader2 size={20} className="mx-auto mb-3 animate-spin" />
-        Loading evidence gallery...
-      </div>
-    );
+    return <DashboardListSkeleton />;
   }
 
   if (!role || !isMemberAuthor(role)) {
