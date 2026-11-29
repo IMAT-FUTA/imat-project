@@ -19,9 +19,16 @@ export type EvidenceGalleryItem = {
   before_caption?: string | null;
   after_caption?: string | null;
   sort_order?: number;
+  created_at?: string;
   is_active?: boolean;
   defect_id?: string | null;
-  defect?: { id: string; title: string; status?: string } | null;
+  defect?: {
+    id: string;
+    title: string;
+    status?: string;
+    campus_zone_id?: string | null;
+    zone_name?: string | null;
+  } | null;
 };
 
 type EvidenceGalleryGridProps = {

@@ -1,14 +1,21 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { FolderKanban, SlidersHorizontal, Camera } from "lucide-react";
+import { FolderKanban, Camera } from "lucide-react";
 import Link from "next/link";
 import { createSupabaseClient } from "@/lib/supabase/client";
 import EvidenceGalleryGrid, { type EvidenceGalleryItem } from "@/components/evidence/EvidenceGalleryGrid";
+import EvidenceFilterBar from "@/components/evidence/EvidenceFilterBar";
+import {
+  DEFAULT_EVIDENCE_FILTERS,
+  filterEvidenceItems,
+  sortEvidenceItems,
+  type EvidenceFilterState,
+} from "@/lib/evidenceFilters";
 import { Breadcrumbs } from "@/components/layout/Breadcrumbs";
 
 export default function EvidencePage() {
-  const [categoryFilter, setCategoryFilter] = useState("All");
+  const [filters, setFilters] = useState<EvidenceFilterState>(DEFAULT_EVIDENCE_FILTERS);
   const [items, setItems] = useState<EvidenceGalleryItem[]>([]);
   const [loading, setLoading] = useState(true);
 
@@ -17,7 +24,7 @@ export default function EvidencePage() {
       const supabase = createSupabaseClient();
       const { data } = await supabase
         .from("evidence_gallery")
-        .select("id, title, description, category, before_image_url, after_image_url, before_caption, after_caption, sort_order, is_active, defect_id")
+        .select("id, title, description, category, before_image_url, after_image_url, before_caption, after_caption, sort_order, created_at, is_active, defect_id")
         .eq("is_active", true)
         .eq("status", "published")
         .order("sort_order", { ascending: true })
@@ -28,9 +35,26 @@ export default function EvidencePage() {
       if (defectIds.length > 0) {
         const { data: defects } = await supabase
           .from("defects")
-          .select("id, title, status")
+          .select("id, title, status, campus_zone_id, campus_zones(name)")
           .in("id", defectIds);
-        const byId = new Map(((defects ?? []) as Array<{ id: string; title: string; status: string }>).map((d) => [d.id, d]));
+        const byId = new Map(
+          ((defects ?? []) as unknown as Array<{
+            id: string;
+            title: string;
+            status: string;
+            campus_zone_id: string | null;
+            campus_zones: { name: string } | null;
+          }>).map((d) => [
+            d.id,
+            {
+              id: d.id,
+              title: d.title,
+              status: d.status,
+              campus_zone_id: d.campus_zone_id,
+              zone_name: d.campus_zones?.name ?? null,
+            },
+          ]),
+        );
         for (const row of rows) {
           row.defect = row.defect_id ? byId.get(row.defect_id) ?? null : null;
         }
@@ -43,15 +67,27 @@ export default function EvidencePage() {
   }, []);
 
   const categories = useMemo(() => ["All", ...Array.from(new Set(items.map((item) => item.category)))], [items]);
-  const categoryCounts = useMemo(() => {
-    const counts: Record<string, number> = { All: items.length };
-    for (const item of items) counts[item.category] = (counts[item.category] ?? 0) + 1;
-    return counts;
+  const defectOptions = useMemo(() => {
+    const byId = new Map<string, { id: string; title: string }>();
+    for (const item of items) {
+      if (item.defect) byId.set(item.defect.id, { id: item.defect.id, title: item.defect.title });
+    }
+    return [...byId.values()].sort((a, b) => a.id.localeCompare(b.id));
+  }, [items]);
+  const zoneOptions = useMemo(() => {
+    const byId = new Map<string, { id: string; name: string }>();
+    for (const item of items) {
+      const zoneId = item.defect?.campus_zone_id;
+      const zoneName = item.defect?.zone_name;
+      if (zoneId && zoneName) byId.set(zoneId, { id: zoneId, name: zoneName });
+    }
+    return [...byId.values()].sort((a, b) => a.name.localeCompare(b.name));
   }, [items]);
 
-  const filteredItems = useMemo(() => {
-    return items.filter((item) => categoryFilter === "All" || item.category === categoryFilter);
-  }, [categoryFilter, items]);
+  const filteredItems = useMemo(
+    () => sortEvidenceItems(filterEvidenceItems(items, filters), filters.sort),
+    [filters, items],
+  );
 
   return (
     <div className="mx-auto flex min-h-screen max-w-6xl flex-col px-4 py-12 sm:px-6">
@@ -67,25 +103,14 @@ export default function EvidencePage() {
         </p>
       </div>
 
-      <div className="mb-8 flex flex-wrap items-center gap-3">
-        <span className="inline-flex items-center gap-2 font-mono text-xs uppercase tracking-wider text-text3">
-          <SlidersHorizontal size={14} /> Category
-        </span>
-        <select
-          value={categoryFilter}
-          onChange={(event) => setCategoryFilter(event.target.value)}
-          aria-label="Filter evidence by category"
-          className="rounded-lg border border-soft bg-bg2 px-3 py-2 text-sm text-textDefault focus:border-primary focus:outline-none"
-        >
-          {categories.map((category) => (
-            <option key={category} value={category}>
-              {category} ({categoryCounts[category] ?? 0})
-            </option>
-          ))}
-        </select>
-        <span className="text-sm text-text3">
-          {filteredItems.length} of {items.length} item{items.length === 1 ? "" : "s"}
-        </span>
+      <div className="mb-8">
+        <EvidenceFilterBar
+          filters={filters}
+          onChange={setFilters}
+          options={{ categories, defects: defectOptions, zones: zoneOptions }}
+          resultCount={filteredItems.length}
+          totalCount={items.length}
+        />
       </div>
 
       {loading ? (
@@ -106,11 +131,27 @@ export default function EvidencePage() {
       ) : filteredItems.length === 0 ? (
         <div className="empty-state">
           <Camera size={28} className="mx-auto mb-3 text-text3" />
-          <p className="font-bold text-textDefault">No evidence items have been published yet.</p>
-          <p className="mt-1">Nothing has been repaired and documented yet — see what is still open on the tracker.</p>
-          <Link href="/issues" className="btn btn-accent btn-sm mt-4">
-            Browse the issue tracker
-          </Link>
+          {items.length === 0 ? (
+            <>
+              <p className="font-bold text-textDefault">No evidence items have been published yet.</p>
+              <p className="mt-1">Nothing has been repaired and documented yet — see what is still open on the tracker.</p>
+              <Link href="/issues" className="btn btn-accent btn-sm mt-4">
+                Browse the issue tracker
+              </Link>
+            </>
+          ) : (
+            <>
+              <p className="font-bold text-textDefault">No evidence matches these filters.</p>
+              <p className="mt-1">Try a different search or clear the filters to see the full gallery.</p>
+              <button
+                type="button"
+                onClick={() => setFilters(DEFAULT_EVIDENCE_FILTERS)}
+                className="btn btn-accent btn-sm mt-4"
+              >
+                Clear filters
+              </button>
+            </>
+          )}
         </div>
       ) : (
         <EvidenceGalleryGrid items={filteredItems} mobileHorizontal={false} compact className="md:overflow-visible" />

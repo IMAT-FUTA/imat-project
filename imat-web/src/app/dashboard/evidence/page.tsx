@@ -10,6 +10,13 @@ import { Check, Edit3, Loader2, Plus, Trash2, Upload } from "lucide-react";
 import Link from "next/link";
 import Image from "next/image";
 import type { EvidenceGalleryItem } from "@/components/evidence/EvidenceGalleryGrid";
+import EvidenceFilterBar from "@/components/evidence/EvidenceFilterBar";
+import {
+  DEFAULT_EVIDENCE_FILTERS,
+  filterEvidenceItems,
+  sortEvidenceItems,
+  type EvidenceFilterState,
+} from "@/lib/evidenceFilters";
 import EmptyState from "@/components/ui/EmptyState";
 import optimizeCloudinaryUrl from "@/lib/cloudinary";
 import { Breadcrumbs } from "@/components/layout/Breadcrumbs";
@@ -26,7 +33,7 @@ type ManagerEvidenceItem = EvidenceGalleryItem & {
   after_caption?: string | null;
 };
 
-const MANAGER_SELECT = "id, title, description, category, before_image_url, after_image_url, before_caption, after_caption, sort_order, is_active, status, review_note, created_by, defect_id";
+const MANAGER_SELECT = "id, title, description, category, before_image_url, after_image_url, before_caption, after_caption, sort_order, created_at, is_active, status, review_note, created_by, defect_id";
 
 const emptyItem: ManagerEvidenceItem = {
   id: "new-item",
@@ -54,9 +61,10 @@ export default function DashboardEvidencePage() {
   const [items, setItems] = useState<ManagerEvidenceItem[]>([]);
   const [newItem, setNewItem] = useState<ManagerEvidenceItem>(emptyItem);
   const [pendingDeleteItem, setPendingDeleteItem] = useState<ManagerEvidenceItem | null>(null);
-  const [defectOptions, setDefectOptions] = useState<Array<{ id: string; title: string }>>([]);
+  const [defectOptions, setDefectOptions] = useState<Array<{ id: string; title: string; campus_zone_id: string | null; campus_zones: { name: string } | null }>>([]);
   const [defectSearch, setDefectSearch] = useState("");
   const [showAddForm, setShowAddForm] = useState(false);
+  const [filters, setFilters] = useState<EvidenceFilterState>(DEFAULT_EVIDENCE_FILTERS);
   const [newItemError, setNewItemError] = useState<string | null>(null);
   const [saveErrors, setSaveErrors] = useState<Record<string, string>>({});
 
@@ -73,6 +81,49 @@ export default function DashboardEvidencePage() {
   }, [defectOptions, defectSearch]);
   const defectTitle = (defectId: string | null) =>
     defectId ? defectOptions.find((d) => d.id === defectId)?.title ?? null : null;
+
+  // Attach the linked defect (with its zone) to each item so the shared
+  // search/filter/sort helpers — the same ones the public gallery uses —
+  // can run on the manager list too.
+  const defectById = useMemo(() => {
+    const map = new Map<string, { id: string; title: string; campus_zone_id: string | null; zone_name: string | null }>();
+    for (const d of defectOptions) {
+      map.set(d.id, { id: d.id, title: d.title, campus_zone_id: d.campus_zone_id, zone_name: d.campus_zones?.name ?? null });
+    }
+    return map;
+  }, [defectOptions]);
+  const itemsWithDefect = useMemo(
+    () =>
+      items.map((item) => ({
+        ...item,
+        defect: item.defect_id ? defectById.get(item.defect_id) ?? null : null,
+      })),
+    [items, defectById],
+  );
+  const filteredItems = useMemo(
+    () => sortEvidenceItems(filterEvidenceItems(itemsWithDefect, filters), filters.sort),
+    [itemsWithDefect, filters],
+  );
+  const filterCategories = useMemo(
+    () => ["All", ...Array.from(new Set(items.map((item) => item.category)))],
+    [items],
+  );
+  const filterDefects = useMemo(() => {
+    const byId = new Map<string, { id: string; title: string }>();
+    for (const item of itemsWithDefect) {
+      if (item.defect) byId.set(item.defect.id, { id: item.defect.id, title: item.defect.title });
+    }
+    return [...byId.values()].sort((a, b) => a.id.localeCompare(b.id));
+  }, [itemsWithDefect]);
+  const filterZones = useMemo(() => {
+    const byId = new Map<string, { id: string; name: string }>();
+    for (const item of itemsWithDefect) {
+      const zoneId = item.defect?.campus_zone_id;
+      const zoneName = item.defect?.zone_name;
+      if (zoneId && zoneName) byId.set(zoneId, { id: zoneId, name: zoneName });
+    }
+    return [...byId.values()].sort((a, b) => a.name.localeCompare(b.name));
+  }, [itemsWithDefect]);
 
   // Editors and approvers can edit any item; other members can only edit
   // their own drafts and pending submissions — never a published item.
@@ -112,10 +163,10 @@ export default function DashboardEvidencePage() {
 
       const { data: defects } = await supabase
         .from("defects")
-        .select("id, title")
+        .select("id, title, campus_zone_id, campus_zones(name)")
         .order("created_at", { ascending: false })
         .limit(200);
-      setDefectOptions((defects ?? []) as Array<{ id: string; title: string }>);
+      setDefectOptions((defects ?? []) as unknown as Array<{ id: string; title: string; campus_zone_id: string | null; campus_zones: { name: string } | null }>);
       setLoading(false);
     };
 
@@ -560,14 +611,49 @@ export default function DashboardEvidencePage() {
           title="No evidence items yet"
           body="Add the first before-and-after item — or wait for a member to submit one for approval."
         />
+      ) : filteredItems.length === 0 ? (
+        <div className="space-y-6">
+          <div className="glass-panel rounded-xl p-5 shadow-lg shadow-black/5">
+            <EvidenceFilterBar
+              filters={filters}
+              onChange={setFilters}
+              options={{ categories: filterCategories, defects: filterDefects, zones: filterZones }}
+              resultCount={0}
+              totalCount={items.length}
+            />
+          </div>
+          <EmptyState
+            icon={Edit3}
+            title="No evidence matches these filters"
+            body="Try a different search or clear the filters to see the full list."
+          />
+          <div>
+            <button
+              type="button"
+              onClick={() => setFilters(DEFAULT_EVIDENCE_FILTERS)}
+              className="rounded-lg border border-primary/40 bg-primary/10 px-4 py-2 text-sm font-semibold text-primary hover:bg-primary/20 transition-colors"
+            >
+              Clear filters
+            </button>
+          </div>
+        </div>
       ) : (
         <div className="space-y-10">
+          <div className="glass-panel rounded-xl p-5 shadow-lg shadow-black/5">
+            <EvidenceFilterBar
+              filters={filters}
+              onChange={setFilters}
+              options={{ categories: filterCategories, defects: filterDefects, zones: filterZones }}
+              resultCount={filteredItems.length}
+              totalCount={items.length}
+            />
+          </div>
           {([
             ["pending_approval", "Awaiting review"],
             ["draft", "Drafts"],
             ["published", "Published on the public board"],
           ] as const).map(([status, heading]) => {
-            const group = items.filter((item) => item.status === status);
+            const group = filteredItems.filter((item) => item.status === status);
             if (group.length === 0) return null;
             return (
               <section key={status} aria-label={heading}>
