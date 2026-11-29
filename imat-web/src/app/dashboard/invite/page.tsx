@@ -5,7 +5,7 @@ import { createSupabaseClient } from "@/lib/supabase/client";
 import { toast } from "react-hot-toast";
 import { Loader2, MailPlus } from "lucide-react";
 import { Breadcrumbs } from "@/components/layout/Breadcrumbs";
-import { ROLE_LABELS, canAssignRole } from "@/lib/roleHierarchy";
+import { ROLE_DESCRIPTIONS, ROLE_LABELS, canAssignRole } from "@/lib/roleHierarchy";
 import { sanitizePlainText } from "@/lib/inputSanitizer";
 
 // Roles that can be assigned through an invite. "applicant" is not
@@ -223,6 +223,9 @@ export default function InviteMemberPage() {
               </option>
             ))}
           </select>
+          {role && ROLE_DESCRIPTIONS[role] && (
+            <p className="mt-1 text-xs text-text3">{ROLE_DESCRIPTIONS[role]}</p>
+          )}
         </div>
 
         <button

@@ -221,12 +221,29 @@ export function contactReceivedEmail(name: string, subject: string): EmailTempla
   return { subject: emailSubject, html, text };
 }
 
-export function acceptanceEmail(name: string, inviteLink: string): EmailTemplate {
+export function acceptanceEmail(
+  name: string,
+  inviteLink: string,
+  options?: { roleLabel?: string; roleDiffers?: boolean }
+): EmailTemplate {
   const subject = "Welcome to IMAT — your application was accepted";
+  const roleLabel = options?.roleLabel;
+  const roleHtml = roleLabel
+    ? `<p>You have been accepted as <strong>${escapeHtml(roleLabel)}</strong>.</p>`
+    : "";
+  const differsHtml =
+    options?.roleDiffers && roleLabel
+      ? `<p>This role was not one of the positions you applied for. If you wish to accept it and work with IMAT in this role, set your password below and log in to the app — setting your password confirms your acceptance. If you would rather not take up this role, just leave the link unused; nothing is confirmed until you set your password.</p>`
+      : "";
+  const roleText = roleLabel ? `\nYou have been accepted as ${roleLabel}.\n` : "";
+  const differsText =
+    options?.roleDiffers && roleLabel
+      ? `\nThis role was not one of the positions you applied for. If you wish to accept it and work with IMAT in this role, set your password using the link below and log in to the app — setting your password confirms your acceptance. If you would rather not take up this role, just leave the link unused; nothing is confirmed until you set your password.\n`
+      : "";
   const html = wrapEmail(
     "Welcome to IMAT",
     `<p>Hi ${escapeHtml(name)},</p>
-<p>Good news — your application to join IMAT (Infrastructure Maintenance Awareness Team), FUTA, has been accepted.</p>
+<p>Good news — your application to join IMAT (Infrastructure Maintenance Awareness Team), FUTA, has been accepted.</p>${roleHtml}${differsHtml}
 <p>To finish setting up your account, set your password using the button below:</p>
 ${buttonHtml("Set your password", inviteLink)}
 <p>This link is valid for 24 hours. If it expires before you use it, request a new one here: <a href="${SITE_URL}/auth/resend-invite">${SITE_URL}/auth/resend-invite</a></p>
@@ -234,7 +251,7 @@ ${buttonHtml("Set your password", inviteLink)}
 <p>We look forward to working with you.</p>
 <p>Best regards,<br />IMAT Team</p>`
   );
-  const text = `Hi ${name},\n\nGood news — your application to join IMAT (Infrastructure Maintenance Awareness Team), FUTA, has been accepted.\n\nTo finish setting up your account, set your password using this link:\n${inviteLink}\n\nThis link is valid for 24 hours. If it expires before you use it, request a new one here:\n${SITE_URL}/auth/resend-invite\n\nWe look forward to working with you.\n\nBest regards,\nIMAT Team`;
+  const text = `Hi ${name},\n\nGood news — your application to join IMAT (Infrastructure Maintenance Awareness Team), FUTA, has been accepted.\n${roleText}${differsText}\nTo finish setting up your account, set your password using this link:\n${inviteLink}\n\nThis link is valid for 24 hours. If it expires before you use it, request a new one here:\n${SITE_URL}/auth/resend-invite\n\nWe look forward to working with you.\n\nBest regards,\nIMAT Team`;
   return { subject, html, text };
 }
 

@@ -9,6 +9,7 @@ import { sanitizeMultilineText, sanitizePlainText, sanitizeEmail, sanitizePhoneN
 import TurnstileWidget from "@/components/security/TurnstileWidget";
 import { useTheme } from "@/components/ThemeProvider";
 import ConfirmDialog from "@/components/ui/ConfirmDialog";
+import { ROLE_DESCRIPTIONS } from "@/lib/roleHierarchy";
 import { TURNSTILE_DEV_BYPASS_TOKEN, isTurnstileDevBypassEnabled } from "@/lib/turnstile";
 
 const APPLY_DRAFT_STORAGE_KEY = "imat_apply_form_draft_v1";
@@ -523,29 +524,43 @@ export default function ApplyPage() {
               )}
               <div className="flex flex-col gap-3 text-textDefault">
                 <div className="flex items-center flex-wrap gap-3">
-                  <label className={`flex items-center gap-3 ${selectedLevel && selectedLevel !== "500L" ? "opacity-50 line-through" : "cursor-pointer"}`}>
-                    <input type="checkbox" name="positions" value="president" disabled={selectedLevel && selectedLevel !== "500L" ? true : false} className="w-5 h-5 cursor-pointer" /> 
-                    President
+                  <label className={`flex items-start gap-3 ${selectedLevel && selectedLevel !== "500L" ? "opacity-50 line-through" : "cursor-pointer"}`}>
+                    <input type="checkbox" name="positions" value="president" disabled={selectedLevel && selectedLevel !== "500L" ? true : false} className="mt-0.5 h-5 w-5 cursor-pointer" />
+                    <span>
+                      <span className="block">President</span>
+                      <span className="block text-xs font-normal text-text3">{ROLE_DESCRIPTIONS.president}</span>
+                    </span>
                   </label>
                   <span className="text-[11px] bg-warningDim text-warning px-2 py-0.5 rounded-full font-bold">500L Only</span>
                 </div>
                 <div className="flex items-center flex-wrap gap-3">
-                  <label className={`flex items-center gap-3 ${selectedLevel && selectedLevel !== "400L" ? "opacity-50 line-through" : "cursor-pointer"}`}>
-                    <input type="checkbox" name="positions" value="vice_president" disabled={selectedLevel && selectedLevel !== "400L" ? true : false} className="w-5 h-5 cursor-pointer" /> 
-                    Vice President
+                  <label className={`flex items-start gap-3 ${selectedLevel && selectedLevel !== "400L" ? "opacity-50 line-through" : "cursor-pointer"}`}>
+                    <input type="checkbox" name="positions" value="vice_president" disabled={selectedLevel && selectedLevel !== "400L" ? true : false} className="mt-0.5 h-5 w-5 cursor-pointer" />
+                    <span>
+                      <span className="block">Vice President</span>
+                      <span className="block text-xs font-normal text-text3">{ROLE_DESCRIPTIONS.vice_president}</span>
+                    </span>
                   </label>
                   <span className="text-[11px] bg-success/20 text-success px-2 py-0.5 rounded-full font-bold">400L Only</span>
                 </div>
 
                 {ALWAYS_SHOWN_POSITIONS.map(([value, label]) => (
-                  <label key={value} className="flex items-center gap-3 cursor-pointer">
-                    <input type="checkbox" name="positions" value={value} className="w-5 h-5 cursor-pointer" /> {label}
+                  <label key={value} className="flex items-start gap-3 cursor-pointer">
+                    <input type="checkbox" name="positions" value={value} className="mt-0.5 h-5 w-5 cursor-pointer" />
+                    <span>
+                      <span className="block">{label}</span>
+                      <span className="block text-xs font-normal text-text3">{ROLE_DESCRIPTIONS[value]}</span>
+                    </span>
                   </label>
                 ))}
 
                 {shownGroupPositions.map((value) => (
-                  <label key={value} className="flex items-center gap-3 cursor-pointer">
-                    <input type="checkbox" name="positions" value={value} className="w-5 h-5 cursor-pointer" /> {GROUP_POSITION_LABELS[value]}
+                  <label key={value} className="flex items-start gap-3 cursor-pointer">
+                    <input type="checkbox" name="positions" value={value} className="mt-0.5 h-5 w-5 cursor-pointer" />
+                    <span>
+                      <span className="block">{GROUP_POSITION_LABELS[value]}</span>
+                      <span className="block text-xs font-normal text-text3">{ROLE_DESCRIPTIONS[value]}</span>
+                    </span>
                   </label>
                 ))}
               </div>

@@ -3,7 +3,7 @@ import { z } from "zod";
 import { createSupabaseClient } from "@/lib/supabase/server";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 import { canReviewApplications } from "@/lib/access";
-import { canAssignRole } from "@/lib/roleHierarchy";
+import { canAssignRole, normalizeRolePreference } from "@/lib/roleHierarchy";
 import { inviteMember } from "@/lib/inviteMember";
 import { sanitizePlainText } from "@/lib/inputSanitizer";
 import { enforceRateLimit } from "@/lib/serverRateLimit";
@@ -120,7 +120,9 @@ export async function POST(
 
     const { data: application, error: applicationError } = await admin
       .from("applications")
-      .select("id, applicant_name, email, matric_no, phone, level, status")
+      .select(
+        "id, applicant_name, email, matric_no, phone, level, status, role_preference_1, role_preference_2, role_preference_3"
+      )
       .eq("id", applicationId)
       .single();
 
@@ -135,12 +137,28 @@ export async function POST(
       );
     }
 
+    // The approver may assign ANY role, not just the ones the applicant
+    // asked for. If the assigned role is not among their preferences,
+    // the acceptance email says so and asks them to set their password
+    // only if they wish to accept it. Preferences may be new role keys
+    // or old free-text labels — normalise both before comparing.
+    const preferredRoles = [
+      application.role_preference_1,
+      application.role_preference_2,
+      application.role_preference_3,
+    ]
+      .map((value) => normalizeRolePreference(value))
+      .filter((value): value is string => value !== null);
+    const roleDiffers =
+      preferredRoles.length > 0 && !preferredRoles.includes(role);
+
     // Shared accept steps (auth user, member row, invite link, acceptance
     // mail) — the same helper the direct invite route uses.
     const result = await inviteMember(admin, {
       name: application.applicant_name,
       email: application.email,
       role,
+      roleDiffers,
       matricNo: application.matric_no,
       phone: application.phone,
       level: application.level,

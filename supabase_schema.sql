@@ -48,7 +48,7 @@ CREATE TABLE IF NOT EXISTS users (
   level INTEGER,
   cgpa NUMERIC(3,2),
   role TEXT NOT NULL DEFAULT 'applicant' CHECK (role IN ('applicant', 'field_officer', 'documentation_officer', 'advocacy_officer', 'technical_officer', 'president', 'vice_president', 'faculty_advisor', 'works_dept', 'admin', 'owner', 'secretary', 'financial_secretary', 'hse_officer', 'member')),
-  status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'inactive', 'graduated')),
+  status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'inactive', 'graduated', 'pending')),
   notifications_enabled BOOLEAN NOT NULL DEFAULT false,
   notify_news BOOLEAN NOT NULL DEFAULT true,
   notify_defects BOOLEAN NOT NULL DEFAULT true,

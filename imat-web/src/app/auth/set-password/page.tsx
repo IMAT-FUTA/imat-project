@@ -92,6 +92,19 @@ export default function SetPasswordPage() {
         throw error;
       }
 
+      // Setting the password confirms the membership: flip a pending
+      // member to active. Only redirect once that succeeds — if it
+      // fails, stay here so the member can retry instead of being
+      // locked out at login as an unconfirmed member.
+      const confirmRes = await fetch("/api/auth/confirm-member", {
+        method: "POST",
+      });
+      if (!confirmRes.ok) {
+        throw new Error(
+          "Password set, but your membership could not be confirmed. Please try again."
+        );
+      }
+
       toast.success("Password set successfully! Please sign in.");
       window.location.assign("/login");
     } catch (error) {

@@ -19,6 +19,7 @@
 // /auth/set-password flow.
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 import { acceptanceEmail, sendEmail } from "@/lib/email";
+import { toRoleLabel } from "@/lib/roleHierarchy";
 
 const INVITE_REDIRECT_URL =
   (process.env.NEXT_PUBLIC_SITE_URL || "https://imat-futa.vercel.app") +
@@ -33,6 +34,11 @@ export type InviteMemberInput = {
   /** Mail-log type for the invite email: "acceptance" (default, for
    * application acceptances) or "invite" (direct invites). */
   emailType?: "acceptance" | "invite";
+  /** True when the assigned role is not one of the applicant's role
+   * preferences (application accepts only). The acceptance email
+   * says so and asks them to set their password if they wish to
+   * accept it. */
+  roleDiffers?: boolean;
   matricNo?: string | null;
   phone?: string | null;
   level?: number | null;
@@ -96,6 +102,18 @@ export async function inviteMember(
     }
   }
 
+  // A member is only confirmed once they set their password: brand-new
+  // rows start 'pending' and the set-password flow flips them to
+  // 'active'. A retried accept / re-invite must NOT push an already
+  // confirmed (or deactivated) member back to pending, so an existing
+  // row keeps whatever status it already has.
+  const { data: existingRow } = await admin
+    .from("users")
+    .select("status")
+    .eq("id", authUserId)
+    .maybeSingle();
+  const memberStatus = existingRow?.status ?? "pending";
+
   // Upsert so a retried accept reuses the member row instead of failing
   // on the primary key / email uniqueness.
   const { error: upsertError } = await admin.from("users").upsert(
@@ -108,7 +126,7 @@ export async function inviteMember(
       level: input.level ?? null,
       cgpa: input.cgpa ?? null,
       role,
-      status: "active",
+      status: memberStatus,
     },
     { onConflict: "id" }
   );
@@ -138,7 +156,10 @@ export async function inviteMember(
       // acceptances keep the "acceptance" type. The email itself is the
       // same acceptance template either way.
       type: input.emailType ?? "acceptance",
-      ...acceptanceEmail(name, inviteLink),
+      ...acceptanceEmail(name, inviteLink, {
+        roleLabel: toRoleLabel(role),
+        roleDiffers: input.roleDiffers ?? false,
+      }),
     });
     if (!emailResult.ok) {
       emailError = emailResult.error ?? "Acceptance email could not be sent.";

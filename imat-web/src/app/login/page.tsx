@@ -83,9 +83,10 @@ export default function LoginPage() {
 
       await waitForAuthCookie();
 
-      // Deactivated and graduated members cannot sign in. The check runs
-      // server-side: the users RLS policy only exposes active rows to the
-      // browser client, so the browser could not see its own status.
+      // Deactivated, graduated and unconfirmed members cannot sign in.
+      // The check runs server-side: the users RLS policy only exposes
+      // active rows to the browser client, so the browser could not see
+      // its own status.
       const statusRes = await fetch("/api/auth/member-status");
       const statusPayload = await statusRes.json().catch(() => ({}));
       if (statusRes.ok && statusPayload.status === "inactive") {
@@ -98,6 +99,12 @@ export default function LoginPage() {
         await supabase.auth.signOut();
         throw new Error(
           "This account was marked as graduated, so it can no longer sign in. Contact an admin if you need access again."
+        );
+      }
+      if (statusRes.ok && statusPayload.status === "pending") {
+        await supabase.auth.signOut();
+        throw new Error(
+          "Your membership is not confirmed yet. Set your password using your invite link first — if it has expired, request a new one from the resend-invite page."
         );
       }
 

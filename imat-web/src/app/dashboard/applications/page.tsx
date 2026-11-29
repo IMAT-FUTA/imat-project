@@ -5,7 +5,7 @@ import { createSupabaseClient } from "@/lib/supabase/client";
 import { toast } from "react-hot-toast";
 import { Breadcrumbs } from "@/components/layout/Breadcrumbs";
 import { CheckCircle2, ChevronDown, Clock, Download, Eye, Search, XCircle } from "lucide-react";
-import { ROLE_LABELS } from "@/lib/roleHierarchy";
+import { ROLE_DESCRIPTIONS, ROLE_LABELS } from "@/lib/roleHierarchy";
 import FilterChips from "@/components/list/FilterChips";
 import EmptyState from "@/components/ui/EmptyState";
 import ConfirmDialog from "@/components/ui/ConfirmDialog";
@@ -671,6 +671,11 @@ export default function ApplicationsPage() {
                                 </option>
                               ))}
                             </select>
+                            {selectedRole && ROLE_DESCRIPTIONS[selectedRole] && (
+                              <p className="mt-1 text-xs text-text3">
+                                {ROLE_DESCRIPTIONS[selectedRole]}
+                              </p>
+                            )}
                             {roleDefaultNote && (
                               <p className="mt-1 rounded-lg border border-warning/40 bg-warning/10 px-3 py-2 text-xs text-warning">
                                 {roleDefaultNote}
@@ -754,7 +759,7 @@ export default function ApplicationsPage() {
                         }
                         description={
                           confirmDecision === "accept"
-                            ? `${app.applicant_name} will be accepted as ${ROLE_LABELS_WITH_OWNER[selectedRole] ?? selectedRole} and sent an invite link to set their password.`
+                            ? `${app.applicant_name} will be accepted as ${ROLE_LABELS_WITH_OWNER[selectedRole] ?? selectedRole} and sent an invite link to set their password. They become an active member once they set it.`
                             : confirmDecision === "waitlist"
                               ? `${app.applicant_name} will be waitlisted${notes.trim() ? " with your note" : ""}. They can still be accepted or rejected later, and no email is sent now.`
                               : `${app.applicant_name} will be rejected${notes.trim() ? " with your note" : ""}. This cannot be undone from this page.`

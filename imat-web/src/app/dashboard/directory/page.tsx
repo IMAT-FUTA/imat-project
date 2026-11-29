@@ -29,12 +29,14 @@ const STATUS_STYLES: Record<string, string> = {
   active: "bg-success/10 text-success border-success/20",
   inactive: "bg-bg3 text-text2 border-soft",
   graduated: "bg-primary/10 text-primary border-primary/20",
+  pending: "bg-warning/10 text-warning border-warning/20",
 };
 
 const STATUS_LABELS: Record<string, string> = {
   active: "Active",
   inactive: "Deactivated",
   graduated: "Graduated",
+  pending: "Pending",
 };
 
 // Display order for the role-change picker.
@@ -138,6 +140,7 @@ export default function MemberDirectoryPage() {
       active: 0,
       inactive: 0,
       graduated: 0,
+      pending: 0,
     };
     for (const m of members) {
       if (counts[m.status] !== undefined) counts[m.status] += 1;
@@ -256,6 +259,7 @@ export default function MemberDirectoryPage() {
             chips={[
               { id: "all", label: "All", count: statusCounts.all },
               { id: "active", label: "Active", count: statusCounts.active },
+              { id: "pending", label: "Pending", count: statusCounts.pending },
               { id: "inactive", label: "Deactivated", count: statusCounts.inactive },
               { id: "graduated", label: "Graduated", count: statusCounts.graduated },
             ]}
@@ -447,7 +451,7 @@ export default function MemberDirectoryPage() {
                              </button>
                            </>
                          )}
-                         {member.status !== "active" && (
+                         {(member.status === "inactive" || member.status === "graduated") && (
                            <button
                              type="button"
                              disabled={savingStatusId === member.id}
@@ -462,7 +466,9 @@ export default function MemberDirectoryPage() {
                          <p className="mt-2 text-xs text-text3">
                            {member.status === "inactive"
                              ? "Deactivated members cannot sign in and are not counted as active members."
-                             : "Graduated members keep their record but cannot sign in."}
+                             : member.status === "pending"
+                               ? "Waiting for this member to set their password. They become an active member once they do."
+                               : "Graduated members keep their record but cannot sign in."}
                          </p>
                        )}
                      </div>

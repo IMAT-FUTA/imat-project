@@ -74,16 +74,18 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
         return;
       }
 
-      // A member deactivated or graduated while signed in must be signed
-      // out here too — otherwise the profile lookup below finds no row
-      // (RLS only exposes active members) and the dev fallback would
-      // wrongly treat them as an admin.
+      // A member deactivated, graduated or still unconfirmed while
+      // signed in must be signed out here too — otherwise the profile
+      // lookup below finds no row (RLS only exposes active members)
+      // and the dev fallback would wrongly treat them as an admin.
       try {
         const statusRes = await fetch("/api/auth/member-status");
         const statusPayload = await statusRes.json().catch(() => ({}));
         if (
           statusRes.ok &&
-          (statusPayload.status === "inactive" || statusPayload.status === "graduated")
+          (statusPayload.status === "inactive" ||
+            statusPayload.status === "graduated" ||
+            statusPayload.status === "pending")
         ) {
           await supabase.auth.signOut();
           if (!cancelled) router.replace("/login");
