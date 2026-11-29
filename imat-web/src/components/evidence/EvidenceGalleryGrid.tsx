@@ -158,28 +158,39 @@ export default function EvidenceGalleryGrid({
   };
 
   // Arriving on /evidence#evidence-<id> opens that card's modal.
+  // The id in the anchor may be the full uuid — or its first 8
+  // characters, the short form shared in chat and in the DB recon.
+  // The old code only matched the full id, so a cold load on the short
+  // anchor found nothing and opened no modal even though the card was
+  // on the page. Match the full id first, then a unique prefix.
+  const findEvidenceByHash = (hash: string): EvidenceGalleryItem | null => {
+    const match = hash.match(/^#evidence-(.+)$/);
+    if (!match) return null;
+    const key = match[1];
+    const exact = items.find((entry) => entry.id === key);
+    if (exact) return exact;
+    const prefixed = items.filter((entry) => entry.id.startsWith(key));
+    return prefixed.length === 1 ? prefixed[0] : null;
+  };
+
+  // Arriving on /evidence#evidence-<id> opens that card's modal.
   useEffect(() => {
     if (typeof window === "undefined" || items.length === 0) return;
-    const match = window.location.hash.match(/^#evidence-(.+)$/);
-    if (!match) return;
-    const item = items.find((entry) => entry.id === match[1]);
+    const item = findEvidenceByHash(window.location.hash);
     if (item) setSelectedItem(item);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [items]);
 
   // Back / forward through the hash opens or closes the modal to match.
   useEffect(() => {
     if (typeof window === "undefined") return;
     const onHashChange = () => {
-      const match = window.location.hash.match(/^#evidence-(.+)$/);
-      if (!match) {
-        setSelectedItem(null);
-        return;
-      }
-      const item = items.find((entry) => entry.id === match[1]);
-      if (item) setSelectedItem(item);
+      const item = findEvidenceByHash(window.location.hash);
+      setSelectedItem(item);
     };
     window.addEventListener("hashchange", onHashChange);
     return () => window.removeEventListener("hashchange", onHashChange);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [items]);
 
   useEffect(() => {

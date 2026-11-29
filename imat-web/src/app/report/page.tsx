@@ -18,6 +18,7 @@ import { useTheme } from "@/components/ThemeProvider";
 import ConfirmDialog from "@/components/ui/ConfirmDialog";
 import DraftResumeBanner from "@/components/ui/DraftResumeBanner";
 import { formatDraftTime } from "@/lib/drafts";
+import { decideReportDraftRestore } from "@/lib/reportDraft";
 import { TURNSTILE_DEV_BYPASS_TOKEN, isTurnstileDevBypassEnabled } from "@/lib/turnstile";
 import type { PickedLocation } from "@/components/map/LocationPicker";
 
@@ -101,6 +102,12 @@ export default function ReportPage() {
   // to do with a stored draft — otherwise it would overwrite a stale
   // draft with the empty form before the visitor can resume it.
   const draftRestoreDoneRef = useRef(false);
+  // Set while an expired draft is awaiting the visitor's Resume /
+  // Discard choice. The autosave below runs in the same mount commit,
+  // after the restore effect — without this guard it would overwrite
+  // the stored expired draft with the (still empty) form before the
+  // visitor can resume it, so a reload would lose the draft entirely.
+  const expiredOfferPendingRef = useRef(false);
   // Set on a successful online submit — the panel below shows the report
   // ID so the visitor can track it. It survives the form being cleared.
   const [submittedDefectId, setSubmittedDefectId] = useState<string | null>(null);
@@ -233,27 +240,10 @@ export default function ReportPage() {
     void refreshQueuedReportCount();
   }, [refreshQueuedReportCount]);
 
-  // Drafts are saved with a timestamp so a stale one can be offered
-  // instead of silently restored (retention audit batch 7). The stored
-  // shape is { savedAt, data }; a pre-batch draft (bare form values)
-  // is read as a fresh draft with an unknown save time.
-  const parseStoredDraft = (raw: string): { savedAt: number | null; data: Partial<ReportDraft> } | null => {
-    try {
-      const parsed = JSON.parse(raw) as unknown;
-      if (parsed && typeof parsed === "object" && "data" in parsed) {
-        const wrapped = parsed as { savedAt?: number; data?: Partial<ReportDraft> };
-        if (!wrapped.data || typeof wrapped.data !== "object") return null;
-        return { savedAt: typeof wrapped.savedAt === "number" ? wrapped.savedAt : null, data: wrapped.data };
-      }
-      if (parsed && typeof parsed === "object") {
-        return { savedAt: null, data: parsed as Partial<ReportDraft> };
-      }
-      return null;
-    } catch {
-      return null;
-    }
-  };
-
+  // Draft restore decision lives in lib/reportDraft.ts (pure, so the
+  // expiry branch can be run in Node) — the stored shape is
+  // { savedAt, data }; a pre-batch draft (bare form values) is read as
+  // a fresh draft with an unknown save time.
   const applyStoredDraft = (data: Partial<ReportDraft>) => {
     setDraft((prev) => ({
       ...prev,
@@ -271,32 +261,22 @@ export default function ReportPage() {
         return;
       }
 
-      const stored = parseStoredDraft(savedDraft);
-      if (!stored) {
+      const decision = decideReportDraftRestore(savedDraft, DEFAULT_DRAFT, Date.now());
+      if (decision.kind === "none") {
         window.localStorage.removeItem(REPORT_DRAFT_KEY);
         draftRestoreDoneRef.current = true;
         return;
       }
-      // A draft is only a draft if it holds more than the defaults.
-      const hasContent = Object.entries(stored.data).some(
-        ([key, value]) => value !== "" && value !== null && value !== DEFAULT_DRAFT[key as keyof ReportDraft],
-      );
-      if (!hasContent) {
-        draftRestoreDoneRef.current = true;
-        return;
-      }
-
-      const DRAFT_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000;
-      const expired = stored.savedAt !== null && Date.now() - stored.savedAt > DRAFT_MAX_AGE_MS;
-      if (expired) {
+      if (decision.kind === "offer-expired") {
         // Stale draft: offer it, do not apply it silently.
-        setPendingDraft({ ...DEFAULT_DRAFT, ...stored.data });
-        setDraftNotice({ savedAt: stored.savedAt ?? Date.now(), expired: true });
+        expiredOfferPendingRef.current = true;
+        setPendingDraft({ ...DEFAULT_DRAFT, ...decision.data });
+        setDraftNotice({ savedAt: decision.savedAt, expired: true });
         draftRestoreDoneRef.current = true;
         return;
       }
-      applyStoredDraft(stored.data);
-      setDraftNotice({ savedAt: stored.savedAt ?? Date.now(), expired: false });
+      applyStoredDraft(decision.data);
+      setDraftNotice({ savedAt: decision.savedAt ?? Date.now(), expired: false });
       toast("Restored your saved draft.");
     } catch {
       console.error("Failed to restore report draft.");
@@ -308,6 +288,9 @@ export default function ReportPage() {
   useEffect(() => {
     if (typeof window === "undefined") return;
     if (!draftRestoreDoneRef.current) return;
+    // An expired draft is awaiting the visitor's choice — do not
+    // overwrite it with the (still empty) form.
+    if (expiredOfferPendingRef.current) return;
     window.localStorage.setItem(
       REPORT_DRAFT_KEY,
       JSON.stringify({ savedAt: Date.now(), data: draft }),
@@ -331,8 +314,14 @@ export default function ReportPage() {
     const preCategory = params.get("category") ?? "";
     const preZone = params.get("zone") ?? "";
     const preTitle = params.get("title") ?? "";
-    const preLat = Number(params.get("lat"));
-    const preLng = Number(params.get("lng"));
+    const preLatRaw = params.get("lat");
+    const preLngRaw = params.get("lng");
+    // Number(null) is 0 — reading the params straight into Number()
+    // made a visit with NO lat/lng look like a pin at 0, 0, so this
+    // effect overwrote a restored draft's real location (and the
+    // autosave then persisted the 0, 0). Absent params must be NaN.
+    const preLat = preLatRaw === null ? Number.NaN : Number(preLatRaw);
+    const preLng = preLngRaw === null ? Number.NaN : Number(preLngRaw);
     const preLandmark = params.get("landmark") ?? "";
     if (!preCategory && !preZone && !preTitle && !preLandmark && !Number.isFinite(preLat)) {
       prefillApplied.current = true;
@@ -765,12 +754,14 @@ export default function ReportPage() {
           <DraftResumeBanner
             savedAt={draftNotice.savedAt}
             onResume={() => {
+              expiredOfferPendingRef.current = false;
               applyStoredDraft(pendingDraft);
               setPendingDraft(null);
               setDraftNotice({ savedAt: draftNotice.savedAt, expired: false });
               toast("Draft from " + formatDraftTime(draftNotice.savedAt) + " restored — photos were not saved, please re-attach them.");
             }}
             onDiscard={() => {
+              expiredOfferPendingRef.current = false;
               setPendingDraft(null);
               setDraftNotice(null);
               if (typeof window !== "undefined") window.localStorage.removeItem(REPORT_DRAFT_KEY);
