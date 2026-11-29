@@ -11,6 +11,7 @@ import {
   formatDistance,
   formatDuration,
   googleMapsDirectionsUrl,
+  navigatorDirectionsUrl,
   type DirectionsWindowRequest,
   type OsrmRoute,
 } from "@/lib/directions";
@@ -38,13 +39,25 @@ type DirectionsWindowProps = {
 };
 
 /**
- * Floating directions window: our own route drawn on our own Leaflet
- * map in a draggable panel over the page, so the visitor keeps browsing
- * the site while following directions. No backdrop — the page behind
- * stays fully usable while the window is open or minimized. Minimize
- * collapses it to a small floating "Directions" pill (draggable; tap
- * to restore). The header carries the defect title, the travel mode,
- * and an "Open in Google Maps" link for full turn-by-turn/voice.
+ * Floating directions window: the route (or the map) in a draggable
+ * panel over the page, so the visitor keeps browsing the site while
+ * following directions. No backdrop — the page behind stays fully
+ * usable while the window is open or minimized. Minimize collapses it
+ * to a small floating "Directions" pill (draggable; tap to restore).
+ *
+ * Two services run in this window:
+ * - Our map: the route draws on our own Leaflet map, from the
+ *   visitor's current location (or a campus starting point), with
+ *   turn-by-turn steps from the free OSRM demo server. The header
+ *   carries an "Open in Google Maps" link for full turn-by-turn/voice.
+ * - FUTA Navigator: the 3D campus map by AgbejoyeEzekiel, in an
+ *   iframe. Its first screen is a welcome page — the window shows a
+ *   hint above the map (scroll down, tap "Get started", pick an
+ *   avatar, then the route is waiting). The iframe is NEVER unmounted
+ *   while the window is minimized: minimize only hides the panel
+ *   (hidden class), so restoring keeps Navigator exactly where it
+ *   was instead of dropping the visitor back at its beginning page.
+ *   Google Maps never runs here — it opens in a new tab.
  *
  * Origin: the visitor's current location when they allow it, with a
  * campus-gate/landmark picker as fallback. The route comes from the
@@ -52,7 +65,7 @@ type DirectionsWindowProps = {
  * shows a designed panel with "Open in Google Maps" + Try again.
  */
 export default function DirectionsWindow({ request, onClose }: DirectionsWindowProps) {
-  const { choice, lat, lng, label } = request;
+  const { service, mode, lat, lng, label } = request;
   const [minimized, setMinimized] = useState(false);
   const [pos, setPos] = useState<{ x: number; y: number } | null>(null);
   // The minimized pill docks at the top-centre by default, but the visitor
@@ -70,8 +83,12 @@ export default function DirectionsWindow({ request, onClose }: DirectionsWindowP
   const mapRef = useRef<Leaflet.Map | null>(null);
   const routeLayerRef = useRef<Leaflet.LayerGroup | null>(null);
 
-  const modeLabel = MODE_LABEL[choice];
+  const modeLabel = service === "own-map" ? MODE_LABEL[mode ?? "foot"] : "FUTA Navigator";
   const googleUrl = googleMapsDirectionsUrl(lat, lng);
+  const navigatorUrl = navigatorDirectionsUrl(lat, lng, label);
+  // "New tab" opens the service actually running in this window.
+  const newTabUrl = service === "navigator" ? navigatorUrl : googleUrl;
+  const newTabLabel = service === "navigator" ? "Open Navigator in a new tab" : "Open in Google Maps";
 
   // ── Origin: current location, with a campus picker as fallback ──────
   const locate = () => {
@@ -101,14 +118,18 @@ export default function DirectionsWindow({ request, onClose }: DirectionsWindowP
     );
   };
 
+  // Only our map needs the visitor's location and an OSRM route —
+  // Navigator finds its own way from the deep link.
   useEffect(() => {
+    if (service !== "own-map") return;
     locate();
     // Once per window instance (the host remounts per request).
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // ── Route: OSRM, one retry, 10s per attempt ─────────────────────────
+  // ── Route: OSRM, one retry, 10s per attempt (our map only) ────────
   useEffect(() => {
-    if (!origin) return;
+    if (service !== "own-map" || !origin) return;
     let cancelled = false;
     let current: AbortController | null = null;
     setRoute(null);
@@ -118,7 +139,7 @@ export default function DirectionsWindow({ request, onClose }: DirectionsWindowP
       current = controller;
       const timer = window.setTimeout(() => controller.abort(), ROUTE_TIMEOUT_MS);
       try {
-        return await fetchOsrmRoute(choice, origin, { lat, lng }, controller.signal);
+        return await fetchOsrmRoute(mode ?? "foot", origin, { lat, lng }, controller.signal);
       } catch {
         return null;
       } finally {
@@ -144,11 +165,11 @@ export default function DirectionsWindow({ request, onClose }: DirectionsWindowP
       cancelled = true;
       current?.abort();
     };
-  }, [origin, choice, lat, lng, attempt]);
+  }, [service, origin, mode, lat, lng, attempt]);
 
-  // ── Base map (created once the origin is known) ─────────────────────
+  // ── Base map (created once the origin is known; our map only) ─────
   useEffect(() => {
-    if (!origin || !mapContainerRef.current || mapRef.current) return;
+    if (service !== "own-map" || !origin || !mapContainerRef.current || mapRef.current) return;
     let cancelled = false;
     (async () => {
       const L = (await import("leaflet")).default;
@@ -318,14 +339,19 @@ export default function DirectionsWindow({ request, onClose }: DirectionsWindowP
           <span className="block truncate text-sm font-bold text-textDefault">
             {label ?? "Directions"}
           </span>
-          <span className="block text-[11px] font-semibold text-text3">{modeLabel}</span>
+          <span className="block text-[11px] font-semibold text-text3">
+            {service === "navigator"
+              ? "FUTA Navigator · 3D campus map by AgbejoyeEzekiel"
+              : modeLabel}
+          </span>
         </span>
         <a
-          href={googleUrl}
+          href={newTabUrl}
           target="_blank"
           rel="noreferrer"
           onPointerDown={(e) => e.stopPropagation()}
           className="inline-flex shrink-0 items-center gap-1 rounded-md border border-soft px-2 py-1 text-[11px] font-semibold text-text2 transition-colors hover:border-primary hover:text-primary"
+          title={newTabLabel}
         >
           <ExternalLink size={11} />
           New tab
@@ -350,6 +376,28 @@ export default function DirectionsWindow({ request, onClose }: DirectionsWindowP
         </button>
       </header>
 
+      {service === "navigator" ? (
+        <div className="flex min-h-0 flex-1 flex-col">
+          <p className="shrink-0 border-b border-soft bg-surfaceStrong px-4 py-2.5 text-xs leading-relaxed text-text2">
+            <span className="font-bold text-textDefault">First screen?</span> Scroll down,
+            tap <span className="font-bold text-textDefault">“Get started”</span>, pick an
+            avatar — then your route to {label ?? "this spot"} is waiting. The 3D map is by
+            AgbejoyeEzekiel.
+          </p>
+          {/* The iframe stays mounted while the window is minimized —
+              minimize only hides this panel (hidden class on the section
+              above), so restoring keeps Navigator exactly where it was
+              instead of dropping the visitor back at its welcome page. */}
+          <div className="min-h-0 flex-1">
+            <iframe
+              src={navigatorUrl}
+              title={`FUTA Navigator directions to ${label ?? "defect"}`}
+              allow="geolocation"
+              className="h-full w-full border-0"
+            />
+          </div>
+        </div>
+      ) : (
       <div className="min-h-0 flex-1 overflow-y-auto">
         {originStatus === "locating" ? (
           <div className="flex h-full flex-col items-center justify-center gap-3 p-6 text-center">
@@ -470,6 +518,7 @@ export default function DirectionsWindow({ request, onClose }: DirectionsWindowP
           </>
         )}
       </div>
+      )}
     </section>
       {minimized ? (
         <button

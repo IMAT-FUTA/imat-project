@@ -48,10 +48,11 @@ const nextConfig = {
           { key: 'Referrer-Policy', value: 'strict-origin-when-cross-origin' },
           // Restrict browser features
           // Geolocation is ours (report location picker, directions
-          // origin) — no third-party frame needs it any more.
+          // origin) and FUTA Navigator's (its in-window map needs the
+          // visitor's location too) — no other frame gets it.
           {
             key: 'Permissions-Policy',
-            value: 'camera=(), microphone=(), geolocation=(self), payment=()',
+            value: 'camera=(), microphone=(), geolocation=(self "https://futa-navigator.pages.dev"), payment=()',
           },
           // Content Security Policy
           {
@@ -76,7 +77,12 @@ const nextConfig = {
               "worker-src 'self' blob:",
               // react-pdf PDFViewer renders preview via a blob iframe.
               // YouTube / Vimeo embeds for broadcast posts.
-              "frame-src 'self' blob: https://challenges.cloudflare.com https://www.youtube.com https://www.youtube-nocookie.com https://player.vimeo.com",
+              // futa-navigator.pages.dev: the FUTA Navigator directions
+              // option runs in an iframe in the floating window. Google
+              // is deliberately NOT here — its embed is blocked by
+              // Google itself (X-Frame-Options: SAMEORIGIN), so Google
+              // Maps always opens in a new tab instead.
+              "frame-src 'self' blob: https://challenges.cloudflare.com https://www.youtube.com https://www.youtube-nocookie.com https://player.vimeo.com https://futa-navigator.pages.dev",
               "object-src 'none'",
               "base-uri 'self'",
             ].join('; '),
