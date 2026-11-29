@@ -232,7 +232,8 @@ CREATE TABLE IF NOT EXISTS defects (
   status TEXT NOT NULL DEFAULT 'reported' CHECK (status IN ('reported', 'assessed', 'escalated', 'acknowledged_by_works', 'resolved')),
   photos JSONB DEFAULT '[]'::jsonb,
   created_at TIMESTAMPTZ DEFAULT now(),
-  updated_at TIMESTAMPTZ DEFAULT now()
+  updated_at TIMESTAMPTZ DEFAULT now(),
+  resolved_at TIMESTAMPTZ
 );
 
 CREATE INDEX IF NOT EXISTS defects_created_at_idx ON defects(created_at DESC);

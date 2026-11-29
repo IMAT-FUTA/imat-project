@@ -134,9 +134,15 @@ export async function updateDefectStatus(
     return { ok: false, error: "Only a resolved defect can be reopened." };
   }
 
+  // resolved_at powers the analytics average resolution time: stamp it on
+  // resolve, clear it on reopen (the only way back to "reported").
+  const statusUpdate: { status: string; resolved_at?: string | null } = { status: newStatus };
+  if (newStatus === "resolved") statusUpdate.resolved_at = new Date().toISOString();
+  if (newStatus === "reported") statusUpdate.resolved_at = null;
+
   const { error: updateError } = await admin
     .from("defects")
-    .update({ status: newStatus })
+    .update(statusUpdate)
     .eq("id", defectId);
   if (updateError) return { ok: false, error: "Failed to update status." };
 

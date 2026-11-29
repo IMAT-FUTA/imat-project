@@ -10,6 +10,7 @@ import { formatDistanceToNow } from "date-fns";
 import { Breadcrumbs } from "@/components/layout/Breadcrumbs";
 import { SEVERITY_LEVELS, severityBadgeClass, severityBadgeText, severityFilterLabel } from "@/lib/severity";
 import { STATUS_LABEL,  boardCategory } from "@/lib/defects";
+import { daysOverdue, isOverdue, type SlaCriteria } from "@/lib/sla";
 
 type DefectRecord = {
   id: string;
@@ -37,8 +38,10 @@ export default function InternalDefectsLogPage() {
   const [filterCategory, setFilterCategory] = useState("all");
   const [filterZone, setFilterZone] = useState("all");
   const [mineOnly, setMineOnly] = useState(false);
+  const [overdueOnly, setOverdueOnly] = useState(false);
   const [currentUserId, setCurrentUserId] = useState<string | null>(null);
   const [zones, setZones] = useState<Array<{ id: string; name: string }>>([]);
+  const [criteria, setCriteria] = useState<SlaCriteria[]>([]);
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
@@ -52,6 +55,7 @@ export default function InternalDefectsLogPage() {
     if (minSeverity && ["1", "2", "3", "4", "5"].includes(minSeverity)) {
       setMinSeverity(Number(minSeverity));
     }
+    if (params.get("overdue") === "1") setOverdueOnly(true);
   }, []);
 
   useEffect(() => {
@@ -83,6 +87,12 @@ export default function InternalDefectsLogPage() {
       }
       const { data: zoneRows } = await supabase.from("campus_zones").select("id, name").order("name");
       setZones((zoneRows ?? []) as Array<{ id: string; name: string }>);
+      // SLA targets for the overdue flags — same source the analytics page uses.
+      const { data: criteriaRows } = await supabase
+        .from("severity_criteria")
+        .select("severity_level, target_resolution_days")
+        .order("severity_level", { ascending: true });
+      setCriteria((criteriaRows ?? []) as SlaCriteria[]);
       setLoading(false);
     };
 
@@ -138,11 +148,17 @@ export default function InternalDefectsLogPage() {
     if (activeStatus !== "all" && d.status !== activeStatus) return false;
     if (minSeverity !== null && d.severity < minSeverity) return false;
     if (mineOnly && d.reported_by !== currentUserId) return false;
+    if (overdueOnly && !isOverdue(d, criteria)) return false;
     if (filterCategory !== "all" && d.category !== filterCategory) return false;
     if (filterZone !== "all" && d.campus_zone_id !== filterZone) return false;
     if (filterSeverity === "all") return true;
     return d.severity === parseInt(filterSeverity);
   });
+
+  const overdueCount = useMemo(
+    () => searchedDefects.filter((d) => isOverdue(d, criteria)).length,
+    [searchedDefects, criteria]
+  );
 
    return (
      <div className="mx-auto max-w-7xl px-4 py-6 animate-in fade-in duration-500 sm:px-6">
@@ -224,6 +240,15 @@ export default function InternalDefectsLogPage() {
             >
               My defects only
             </button>
+            <button
+              type="button"
+              onClick={() => setOverdueOnly((v) => !v)}
+              aria-pressed={overdueOnly}
+              title="Show only defects past their SLA target date"
+              className={`shrink-0 rounded-lg border px-4 py-2 text-sm font-bold transition-colors ${overdueOnly ? "border-danger bg-danger/10 text-danger" : "border-soft bg-surfaceStrong text-textDefault hover:border-danger"}`}
+            >
+              Overdue only{overdueCount > 0 ? ` (${overdueCount})` : ""}
+            </button>
          </div>
 
          {minSeverity !== null && (
@@ -232,6 +257,17 @@ export default function InternalDefectsLogPage() {
                Severity {minSeverity} and above
              </span>
              <button type="button" onClick={() => setMinSeverity(null)} className="text-xs font-semibold text-primary hover:underline">
+               Clear
+             </button>
+           </div>
+         )}
+
+         {overdueOnly && (
+           <div className="mb-4 flex items-center gap-2 text-sm">
+             <span className="rounded-full border border-danger/30 bg-danger/10 px-3 py-1 text-xs font-semibold text-danger">
+               Overdue only — {overdueCount} defect{overdueCount === 1 ? "" : "s"} past SLA
+             </span>
+             <button type="button" onClick={() => setOverdueOnly(false)} className="text-xs font-semibold text-primary hover:underline">
                Clear
              </button>
            </div>
@@ -320,9 +356,19 @@ export default function InternalDefectsLogPage() {
                     )}
                   </td>
                   <td className="p-4">
-                    <span className={`badge ${STATUS_BADGE[defect.status] ?? "badge-neutral"}`}>
-                      {STATUS_LABEL[defect.status] ?? defect.status.replace(/_/g, " ")}
-                    </span>
+                    <div className="flex flex-wrap items-center gap-1">
+                      <span className={`badge ${STATUS_BADGE[defect.status] ?? "badge-neutral"}`}>
+                        {STATUS_LABEL[defect.status] ?? defect.status.replace(/_/g, " ")}
+                      </span>
+                      {isOverdue(defect, criteria) && (
+                        <span
+                          className="badge badge-danger"
+                          title={`Past the SLA target by ${daysOverdue(defect, criteria)} day${daysOverdue(defect, criteria) === 1 ? "" : "s"}`}
+                        >
+                          OVERDUE {daysOverdue(defect, criteria)}d
+                        </span>
+                      )}
+                    </div>
                   </td>
                   <td className="p-4 text-right">
                     <Link href={`/dashboard/defects/${defect.id}`} className="text-xs text-text2 hover:text-primary underline flex items-center justify-end gap-1 w-full">
@@ -351,9 +397,16 @@ export default function InternalDefectsLogPage() {
                   <h2 className="min-w-0 flex-1 text-base font-bold leading-snug text-textDefault">
                     {defect.title}
                   </h2>
-                  <span className={`badge ${STATUS_BADGE[defect.status] ?? "badge-neutral"}`}>
-                    {STATUS_LABEL[defect.status] ?? defect.status.replace(/_/g, " ")}
-                  </span>
+                  <div className="flex flex-wrap justify-end gap-1">
+                    <span className={`badge ${STATUS_BADGE[defect.status] ?? "badge-neutral"}`}>
+                      {STATUS_LABEL[defect.status] ?? defect.status.replace(/_/g, " ")}
+                    </span>
+                    {isOverdue(defect, criteria) && (
+                      <span className="badge badge-danger">
+                        OVERDUE {daysOverdue(defect, criteria)}d
+                      </span>
+                    )}
+                  </div>
                 </div>
                 <div className="mt-2">{getSeverityBadge(defect.severity)}</div>
                 <dl className="mt-3 space-y-1 text-xs text-text2">

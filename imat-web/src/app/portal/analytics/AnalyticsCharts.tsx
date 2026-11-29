@@ -7,20 +7,43 @@ import {
   BarChart, Bar, LineChart, Line, PieChart, Pie, Cell, LabelList,
   XAxis, YAxis, CartesianGrid, Tooltip, Legend, ResponsiveContainer
 } from "recharts";
-import { TrendingUp, Activity, AlertTriangle, CheckCircle, MapPin, BarChart2, Loader2 } from "lucide-react";
+import { TrendingUp, Activity, AlertTriangle, CheckCircle, MapPin, BarChart2, Loader2, Clock, Timer, ShieldCheck, Download } from "lucide-react";
 import { format, subMonths, startOfMonth } from "date-fns";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { severityFilterLabel } from "@/lib/severity";
+import { PDFDownloadLink } from "@react-pdf/renderer";
+import { AnalyticsDocument } from "@/components/pdf/AnalyticsDocument";
+import { severityFilterLabel, severityLabel } from "@/lib/severity";
+import { STATUS_LABEL } from "@/lib/defects";
+import {
+  average,
+  daysOverdue,
+  defectDueDate,
+  formatDateShort,
+  formatDurationDays,
+  isOverdue,
+  resolutionDays,
+  targetDaysFor,
+  type SlaCriteria,
+} from "@/lib/sla";
 
 type Defect = {
   id: string;
+  title: string;
   category: string;
   severity: number;
   status: string;
   created_at: string;
+  resolved_at: string | null;
+  assigned_to: string | null;
   campus_zone_id: string;
   campus_zones: { name: string; zone_area_factor: number }[] | null;
+};
+
+type Officer = {
+  id: string;
+  full_name: string | null;
+  role: string | null;
 };
 
 const SEVERITY_WEIGHTS: Record<number, number> = { 1: 1, 2: 2, 3: 5, 4: 10, 5: 20 };
@@ -47,6 +70,8 @@ export default function AnalyticsCharts() {
   const gridStroke = theme === "dark" ? "#2a3347" : "#e2e8f0";
 
   const [defects, setDefects] = useState<Defect[]>([]);
+  const [criteria, setCriteria] = useState<SlaCriteria[]>([]);
+  const [officers, setOfficers] = useState<Officer[]>([]);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState(false);
   const [months, setMonths] = useState(12);
@@ -54,16 +79,29 @@ export default function AnalyticsCharts() {
   useEffect(() => {
     const fetch = async () => {
       const supabase = createSupabaseClient();
-      const { data, error } = await supabase
-        .from("defects")
-        .select("id, category, severity, status, created_at, campus_zone_id, campus_zones(name, zone_area_factor)")
-        .order("created_at", { ascending: true });
-      if (error || !data) {
+      const [defectsRes, criteriaRes, officersRes] = await Promise.all([
+        supabase
+          .from("defects")
+          .select("id, title, category, severity, status, created_at, resolved_at, assigned_to, campus_zone_id, campus_zones(name, zone_area_factor)")
+          .order("created_at", { ascending: true }),
+        supabase
+          .from("severity_criteria")
+          .select("severity_level, target_resolution_days")
+          .order("severity_level", { ascending: true }),
+        supabase
+          .from("users")
+          .select("id, full_name, role")
+          .eq("status", "active")
+          .order("full_name", { ascending: true }),
+      ]);
+      if (defectsRes.error || !defectsRes.data) {
         setLoadError(true);
         setDefects([]);
       } else {
-        setDefects(data as Defect[]);
+        setDefects(defectsRes.data as Defect[]);
       }
+      setCriteria((criteriaRes.data ?? []) as SlaCriteria[]);
+      setOfficers((officersRes.data ?? []) as Officer[]);
       setLoading(false);
     };
     fetch();
@@ -124,9 +162,66 @@ export default function AnalyticsCharts() {
     count,
   })).sort((a, b) => b.shr - a.shr);
 
+  // ── SLA: overdue defects ────────────────────────────────────────────────────
+  // A defect is overdue when it is not resolved and created_at + the
+  // severity target (severity_criteria.target_resolution_days) has passed.
+  const now = new Date();
+  const overdueList = defects
+    .filter((d) => isOverdue(d, criteria, now))
+    .sort((a, b) => daysOverdue(b, criteria, now) - daysOverdue(a, criteria, now));
+  const overdueCount = overdueList.length;
+
+  // ── Resolution time ─────────────────────────────────────────────────────────
+  const resolvedDefects = defects.filter((d) => d.status === "resolved");
+  const resolvedTimes = resolvedDefects
+    .map((d) => resolutionDays(d.created_at, d.resolved_at))
+    .filter((v): v is number => v !== null);
+  const avgResolution = average(resolvedTimes);
+  const withinSla = resolvedDefects.filter((d) => {
+    const days = resolutionDays(d.created_at, d.resolved_at);
+    if (days === null) return false;
+    return days <= targetDaysFor(d.severity, criteria);
+  }).length;
+  const resolutionBySeverity = [1, 2, 3, 4, 5].map((sev) => {
+    const sevResolved = resolvedDefects.filter((d) => d.severity === sev);
+    const sevTimes = sevResolved
+      .map((d) => resolutionDays(d.created_at, d.resolved_at))
+      .filter((v): v is number => v !== null);
+    return {
+      severity: sev,
+      label: `Level ${sev} (${severityLabel(sev)})`,
+      resolved: sevResolved.length,
+      avgDays: formatDurationDays(average(sevTimes)),
+    };
+  });
+  const slaTargets = [1, 2, 3, 4, 5].map((sev) => ({
+    severity: sev,
+    label: `Level ${sev} (${severityLabel(sev)})`,
+    targetDays: targetDaysFor(sev, criteria),
+    open: defects.filter((d) => d.severity === sev && d.status !== "resolved").length,
+    overdue: defects.filter((d) => d.severity === sev && isOverdue(d, criteria, now)).length,
+  }));
+
+  // ── Workload by officer ─────────────────────────────────────────────────────
+  const officerNames = new Map(officers.map((o) => [o.id, o.full_name ?? "Unknown"]));
+  const workloadMap = new Map<string, { name: string; open: number; overdue: number; resolved: number }>();
+  for (const d of defects) {
+    const key = d.assigned_to ?? "unassigned";
+    const name = d.assigned_to ? officerNames.get(d.assigned_to) ?? "Unknown" : "Unassigned";
+    const entry = workloadMap.get(key) ?? { name, open: 0, overdue: 0, resolved: 0 };
+    if (d.status === "resolved") {
+      entry.resolved += 1;
+    } else {
+      entry.open += 1;
+      if (isOverdue(d, criteria, now)) entry.overdue += 1;
+    }
+    workloadMap.set(key, entry);
+  }
+  const workload = [...workloadMap.values()].sort((a, b) => b.open - a.open || b.overdue - a.overdue);
+
   // ── Summary Stats ─────────────────────────────────────────────────────────────
   const total = defects.length;
-  const resolved = defects.filter(d => d.status === "resolved").length;
+  const resolved = resolvedDefects.length;
   const critical = defects.filter(d => d.severity >= 4).length;
   // Same definition as the dashboard home: assessed + escalated.
   const assessed = defects.filter(d => d.status === "assessed" || d.status === "escalated").length;
@@ -176,7 +271,7 @@ export default function AnalyticsCharts() {
     );
   }
 
-  const StatCard = ({ icon: Icon, label, value, color, href }: { icon: React.ElementType; label: string; value: number; color: string; href?: string }) => {
+  const StatCard = ({ icon: Icon, label, value, color, href }: { icon: React.ElementType; label: string; value: number | string; color: string; href?: string }) => {
     const inner = (
       <>
         <div className={`w-12 h-12 rounded-xl flex items-center justify-center ${color}`}>
@@ -209,9 +304,13 @@ export default function AnalyticsCharts() {
     </div>
   );
 
+  const exportChip =
+    "inline-flex items-center gap-1.5 rounded-lg border border-borderDark bg-bg px-3 py-1.5 text-xs font-semibold text-textDefault hover:border-primary";
+  const today = new Date().toISOString().slice(0, 10);
+
   return (
     <div className="max-w-7xl mx-auto px-4 sm:px-6 py-10 space-y-10 animate-in fade-in duration-500">
-      
+
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-borderDark pb-6">
         <div>
@@ -236,6 +335,43 @@ export default function AnalyticsCharts() {
               <option value={12}>Last 12 months</option>
             </select>
           </label>
+          <a href="/api/analytics/export" className={exportChip} title="Download the analytics summary as a CSV">
+            Analytics CSV
+          </a>
+          <a href="/api/defects/export" className={exportChip} title="Download every defect as a CSV">
+            Defects CSV
+          </a>
+          <PDFDownloadLink
+            document={
+              <AnalyticsDocument
+                generatedDate={format(new Date(), "MMM d, yyyy")}
+                total={total}
+                resolved={resolved}
+                open={total - resolved}
+                overdue={overdueCount}
+                avgResolution={formatDurationDays(avgResolution)}
+                withinSla={`${withinSla} of ${resolved}`}
+                slaTargets={slaTargets}
+                resolutionBySeverity={resolutionBySeverity}
+                workload={workload.map((w) => ({ label: w.name, open: w.open, overdue: w.overdue, resolved: w.resolved }))}
+                overdueList={overdueList.map((d) => ({
+                  id: d.id,
+                  title: d.title,
+                  severity: d.severity,
+                  dueDate: formatDateShort(defectDueDate(d.created_at, targetDaysFor(d.severity, criteria)).toISOString()),
+                  daysOverdue: daysOverdue(d, criteria, now),
+                }))}
+              />
+            }
+            fileName={`IMAT_Analytics_${today}.pdf`}
+            className={exportChip}
+          >
+            {({ loading: pdfLoading }) => (
+              <span className="inline-flex items-center gap-1.5">
+                <Download size={13} /> {pdfLoading ? "Preparing PDF…" : "PDF"}
+              </span>
+            )}
+          </PDFDownloadLink>
           <div className="text-xs font-mono text-text3 bg-bg border border-borderDark rounded px-3 py-1.5">
             {total} total defects
           </div>
@@ -248,6 +384,13 @@ export default function AnalyticsCharts() {
         <StatCard icon={AlertTriangle} label="Critical / Emergency" value={critical} color="bg-danger/10 text-danger" href="/dashboard/defects?minSeverity=4" />
         <StatCard icon={TrendingUp} label="Under Assessment" value={assessed} color="bg-warning/10 text-warning" href="/dashboard/defects?status=assessed" />
         <StatCard icon={CheckCircle} label="Resolved" value={resolved} color="bg-success/10 text-success" href="/dashboard/defects?status=resolved" />
+      </div>
+
+      {/* SLA Stats */}
+      <div className="grid grid-cols-2 lg:grid-cols-3 gap-4">
+        <StatCard icon={Clock} label="Overdue (past SLA)" value={overdueCount} color="bg-danger/10 text-danger" href="/dashboard/defects?overdue=1" />
+        <StatCard icon={Timer} label="Avg resolution time" value={formatDurationDays(avgResolution)} color="bg-primary/10 text-primary" />
+        <StatCard icon={ShieldCheck} label="Resolved within SLA" value={`${withinSla} of ${resolved}`} color="bg-success/10 text-success" />
       </div>
 
       {/* Row 1: Line chart + Donut */}
@@ -415,6 +558,138 @@ export default function AnalyticsCharts() {
                 </div>
               );
             })}
+          </div>
+        )}
+      </ChartCard>
+
+      {/* Row 4: SLA — overdue list + resolution time + targets */}
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+        <ChartCard
+          title="Overdue Defects"
+          subtitle="Not resolved and past the severity target (90 / 60 / 30 / 7 / 1 days for levels 1–5)"
+        >
+          {overdueList.length === 0 ? (
+            <div className="h-[200px] flex items-center justify-center text-text3 font-mono text-sm">
+              No overdue defects — everything is within its SLA target.
+            </div>
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-sm text-textDefault">
+                <thead>
+                  <tr className="border-b border-borderDark font-mono text-[10px] uppercase text-text3 tracking-wider">
+                    <th className="py-2 pr-2 font-medium">Tracking ID</th>
+                    <th className="py-2 pr-2 font-medium">Defect</th>
+                    <th className="py-2 pr-2 font-medium">Due</th>
+                    <th className="py-2 font-medium text-right">Days overdue</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-borderDark/50">
+                  {overdueList.map((d) => (
+                    <tr key={d.id} className="hover:bg-bg/50">
+                      <td className="py-2 pr-2 font-mono text-xs text-text3">{d.id}</td>
+                      <td className="py-2 pr-2">
+                        <Link href={`/dashboard/defects/${d.id}`} className="font-medium hover:text-primary hover:underline">
+                          {d.title}
+                        </Link>
+                        <div className="text-xs text-text3">{severityLabel(d.severity)} · {STATUS_LABEL[d.status] ?? d.status}</div>
+                      </td>
+                      <td className="py-2 pr-2 text-xs text-text2">
+                        {formatDateShort(defectDueDate(d.created_at, targetDaysFor(d.severity, criteria)).toISOString())}
+                      </td>
+                      <td className="py-2 text-right">
+                        <span className="badge badge-danger">{daysOverdue(d, criteria, now)}d</span>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </ChartCard>
+
+        <div className="space-y-6">
+          <ChartCard title="Average Resolution Time" subtitle="Report to resolved, from the defect timeline">
+            <p className="text-sm text-text2">
+              Overall: <strong className="text-textDefault">{formatDurationDays(avgResolution)}</strong>
+              {" "}across {resolved} resolved defect{resolved === 1 ? "" : "s"}.
+            </p>
+            <div className="overflow-x-auto mt-4">
+              <table className="w-full text-left text-sm text-textDefault">
+                <thead>
+                  <tr className="border-b border-borderDark font-mono text-[10px] uppercase text-text3 tracking-wider">
+                    <th className="py-2 pr-2 font-medium">Severity</th>
+                    <th className="py-2 pr-2 font-medium">Resolved</th>
+                    <th className="py-2 font-medium text-right">Average</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-borderDark/50">
+                  {resolutionBySeverity.map((row) => (
+                    <tr key={row.severity}>
+                      <td className="py-2 pr-2">{row.label}</td>
+                      <td className="py-2 pr-2">{row.resolved}</td>
+                      <td className="py-2 text-right">{row.avgDays}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </ChartCard>
+
+          <ChartCard title="SLA Targets" subtitle="Target resolution days per severity level">
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-sm text-textDefault">
+                <thead>
+                  <tr className="border-b border-borderDark font-mono text-[10px] uppercase text-text3 tracking-wider">
+                    <th className="py-2 pr-2 font-medium">Severity</th>
+                    <th className="py-2 pr-2 font-medium">Target</th>
+                    <th className="py-2 pr-2 font-medium">Open</th>
+                    <th className="py-2 font-medium text-right">Overdue</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-borderDark/50">
+                  {slaTargets.map((row) => (
+                    <tr key={row.severity}>
+                      <td className="py-2 pr-2">{row.label}</td>
+                      <td className="py-2 pr-2">{row.targetDays} day{row.targetDays === 1 ? "" : "s"}</td>
+                      <td className="py-2 pr-2">{row.open}</td>
+                      <td className={`py-2 text-right font-semibold ${row.overdue > 0 ? "text-danger" : ""}`}>{row.overdue}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </ChartCard>
+        </div>
+      </div>
+
+      {/* Row 5: Workload by officer */}
+      <ChartCard title="Workload by Officer" subtitle="Open, overdue and resolved counts per assigned officer">
+        {workload.length === 0 ? (
+          <div className="h-[120px] flex items-center justify-center text-text3 font-mono text-sm">
+            No assigned defects yet.
+          </div>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-sm text-textDefault">
+              <thead>
+                <tr className="border-b border-borderDark font-mono text-[10px] uppercase text-text3 tracking-wider">
+                  <th className="py-2 pr-2 font-medium">Officer</th>
+                  <th className="py-2 pr-2 font-medium">Open</th>
+                  <th className="py-2 pr-2 font-medium">Overdue</th>
+                  <th className="py-2 font-medium text-right">Resolved</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-borderDark/50">
+                {workload.map((row) => (
+                  <tr key={row.name} className="hover:bg-bg/50">
+                    <td className="py-2 pr-2 font-medium">{row.name}</td>
+                    <td className="py-2 pr-2">{row.open}</td>
+                    <td className={`py-2 pr-2 font-semibold ${row.overdue > 0 ? "text-danger" : ""}`}>{row.overdue}</td>
+                    <td className="py-2 text-right">{row.resolved}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
           </div>
         )}
       </ChartCard>
