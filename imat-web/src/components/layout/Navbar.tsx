@@ -54,7 +54,7 @@ export function Navbar() {
       <div className="mx-auto grid h-[4.5rem] max-w-7xl grid-cols-[auto_1fr_auto] items-center gap-2 px-4 sm:px-6">
         <div className="flex min-w-0 items-center">
           <Link href="/" className="group flex min-w-0 items-center gap-3 font-mono text-xl font-bold tracking-tight text-textDefault">
-              <span className="relative inline-flex h-11 w-11 items-center justify-center rounded-lg border border-borderLit/40 bg-asphalt">
+              <span className="relative inline-flex h-11 w-11 items-center justify-center rounded-lg border border-borderDark bg-bg2">
                 <Image
                   src="/images/logo.png"
                   alt="IMAT Logo"

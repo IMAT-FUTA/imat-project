@@ -131,12 +131,12 @@ export default function IssuesTrackerPage() {
         whileInView="visible"
         viewport={{ once: true }}
       >
-        <div className="mb-8 rounded-lg border border-borderDark bg-asphalt p-5 text-white shadow-lg sm:p-7">
+        <div className="hero-panel mb-8 p-5 sm:p-7">
           <div className="mb-4 inline-flex items-center gap-2 rounded border border-accent/40 bg-accent/10 px-3 py-1 font-mono text-xs font-black uppercase tracking-[0.16em] text-accent">
             Live Defect Registry
           </div>
-          <h1 className="mb-4 text-3xl font-black text-white md:text-5xl">Public Issue Tracker</h1>
-          <p className="max-w-2xl text-sm leading-relaxed text-slate-300 sm:text-base">
+          <h1 className="mb-4 text-3xl font-black text-textDefault md:text-5xl">Public Issue Tracker</h1>
+          <p className="max-w-2xl text-sm leading-relaxed text-text2 sm:text-base">
             Live tracking of all reported infrastructural issues on campus. To protect student privacy and field operations, internal severity metrics and officer assignments are hidden.
           </p>
         </div>

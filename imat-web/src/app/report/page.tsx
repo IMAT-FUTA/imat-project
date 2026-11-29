@@ -590,13 +590,13 @@ export default function ReportPage() {
      <div className="mx-auto min-h-screen max-w-5xl px-4 py-10 sm:px-6 sm:py-14">
        <Breadcrumbs className="mb-8" />
 
-      <div className="mb-8 grid gap-6 rounded-lg border border-borderDark bg-asphalt p-5 text-white shadow-lg sm:p-7 lg:grid-cols-[1fr_18rem]">
+      <div className="hero-panel mb-8 grid gap-6 p-5 sm:p-7 lg:grid-cols-[1fr_18rem]">
         <div>
           <div className="mb-4 inline-flex items-center gap-2 rounded border border-accent/40 bg-accent/10 px-3 py-1 font-mono text-[10px] font-black uppercase tracking-[0.18em] text-accent">
             <ClipboardList size={13} /> Field Intelligence Intake
           </div>
-          <h1 className="text-3xl font-black tracking-tight text-white md:text-5xl">Report Infrastructure Defect</h1>
-          <p className="mt-4 max-w-2xl text-sm leading-relaxed text-slate-300 sm:text-base">
+          <h1 className="text-3xl font-black tracking-tight text-textDefault md:text-5xl">Report Infrastructure Defect</h1>
+          <p className="mt-4 max-w-2xl text-sm leading-relaxed text-text2 sm:text-base">
             Submit a structured defect ticket with category, severity, location, and evidence so IMAT can route it for technical review.
           </p>
         </div>
@@ -616,15 +616,15 @@ export default function ReportPage() {
           ].map((item, index) => (
             <div
               key={item.label}
-              className={`rounded border p-3 ${item.done ? "border-primary/50 bg-primary/10" : "border-white/10 bg-white/[0.04]"}`}
+              className={`rounded border p-3 ${item.done ? "border-primary/50 bg-primary/10" : "border-borderDark bg-bg2"}`}
             >
               <div className="mb-2 flex items-center justify-between">
                 <item.icon size={16} className={item.done ? "text-primary" : "text-accent"} />
-                <span className="font-mono text-[9px] text-slate-500">
+                <span className="font-mono text-[9px] text-text3">
                   {item.done ? "Done" : `0${index + 1}`}
                 </span>
               </div>
-              <p className="text-xs font-black uppercase tracking-[0.14em] text-slate-300">{item.label}</p>
+              <p className="text-xs font-black uppercase tracking-[0.14em] text-text2">{item.label}</p>
             </div>
           ))}
         </div>

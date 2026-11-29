@@ -51,15 +51,15 @@ export default function DashboardPage() {
     <div className="space-y-8 animate-in fade-in duration-500">
       <Breadcrumbs className="mb-2" />
       
-      <div className="rounded-lg border border-borderDark bg-asphalt p-5 text-white shadow-lg sm:p-6">
+      <div className="hero-panel mb-8 p-5 sm:p-6">
         <div className="flex flex-col gap-3 md:flex-row md:items-end md:justify-between">
           <div>
             <div className="mb-3 inline-flex items-center gap-2 rounded border border-accent/40 bg-accent/10 px-3 py-1 font-mono text-[10px] font-black uppercase tracking-[0.18em] text-accent">
               <Gauge size={13} /> Internal Operations Console
             </div>
-            <h1 className="text-2xl font-black text-white md:text-4xl">Infrastructure Control Board</h1>
+            <h1 className="text-2xl font-black text-textDefault md:text-4xl">Infrastructure Control Board</h1>
           </div>
-          <p className="max-w-xl text-sm leading-relaxed text-slate-300">
+          <p className="max-w-xl text-sm leading-relaxed text-text2">
             Monitor active reports, move defects through assessment, and publish evidence-backed updates.
           </p>
         </div>

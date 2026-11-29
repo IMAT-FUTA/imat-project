@@ -19,13 +19,20 @@ export default function ClientToaster() {
         // toast a white pill in dark mode. The style below overrides those
         // defaults with CSS-variable references, so the toast follows the
         // active theme (the variables resolve per .dark).
+        //
+        // Visibility on EACH theme (owner requirement): the toast must
+        // never blend into the page. It uses the solid surface colour
+        // (white in light mode, dark in dark mode) with the stronger
+        // --borderLit border and a heavy shadow, so it stands out
+        // against both the cream light page and the dark page.
         style: {
-          background: "var(--bg2)",
+          background: "var(--surfaceStrong)",
           color: "var(--textDefault)",
-          border: "1px solid var(--borderDark)",
+          border: "1px solid var(--borderLit)",
+          boxShadow: "0 12px 32px rgba(0, 0, 0, 0.35)",
         },
         className:
-          "bg-bg2 text-textDefault border border-borderDark font-mono text-sm shadow-xl shadow-black/25",
+          "bg-bg2 text-textDefault border border-borderDark font-mono text-sm",
         duration: 4000,
       }}
     />

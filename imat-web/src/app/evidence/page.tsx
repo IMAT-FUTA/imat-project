@@ -93,12 +93,12 @@ export default function EvidencePage() {
     <div className="mx-auto flex min-h-screen max-w-6xl flex-col px-4 py-12 sm:px-6">
       <Breadcrumbs className="mb-8" />
 
-      <div className="mb-8 rounded-lg border border-borderDark bg-asphalt p-5 text-white shadow-lg sm:p-7">
+      <div className="hero-panel mb-8 p-5 sm:p-7">
         <div className="mb-4 inline-flex items-center gap-2 rounded border border-accent/40 bg-accent/10 px-3 py-1 text-xs font-mono font-black uppercase tracking-wider text-accent">
           <FolderKanban size={14} /> Before / After Evidence Board
         </div>
-        <h1 className="mb-4 text-3xl font-black text-white md:text-5xl">Evidence Gallery</h1>
-        <p className="max-w-2xl text-sm leading-relaxed text-slate-300 sm:text-base">
+        <h1 className="mb-4 text-3xl font-black text-textDefault md:text-5xl">Evidence Gallery</h1>
+        <p className="max-w-2xl text-sm leading-relaxed text-text2 sm:text-base">
           A continuous, documented record of infrastructural defects on the FUTA campus. Each card shows the original condition — and, once the repair is done, the after state. Items still being worked on show the before photo with the repair pending.
         </p>
       </div>

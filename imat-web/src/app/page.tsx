@@ -235,7 +235,7 @@ export default function Home() {
 
   return (
     <div className="flex w-full flex-col">
-      <section className="relative overflow-hidden bg-asphalt text-white">
+      <section className="relative overflow-hidden bg-bg2 text-textDefault">
         <div className="blueprint-grid absolute inset-0 opacity-20" />
         <div className="relative mx-auto grid max-w-7xl items-center gap-10 px-4 py-14 sm:px-6 lg:min-h-[640px] lg:grid-cols-[1.05fr_0.95fr]">
           <motion.div
@@ -243,11 +243,11 @@ export default function Home() {
             animate={{ opacity: 1, y: 0 }}
             transition={{ duration: 0.55 }}
           >
-            <h1 className="max-w-4xl text-balance text-4xl font-black leading-[0.96] tracking-tight text-white sm:text-5xl lg:text-7xl">
+            <h1 className="max-w-4xl text-balance text-4xl font-black leading-[0.96] tracking-tight text-textDefault sm:text-5xl lg:text-7xl">
               IMAT Infrastructure Command Center
             </h1>
 
-            <p className="mt-6 max-w-2xl text-base leading-relaxed text-slate-300 sm:text-lg">
+            <p className="mt-6 max-w-2xl text-base leading-relaxed text-text2 sm:text-lg">
               A structured reporting and evidence platform for campus defects, technical review, and verified maintenance follow-through.
             </p>
 
@@ -261,7 +261,7 @@ export default function Home() {
               </Link>
               <Link
                 href="/issues"
-                className="btn-dark-ghost btn-lg"
+                className="btn-outline btn-lg"
               >
                 View Tracker
                 <Gauge size={16} />
@@ -273,12 +273,12 @@ export default function Home() {
             initial={{ opacity: 0, y: 18 }}
             animate={{ opacity: 1, y: 0 }}
             transition={{ duration: 0.55, delay: 0.12 }}
-            className="rounded-lg border border-white/15 bg-white/[0.04] p-4 shadow-lg shadow-black/20 sm:p-5"
+            className="rounded-lg border border-borderDark bg-surface p-4 shadow-lg shadow-black/20 sm:p-5"
           >
-            <div className="mb-4 flex items-center justify-between border-b border-white/10 pb-4">
+            <div className="mb-4 flex items-center justify-between border-b border-borderDark pb-4">
               <div>
-                <p className="font-mono text-[10px] font-bold uppercase tracking-[0.2em] text-slate-400">Operations Board</p>
-                <h2 className="mt-1 text-2xl font-black tracking-tight text-white">Live Infrastructure Metrics</h2>
+                <p className="font-mono text-[10px] font-bold uppercase tracking-[0.2em] text-text3">Operations Board</p>
+                <h2 className="mt-1 text-2xl font-black tracking-tight text-textDefault">Live Infrastructure Metrics</h2>
               </div>
               <span
                 className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg"
@@ -292,7 +292,7 @@ export default function Home() {
               {cards.map((stat) => (
                 <div
                   key={stat.label}
-                  className="rounded-md border border-white/10 bg-black/20 p-4"
+                  className="rounded-md border border-borderDark bg-bg2 p-4"
                   style={{ borderColor: `color-mix(in oklab, ${stat.tone} 28%, transparent)` }}
                 >
                   <div className="mb-4 flex items-center justify-between">
@@ -303,23 +303,23 @@ export default function Home() {
                       <stat.icon size={17} />
                     </span>
                   </div>
-                  <p className="font-mono text-4xl font-black tabular-nums text-white">{loading ? <span className="skeleton-shimmer inline-block h-9 w-14 rounded" /> : stat.value}</p>
+                  <p className="font-mono text-4xl font-black tabular-nums text-textDefault">{loading ? <span className="skeleton-shimmer inline-block h-9 w-14 rounded" /> : stat.value}</p>
                   {/* Counts are all-time totals. */}
-                  <p className="mt-2 text-[11px] font-bold uppercase tracking-[0.15em] text-slate-400">{stat.label} · all time</p>
+                  <p className="mt-2 text-[11px] font-bold uppercase tracking-[0.15em] text-text3">{stat.label} · all time</p>
                 </div>
               ))}
             </div>
 
-            <div className="mt-4 grid gap-2 text-xs text-slate-300 sm:grid-cols-3">
-              <div className="rounded border border-white/10 bg-white/[0.06] p-3">
+            <div className="mt-4 grid gap-2 text-xs text-text2 sm:grid-cols-3">
+              <div className="rounded border border-borderDark bg-surface p-3">
                 <span className="block font-mono text-[11px] uppercase tracking-[0.16em]" style={{ color: "var(--primary)" }}>Input</span>
                 Public reports
               </div>
-              <div className="rounded border border-white/10 bg-white/[0.06] p-3">
+              <div className="rounded border border-borderDark bg-surface p-3">
                 <span className="block font-mono text-[11px] uppercase tracking-[0.16em]" style={{ color: "var(--warning)" }}>Review</span>
                 Technical assessment
               </div>
-              <div className="rounded border border-white/10 bg-white/[0.06] p-3">
+              <div className="rounded border border-borderDark bg-surface p-3">
                 <span className="block font-mono text-[11px] uppercase tracking-[0.16em]" style={{ color: "var(--success)" }}>Output</span>
                 Verified closure
               </div>

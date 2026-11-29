@@ -176,36 +176,36 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
   };
 
   const navItems = [
-    { href: "/dashboard", label: "Dashboard", icon: LayoutDashboard, classes: "text-slate-300 hover:bg-white/5 hover:text-white" },
-    { href: "/dashboard/defects", label: "Defect Masterlist", icon: Map, classes: "text-slate-300 hover:bg-white/5 hover:text-white" },
-    { href: "/dashboard/reports", label: "Engineering Reports", icon: FileText, classes: "text-slate-300 hover:bg-white/5 hover:text-white" },
-    { href: "/portal/analytics", label: "Analytics", icon: BarChart2, classes: "text-slate-300 hover:bg-white/5 hover:text-white" },
+    { href: "/dashboard", label: "Dashboard", icon: LayoutDashboard, classes: "text-text2 hover:bg-bg3 hover:text-textDefault" },
+    { href: "/dashboard/defects", label: "Defect Masterlist", icon: Map, classes: "text-text2 hover:bg-bg3 hover:text-textDefault" },
+    { href: "/dashboard/reports", label: "Engineering Reports", icon: FileText, classes: "text-text2 hover:bg-bg3 hover:text-textDefault" },
+    { href: "/portal/analytics", label: "Analytics", icon: BarChart2, classes: "text-text2 hover:bg-bg3 hover:text-textDefault" },
     // Any member (except applicants) can submit news/evidence — the manager
     // pages are their queue, so the links are open to all members. Approvers
     // get a count badge for items waiting on them.
-    ...(isMemberAuthor(profile?.role) ? [{ href: "/dashboard/news", label: "Newsroom Manager", icon: Megaphone, classes: "text-slate-300 hover:bg-white/5 hover:text-white", badge: pendingCounts.news }] : []),
-    ...(isMemberAuthor(profile?.role) ? [{ href: "/dashboard/evidence", label: "Evidence Gallery", icon: FileText, classes: "text-slate-300 hover:bg-white/5 hover:text-white", badge: pendingCounts.evidence }] : []),
-    ...(canApproveContent(profile?.role) ? [{ href: "/dashboard/approvals", label: "Approvals", icon: ClipboardCheck, classes: "text-slate-300 hover:bg-white/5 hover:text-white", badge: pendingCounts.news + pendingCounts.evidence + pendingCounts.wiki + pendingCounts.reports }] : []),
-    ...(canManageSocialLinks(profile?.role) ? [{ href: "/dashboard/social-links", label: "Social Links", icon: Share2, classes: "text-slate-300 hover:bg-white/5 hover:text-white" }] : []),
-    { href: "/dashboard/directory", label: "Member Directory", icon: Users, classes: "text-slate-300 hover:bg-white/5 hover:text-white" },
-    { href: "/dashboard/contact-messages", label: "Contact Inbox", icon: Mail, classes: "text-slate-300 hover:bg-white/5 hover:text-white" },
-    { href: "/dashboard/applications", label: "Applications", icon: ClipboardList, classes: "text-slate-300 hover:bg-white/5 hover:text-white" },
-    ...(["owner", "admin"].includes(profile?.role || "") ? [{ href: "/dashboard/intake", label: "Intake Cycles", icon: CalendarDays, classes: "text-slate-300 hover:bg-white/5 hover:text-white" }] : []),
-    ...(["owner", "admin"].includes(profile?.role || "") ? [{ href: "/dashboard/zones", label: "Campus Zones", icon: MapPin, classes: "text-slate-300 hover:bg-white/5 hover:text-white" }] : []),
-    ...(["owner", "admin"].includes(profile?.role || "") ? [{ href: "/dashboard/invite", label: "Invite Member", icon: UserPlus, classes: "text-slate-300 hover:bg-white/5 hover:text-white" }] : []),
-    ...(["owner", "admin"].includes(profile?.role || "") ? [{ href: "/dashboard/email-logs", label: "Mail Log", icon: Mail, classes: "text-slate-300 hover:bg-white/5 hover:text-white" }] : []),
-    { href: "/dashboard/profile", label: "My Profile", icon: User, classes: "text-slate-300 hover:bg-white/5 hover:text-white" },
-    { href: "/dashboard/wiki", label: "Knowledge Base", icon: BookOpen, classes: "text-slate-300 hover:bg-white/5 hover:text-white", badge: pendingCounts.wiki },
-    { href: "/dashboard/activity", label: "Activity Timeline", icon: Activity, classes: "text-slate-300 hover:bg-white/5 hover:text-white" },
-    { href: "/dashboard/volunteer", label: "Volunteer Hours", icon: Clock, classes: "text-slate-300 hover:bg-white/5 hover:text-white" },
+    ...(isMemberAuthor(profile?.role) ? [{ href: "/dashboard/news", label: "Newsroom Manager", icon: Megaphone, classes: "text-text2 hover:bg-bg3 hover:text-textDefault", badge: pendingCounts.news }] : []),
+    ...(isMemberAuthor(profile?.role) ? [{ href: "/dashboard/evidence", label: "Evidence Gallery", icon: FileText, classes: "text-text2 hover:bg-bg3 hover:text-textDefault", badge: pendingCounts.evidence }] : []),
+    ...(canApproveContent(profile?.role) ? [{ href: "/dashboard/approvals", label: "Approvals", icon: ClipboardCheck, classes: "text-text2 hover:bg-bg3 hover:text-textDefault", badge: pendingCounts.news + pendingCounts.evidence + pendingCounts.wiki + pendingCounts.reports }] : []),
+    ...(canManageSocialLinks(profile?.role) ? [{ href: "/dashboard/social-links", label: "Social Links", icon: Share2, classes: "text-text2 hover:bg-bg3 hover:text-textDefault" }] : []),
+    { href: "/dashboard/directory", label: "Member Directory", icon: Users, classes: "text-text2 hover:bg-bg3 hover:text-textDefault" },
+    { href: "/dashboard/contact-messages", label: "Contact Inbox", icon: Mail, classes: "text-text2 hover:bg-bg3 hover:text-textDefault" },
+    { href: "/dashboard/applications", label: "Applications", icon: ClipboardList, classes: "text-text2 hover:bg-bg3 hover:text-textDefault" },
+    ...(["owner", "admin"].includes(profile?.role || "") ? [{ href: "/dashboard/intake", label: "Intake Cycles", icon: CalendarDays, classes: "text-text2 hover:bg-bg3 hover:text-textDefault" }] : []),
+    ...(["owner", "admin"].includes(profile?.role || "") ? [{ href: "/dashboard/zones", label: "Campus Zones", icon: MapPin, classes: "text-text2 hover:bg-bg3 hover:text-textDefault" }] : []),
+    ...(["owner", "admin"].includes(profile?.role || "") ? [{ href: "/dashboard/invite", label: "Invite Member", icon: UserPlus, classes: "text-text2 hover:bg-bg3 hover:text-textDefault" }] : []),
+    ...(["owner", "admin"].includes(profile?.role || "") ? [{ href: "/dashboard/email-logs", label: "Mail Log", icon: Mail, classes: "text-text2 hover:bg-bg3 hover:text-textDefault" }] : []),
+    { href: "/dashboard/profile", label: "My Profile", icon: User, classes: "text-text2 hover:bg-bg3 hover:text-textDefault" },
+    { href: "/dashboard/wiki", label: "Knowledge Base", icon: BookOpen, classes: "text-text2 hover:bg-bg3 hover:text-textDefault", badge: pendingCounts.wiki },
+    { href: "/dashboard/activity", label: "Activity Timeline", icon: Activity, classes: "text-text2 hover:bg-bg3 hover:text-textDefault" },
+    { href: "/dashboard/volunteer", label: "Volunteer Hours", icon: Clock, classes: "text-text2 hover:bg-bg3 hover:text-textDefault" },
   ];
 
   return (
     <div className="min-h-screen flex flex-col md:h-dvh md:flex-row md:overflow-hidden">
       <OfflineBanner />
-      <aside className="hidden w-72 flex-col border-r border-white/10 bg-asphalt text-white md:sticky md:top-0 md:flex md:h-dvh md:shrink-0">
-         <div className="flex items-center gap-3 border-b border-white/10 p-6">
-            <span className="relative inline-flex h-10 w-10 items-center justify-center rounded-lg border border-white/10 bg-black/30 shadow-[0_10px_24px_rgba(0,0,0,0.35)]">
+      <aside className="hidden w-72 flex-col border-r border-borderDark bg-surfaceStrong text-textDefault md:sticky md:top-0 md:flex md:h-dvh md:shrink-0">
+         <div className="flex items-center gap-3 border-b border-borderDark p-6">
+            <span className="relative inline-flex h-10 w-10 items-center justify-center rounded-lg border border-borderDark bg-bg2 shadow-[0_10px_24px_rgba(0,0,0,0.35)]">
               <Image
                 src="/images/logo.png"
                 alt="IMAT"
@@ -217,8 +217,8 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
               />
             </span>
             <div>
-              <div className="font-bold tracking-tight text-white">IMAT Portal</div>
-              <div className="truncate font-mono text-[10px] uppercase tracking-[0.16em] text-slate-400">{profile?.role.replace("_", " ")}</div>
+              <div className="font-bold tracking-tight text-textDefault">IMAT Portal</div>
+              <div className="truncate font-mono text-[10px] uppercase tracking-[0.16em] text-text3">{profile?.role.replace("_", " ")}</div>
             </div>
          </div>
          <nav className="scrollbar-thin min-h-0 flex-grow space-y-2 overflow-y-auto p-4">
@@ -236,7 +236,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
               </Link>
             ))}
             
-            <div className="px-4 pb-1 pt-2 font-mono text-[10px] uppercase tracking-wider text-slate-500">Field Operations</div>
+            <div className="px-4 pb-1 pt-2 font-mono text-[10px] uppercase tracking-wider text-text3">Field Operations</div>
             
             {['admin', 'owner', 'field_officer', 'technical_officer'].includes(profile?.role || '') && (
               <Link href="/dashboard/defects/new" className="flex items-center gap-3 rounded-md px-4 py-3 text-sm font-bold text-warning transition-colors hover:bg-warning/10 hover:text-warning">
@@ -245,25 +245,25 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
             )}
 
             {isMemberAuthor(profile?.role) && (
-               <Link href="/dashboard/campaigns/new" className="flex items-center gap-3 rounded-md px-4 py-3 text-sm font-medium text-slate-300 transition-colors hover:bg-white/5 hover:text-white">
+               <Link href="/dashboard/campaigns/new" className="flex items-center gap-3 rounded-md px-4 py-3 text-sm font-medium text-text2 transition-colors hover:bg-bg3 hover:text-textDefault">
                  <Megaphone size={18} /> Broadcast & Campaigns
                </Link>
             )}
 
-            <div className="px-4 pb-1 pt-2 font-mono text-[10px] uppercase tracking-wider text-slate-500">Public Portal</div>
+            <div className="px-4 pb-1 pt-2 font-mono text-[10px] uppercase tracking-wider text-text3">Public Portal</div>
 
-            <Link href="/issues" className="flex items-center gap-3 rounded-md px-4 py-3 text-sm font-medium text-slate-300 transition-colors hover:bg-white/5 hover:text-white">
+            <Link href="/issues" className="flex items-center gap-3 rounded-md px-4 py-3 text-sm font-medium text-text2 transition-colors hover:bg-bg3 hover:text-textDefault">
               <Map size={18} /> Issue Tracker
             </Link>
-            <Link href="/evidence" className="flex items-center gap-3 rounded-md px-4 py-3 text-sm font-medium text-slate-300 transition-colors hover:bg-white/5 hover:text-white">
+            <Link href="/evidence" className="flex items-center gap-3 rounded-md px-4 py-3 text-sm font-medium text-text2 transition-colors hover:bg-bg3 hover:text-textDefault">
               <FileText size={18} /> Evidence Gallery
             </Link>
-            <Link href="/newsroom" className="flex items-center gap-3 rounded-md px-4 py-3 text-sm font-medium text-slate-300 transition-colors hover:bg-white/5 hover:text-white">
+            <Link href="/newsroom" className="flex items-center gap-3 rounded-md px-4 py-3 text-sm font-medium text-text2 transition-colors hover:bg-bg3 hover:text-textDefault">
               <Megaphone size={18} /> Newsroom
             </Link>
 
          </nav>
-         <div className="border-t border-white/10 bg-black/15 p-4 text-sm text-slate-400">
+         <div className="border-t border-borderDark bg-bg2 p-4 text-sm text-text3">
             <button onClick={handleLogout} className="flex w-full items-center gap-3 rounded-md px-4 py-3 text-left font-medium transition-colors hover:bg-danger/10 hover:text-danger">
               <LogOut size={18} /> Sign Out
             </button>
@@ -313,7 +313,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
                 onClick={() => setMenuOpen(false)}
               />
               <motion.aside
-                className="scrollbar-thin fixed left-0 top-16 z-30 h-[calc(100dvh-4rem)] w-80 max-w-[88vw] overflow-y-auto overscroll-contain border-r border-white/10 bg-asphalt p-4 pb-24 text-white shadow-2xl md:hidden"
+                className="scrollbar-thin fixed left-0 top-16 z-30 h-[calc(100dvh-4rem)] w-80 max-w-[88vw] overflow-y-auto overscroll-contain border-r border-borderDark bg-surfaceStrong p-4 pb-24 text-textDefault shadow-2xl md:hidden"
                 style={{ WebkitOverflowScrolling: "touch" }}
                 initial={{ x: -24, opacity: 0 }}
                 animate={{ x: 0, opacity: 1 }}
@@ -340,21 +340,21 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
                     </Link>
                   )}
                   {isMemberAuthor(profile?.role) && (
-                    <Link href="/dashboard/campaigns/new" onClick={() => setMenuOpen(false)} className="flex items-center gap-3 rounded-md px-4 py-3 text-sm font-medium text-slate-300 transition-colors hover:bg-white/5 hover:text-white">
+                    <Link href="/dashboard/campaigns/new" onClick={() => setMenuOpen(false)} className="flex items-center gap-3 rounded-md px-4 py-3 text-sm font-medium text-text2 transition-colors hover:bg-bg3 hover:text-textDefault">
                       <Megaphone size={18} /> Broadcast & Campaigns
                     </Link>
                   )}
-                  <div className="px-4 pb-1 pt-2 font-mono text-[10px] uppercase tracking-wider text-slate-500">Public Portal</div>
-                  <Link href="/issues" onClick={() => setMenuOpen(false)} className="flex items-center gap-3 rounded-md px-4 py-3 text-sm font-medium text-slate-300 transition-colors hover:bg-white/5 hover:text-white">
+                  <div className="px-4 pb-1 pt-2 font-mono text-[10px] uppercase tracking-wider text-text3">Public Portal</div>
+                  <Link href="/issues" onClick={() => setMenuOpen(false)} className="flex items-center gap-3 rounded-md px-4 py-3 text-sm font-medium text-text2 transition-colors hover:bg-bg3 hover:text-textDefault">
                     <Map size={18} /> Issue Tracker
                   </Link>
-                  <Link href="/evidence" onClick={() => setMenuOpen(false)} className="flex items-center gap-3 rounded-md px-4 py-3 text-sm font-medium text-slate-300 transition-colors hover:bg-white/5 hover:text-white">
+                  <Link href="/evidence" onClick={() => setMenuOpen(false)} className="flex items-center gap-3 rounded-md px-4 py-3 text-sm font-medium text-text2 transition-colors hover:bg-bg3 hover:text-textDefault">
                     <FileText size={18} /> Evidence Gallery
                   </Link>
-                  <Link href="/newsroom" onClick={() => setMenuOpen(false)} className="flex items-center gap-3 rounded-md px-4 py-3 text-sm font-medium text-slate-300 transition-colors hover:bg-white/5 hover:text-white">
+                  <Link href="/newsroom" onClick={() => setMenuOpen(false)} className="flex items-center gap-3 rounded-md px-4 py-3 text-sm font-medium text-text2 transition-colors hover:bg-bg3 hover:text-textDefault">
                     <Megaphone size={18} /> Newsroom
                   </Link>
-                  <button onClick={handleLogout} className="flex w-full items-center gap-3 rounded-md px-4 py-3 text-left text-sm font-medium text-slate-300 transition-colors hover:bg-danger/10 hover:text-danger">
+                  <button onClick={handleLogout} className="flex w-full items-center gap-3 rounded-md px-4 py-3 text-left text-sm font-medium text-text2 transition-colors hover:bg-danger/10 hover:text-danger">
                     <LogOut size={18} /> Sign Out
                   </button>
                 </nav>

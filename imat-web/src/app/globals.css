@@ -165,7 +165,6 @@
   .btn-primary,
   .btn-outline,
   .btn-ghost,
-  .btn-dark-ghost,
   .btn-danger {
     display: inline-flex;
     align-items: center;
@@ -185,7 +184,6 @@
   .btn-primary:active,
   .btn-outline:active,
   .btn-ghost:active,
-  .btn-dark-ghost:active,
   .btn-danger:active {
     transform: scale(0.97);
     opacity: 0.9;
@@ -195,7 +193,6 @@
   .btn-primary:focus-visible,
   .btn-outline:focus-visible,
   .btn-ghost:focus-visible,
-  .btn-dark-ghost:focus-visible,
   .btn-danger:focus-visible {
     outline: 2px solid var(--primary);
     outline-offset: 2px;
@@ -205,7 +202,6 @@
   .btn-primary:disabled,
   .btn-outline:disabled,
   .btn-ghost:disabled,
-  .btn-dark-ghost:disabled,
   .btn-danger:disabled {
     cursor: not-allowed;
     opacity: 0.6;
@@ -264,15 +260,6 @@
     background: var(--bg3);
     color: var(--textDefault);
   }
-  .btn-dark-ghost {
-    border-color: rgba(255, 255, 255, 0.2);
-    background: rgba(255, 255, 255, 0.05);
-    color: #fff;
-  }
-  .btn-dark-ghost:hover {
-    border-color: var(--primary);
-    color: var(--primary);
-  }
   .btn-sm {
     padding: 0.5rem 0.875rem;
     font-size: 0.75rem;
@@ -290,6 +277,19 @@
     border-radius: 0.75rem;
     border: 1px solid var(--borderDark);
     background: var(--surfaceStrong);
+    box-shadow: 0 14px 34px rgba(17, 24, 32, 0.07);
+  }
+
+  /* ── Theme-aware hero/header panel ──────────────────────────────
+     Light in light mode, dark in dark mode. Replaces the old
+     hardcoded bg-asphalt panels (landing hero, page headers, footer,
+     dashboard sidebar) that stayed dark in light mode. Inner text
+     uses the text-textDefault / text-text2 / text-text3 tokens. */
+  .hero-panel {
+    border-radius: 0.75rem;
+    border: 1px solid var(--borderDark);
+    background: var(--surfaceStrong);
+    color: var(--textDefault);
     box-shadow: 0 14px 34px rgba(17, 24, 32, 0.07);
   }
   .card-hover {
