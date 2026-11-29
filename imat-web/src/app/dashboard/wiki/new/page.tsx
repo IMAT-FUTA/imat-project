@@ -191,7 +191,16 @@ export default function NewWikiPage() {
           : "Knowledge page created."
     );
     clearDraft();
-    router.push(mode === "publish" ? `/dashboard/wiki/${data.slug}` : "/dashboard/wiki");
+    // Land where the page now lives: a published page on its own detail
+    // page, a draft or a submitted page on the drafts-filtered list so
+    // the author sees it right away.
+    router.push(
+      mode === "publish"
+        ? `/dashboard/wiki/${data.slug}`
+        : mode === "submit"
+          ? "/dashboard/wiki?mine=1&status=pending_approval"
+          : "/dashboard/wiki?mine=1&status=draft",
+    );
   };
 
   if (loading) {

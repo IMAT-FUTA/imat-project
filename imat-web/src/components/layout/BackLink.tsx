@@ -7,9 +7,10 @@ import { PREV_PATH_KEY } from "@/components/layout/NavigationTracker";
 /**
  * A Back link that returns to the parent list WITH its filters. When the
  * visitor arrived from that list inside the app (recorded by
- * NavigationTracker), router.back() restores the exact list URL from
- * history — filters included. Otherwise (direct link, shared URL, search
- * result) it pushes the list URL, so Back can never leave the site.
+ * NavigationTracker as the full URL, path + query), router.back() restores
+ * the exact list URL from history — filters included. Otherwise (direct
+ * link, shared URL, search result) it pushes the list URL, so Back can
+ * never leave the site.
  * It stays a real <a href> so middle-click / open-in-new-tab still works
  * (those open the plain list URL).
  */
@@ -37,7 +38,10 @@ export default function BackLink({
         } catch {
           prev = null;
         }
-        if (prev === href) {
+        // The stored previous URL carries its query string; compare
+        // pathnames so a filtered list still counts as "came from here".
+        const prevPath = prev ? prev.split("?")[0] : null;
+        if (prevPath === href) {
           router.back();
         } else {
           router.push(href);

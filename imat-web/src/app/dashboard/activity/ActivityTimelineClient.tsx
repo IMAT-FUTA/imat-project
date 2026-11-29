@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { Clock3, Search, Trash2, AlertTriangle, X } from "lucide-react";
 import { format, formatDistanceToNow, isToday, isYesterday } from "date-fns";
@@ -168,6 +168,20 @@ function HeadingWithLink({ title, entityId, entityLinks }: { title: string; enti
 
 export default function ActivityTimelineClient({ logs, entityLinks, canModerate, deleteActivityLog }: Props) {
   const [deletingLog, setDeletingLog] = useState<ActivityLog | null>(null);
+  // After a "Load more" navigation, return to the last entry the member
+  // could see instead of the top of the list (the anchor is stored by
+  // LoadMoreButton before the navigation, then cleared here).
+  useEffect(() => {
+    try {
+      const anchor = window.sessionStorage.getItem("imat:activity-anchor");
+      if (!anchor) return;
+      window.sessionStorage.removeItem("imat:activity-anchor");
+      const element = document.getElementById(`activity-${anchor}`);
+      if (element) element.scrollIntoView({ block: "start" });
+    } catch {
+      // Storage or scrolling unavailable — the list still renders.
+    }
+  }, []);
   // Family + search live in the URL (?family=&q=) so Back, refresh, and a
   // shared link restore the timeline. The server-side ?limit= is left
   // untouched by the sync (unknown params are preserved).
@@ -282,7 +296,7 @@ export default function ActivityTimelineClient({ logs, entityLinks, canModerate,
                   const headingHasEntity = log.entity_id ? humanise(log.title).includes(log.entity_id) : false;
                   const actor = log.actor?.full_name || log.actor?.email || "Unknown user";
                   return (
-                    <div key={log.id} className={`rounded-xl border border-soft border-l-4 ${meta.border} bg-bg2 p-5`}>
+                    <div key={log.id} id={`activity-${log.id}`} className={`rounded-xl border border-soft border-l-4 ${meta.border} bg-bg2 p-5`}>
                       <div className="flex flex-wrap items-center justify-between gap-3">
                         <span className="flex min-w-0 items-start gap-2">
                           <span className={`mt-1.5 h-2.5 w-2.5 shrink-0 rounded-full ${meta.dot}`} aria-hidden />

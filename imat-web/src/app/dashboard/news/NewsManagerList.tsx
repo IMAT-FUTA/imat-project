@@ -97,26 +97,30 @@ export default function NewsManagerList({
   cancelScheduledBroadcast: ServerAction;
 }) {
   // Search + status live in the URL (?q=&status=) so Back, refresh, and a
-  // shared link restore the list.
+  // shared link restore the list. "Mine only" (?mine=1) isolates the
+  // author's own drafts, pending and published items.
   const [urlFilters, updateUrlFilters, resetUrlFilters] = useListUrlState(
-    { q: "", status: "all" },
-    { allowed: { status: ["all", "draft", "scheduled", "pending_approval", "published"] } },
+    { q: "", status: "all", mine: "" },
+    { allowed: { status: ["all", "draft", "scheduled", "pending_approval", "published"], mine: ["1"] } },
   );
   const activeStatus = urlFilters.status;
   const setActiveStatus = (value: string) => updateUrlFilters({ status: value });
   const query = urlFilters.q;
   const setQuery = (value: string) => updateUrlFilters({ q: value });
+  const mineOnly = urlFilters.mine === "1";
+  const setMineOnly = (value: boolean) => updateUrlFilters({ mine: value ? "1" : "" });
   const [confirmPublish, setConfirmPublish] = useState<AnnouncementRow | null>(null);
 
   const searched = useMemo(() => {
     const q = query.trim().toLowerCase();
-    if (!q) return items;
-    return items.filter((item) =>
+    const mineFiltered = mineOnly ? items.filter((item) => item.author_id === userId) : items;
+    if (!q) return mineFiltered;
+    return mineFiltered.filter((item) =>
       `${item.title} ${item.excerpt ?? ""} ${item.topic ?? ""} ${item.author?.full_name ?? ""}`
         .toLowerCase()
         .includes(q),
     );
-  }, [items, query]);
+  }, [items, query, mineOnly, userId]);
 
   const statusCounts = useMemo(() => {
     const counts: Record<string, number> = {
@@ -160,7 +164,7 @@ export default function NewsManagerList({
 
   return (
     <>
-      <div className="mb-4">
+      <div className="mb-4 flex flex-wrap items-center gap-3">
         <FilterChips
           chips={[
             { id: "all", label: "All", count: statusCounts.all },
@@ -173,6 +177,14 @@ export default function NewsManagerList({
           onChange={setActiveStatus}
           ariaLabel="Filter broadcasts by status"
         />
+        <button
+          type="button"
+          onClick={() => setMineOnly(!mineOnly)}
+          aria-pressed={mineOnly}
+          className={`shrink-0 rounded-lg border px-3 py-1.5 text-xs font-bold transition-colors ${mineOnly ? "border-primary bg-primary/10 text-primary" : "border-soft bg-bg text-textDefault hover:border-primary"}`}
+        >
+          Mine only
+        </button>
       </div>
       <div className="relative mb-6">
         <Search

@@ -110,7 +110,8 @@ export default function ReportGenerator() {
   // deliberately chosen period apart from the untouched default.
   const [periodDefault] = useState(defaultPeriod);
   // Exclusions a resumed draft asked for, applied once the defects for the
-  // restored period have loaded (fetchDefects resets exclusions otherwise).
+  // restored period have loaded (fetchDefects keeps only exclusions that
+  // still exist in the period).
   const pendingExclusionsRef = useRef<string[] | null>(null);
 
   const draftValue = useMemo<ReportDraftData>(
@@ -171,18 +172,26 @@ export default function ReportGenerator() {
     if (error || !data) {
       setFetchError("Could not load defects for this period. Check your connection and try again.");
       setDefects([]);
-      setExcludedIds(new Set());
+      // Keep the exclusions: the next successful fetch re-applies the
+      // ones that still exist in the period.
     } else {
-      setDefects((data as DbDefect[]).map(normalizeDefect));
-      // A resumed draft asked for these exclusions — re-apply them now that
-      // the period's defects are known (only ids present in this period).
-      if (pendingExclusionsRef.current) {
-        const wanted = new Set(pendingExclusionsRef.current);
-        pendingExclusionsRef.current = null;
-        setExcludedIds(new Set((data as DbDefect[]).map((d) => d.id).filter((id) => wanted.has(id))));
-      } else {
-        setExcludedIds(new Set());
-      }
+      const normalized = (data as DbDefect[]).map(normalizeDefect);
+      setDefects(normalized);
+      // A period change no longer wipes the member's exclusions: choices
+      // for defects that are still in the new period carry over, and a
+      // resumed draft's exclusions merge in with them.
+      const dataIds = new Set(normalized.map((d) => d.id));
+      setExcludedIds((prev) => {
+        const kept = new Set([...prev].filter((id) => dataIds.has(id)));
+        if (pendingExclusionsRef.current) {
+          const wanted = new Set(pendingExclusionsRef.current);
+          pendingExclusionsRef.current = null;
+          for (const id of wanted) {
+            if (dataIds.has(id)) kept.add(id);
+          }
+        }
+        return kept;
+      });
     }
     setLoading(false);
   }, []);
@@ -306,7 +315,9 @@ export default function ReportGenerator() {
           : "Report saved as a draft.",
       );
       clearDraft();
-      router.push("/dashboard/reports");
+      // Land on the filtered list so the just-saved report is visible:
+      // Drafts for a draft, Pending approval for a submission.
+      router.push(status === "pending_approval" ? "/dashboard/reports?status=pending" : "/dashboard/reports?status=draft");
     }
     setSaving(false);
   };

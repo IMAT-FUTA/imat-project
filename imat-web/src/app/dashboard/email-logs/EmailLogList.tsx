@@ -5,7 +5,7 @@ import { ChevronDown, Search } from "lucide-react";
 import { toast } from "react-hot-toast";
 import { format } from "date-fns";
 import FilterChips from "@/components/list/FilterChips";
-import { retryEmailLog } from "./actions";
+import { retryAllFailedEmails, retryEmailLog } from "./actions";
 import { useListUrlState } from "@/lib/useListUrlState";
 
 export type EmailLogRow = {
@@ -118,17 +118,50 @@ function statusSummary(rows: EmailLogRow[]) {
   return `${sent} sent · ${failed} failed`;
 }
 
+/** Where a log row's subject record lives, so a failed send can be traced
+    back to the thing it was about. Application mail keys off the
+    recipient's email; announcement mail off the subject. */
+function recordHrefFor(row: EmailLogRow): string | null {
+  const email = encodeURIComponent(row.recipient);
+  if (
+    row.type === "application_received" ||
+    row.type === "acceptance" ||
+    row.type === "rejection" ||
+    row.type === "invite"
+  ) {
+    return `/dashboard/applications?q=${email}`;
+  }
+  if (row.type === "announcement") {
+    return `/dashboard/news?q=${encodeURIComponent(row.subject)}`;
+  }
+  if (row.type === "contact_received" || row.type === "contact_reply") {
+    return `/dashboard/contact-messages?q=${email}`;
+  }
+  if (row.type === "password_reset") {
+    return `/dashboard/directory?q=${email}`;
+  }
+  return null;
+}
+
 export default function EmailLogList({ logs }: { logs: EmailLogRow[] }) {
-  // Category + search live in the URL (?category=&q=) so Back, refresh,
-  // and a shared link restore the log.
+  // Category + search + failed-only live in the URL
+  // (?category=&q=&failed=1) so Back, refresh, and a shared link restore
+  // the log.
   const [urlFilters, updateUrlFilters] = useListUrlState(
-    { category: "all", q: "" },
-    { allowed: { category: ["all", "announcements", "applications", "password_resets", "contact", "other"] } },
+    { category: "all", q: "", failed: "" },
+    {
+      allowed: {
+        category: ["all", "announcements", "applications", "password_resets", "contact", "other"],
+        failed: ["1"],
+      },
+    },
   );
   const activeCategory = urlFilters.category as CategoryId;
   const setActiveCategory = (value: CategoryId) => updateUrlFilters({ category: value });
   const query = urlFilters.q;
   const setQuery = (value: string) => updateUrlFilters({ q: value });
+  const failedOnly = urlFilters.failed === "1";
+  const setFailedOnly = (value: boolean) => updateUrlFilters({ failed: value ? "1" : "" });
   const [expandedKeys, setExpandedKeys] = useState<Set<string>>(new Set());
   const [visibleCount, setVisibleCount] = useState(100);
 
@@ -162,12 +195,17 @@ export default function EmailLogList({ logs }: { logs: EmailLogRow[] }) {
   }, [logs]);
 
   const groups = useMemo(() => {
-    const filtered =
+    const categoryFiltered =
       activeCategory === "all"
         ? searched
         : searched.filter((log) => categoryOf(log.type) === activeCategory);
-    return groupLogs(filtered);
-  }, [searched, activeCategory]);
+    const grouped = groupLogs(categoryFiltered);
+    // Failed only: keep a send event when any of its rows failed, with
+    // the whole group (sent rows included) so the context stays visible.
+    return failedOnly
+      ? grouped.filter((group) => group.rows.some((row) => row.status === "failed"))
+      : grouped;
+  }, [searched, activeCategory, failedOnly]);
 
   const totalEmails = groups.reduce((sum, group) => sum + group.rows.length, 0);
   const failedEmails = groups.reduce(
@@ -226,7 +264,7 @@ export default function EmailLogList({ logs }: { logs: EmailLogRow[] }) {
       </p>
 
       {/* Category chips — counts reflect the current search. */}
-      <div className="mt-6">
+      <div className="mt-6 flex flex-wrap items-center gap-3">
         <FilterChips
           chips={CATEGORIES.map((category) => ({
             id: category.id,
@@ -237,6 +275,16 @@ export default function EmailLogList({ logs }: { logs: EmailLogRow[] }) {
           onChange={(id) => setActiveCategory(id as CategoryId)}
           ariaLabel="Filter mail by category"
         />
+        {failedEmails > 0 && (
+          <button
+            type="button"
+            onClick={() => setFailedOnly(!failedOnly)}
+            aria-pressed={failedOnly}
+            className={`shrink-0 rounded-lg border px-3 py-1.5 text-xs font-bold transition-colors ${failedOnly ? "border-danger bg-danger/10 text-danger" : "border-soft bg-bg text-textDefault hover:border-danger"}`}
+          >
+            Failed only ({failedEmails})
+          </button>
+        )}
       </div>
 
       {/* Search — matches recipient email or subject, works with the chips. */}
@@ -276,6 +324,16 @@ export default function EmailLogList({ logs }: { logs: EmailLogRow[] }) {
             >
               Collapse all
             </button>
+            {failedEmails > 1 && (
+              <form action={retryAllFailedEmails} className="inline">
+                <button
+                  type="submit"
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-primary/40 bg-primary/10 px-3 py-1.5 text-xs font-semibold text-primary transition-colors hover:bg-primary/20"
+                >
+                  Retry all failed ({failedEmails})
+                </button>
+              </form>
+            )}
             <span className="ml-auto text-xs font-mono text-text3">
               {groups.length} send{groups.length === 1 ? "" : "s"} shown
             </span>
@@ -353,6 +411,14 @@ export default function EmailLogList({ logs }: { logs: EmailLogRow[] }) {
                               <span className="min-w-0 flex-1 break-all text-sm text-textDefault">
                                 {row.recipient}
                               </span>
+                              {recordHrefFor(row) && (
+                                <a
+                                  href={recordHrefFor(row) as string}
+                                  className="shrink-0 text-xs font-semibold text-primary hover:underline"
+                                >
+                                  View record →
+                                </a>
+                              )}
                               {row.status === "sent" ? (
                                 <span className="inline-flex items-center rounded-full border border-primary/30 bg-primary/10 px-2.5 py-1 text-[10px] font-mono uppercase tracking-wider text-primary">
                                   Sent

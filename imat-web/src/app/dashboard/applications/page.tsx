@@ -80,6 +80,7 @@ type Application = {
   status: string;
   review_notes: string | null;
   reviewed_by: string | null;
+  cycle_id: string | null;
   created_at: string;
 };
 
@@ -107,8 +108,10 @@ function ApplicationsContent() {
   // Search + status + sort live in the URL (?q=&status=&sort=) so Back,
   // refresh, and a shared link restore the list. The from/to dates stay
   // local — they only scope the CSV export, not the list.
+  // ?application=<id> deep-links one card (auto-expanded + scrolled to);
+  // ?cycle=<id> is the intake page's "applications in this cycle" link.
   const [urlFilters, updateUrlFilters] = useListUrlState(
-    { q: "", status: "all", sort: "pending-first" },
+    { q: "", status: "all", sort: "pending-first", application: "", cycle: "all" },
     {
       allowed: {
         status: ["all", "submitted", "under_review", "accepted", "waitlisted", "rejected"],
@@ -122,6 +125,13 @@ function ApplicationsContent() {
   const setQuery = (value: string) => updateUrlFilters({ q: value });
   const sortMode = urlFilters.sort as "pending-first" | "newest" | "oldest";
   const setSortMode = (value: "pending-first" | "newest" | "oldest") => updateUrlFilters({ sort: value });
+  const activeCycle = urlFilters.cycle;
+  const [cycles, setCycles] = useState<Array<{ id: string; name: string }>>([]);
+  const activeCycleName = cycles.find((cycle) => cycle.id === activeCycle)?.name ?? null;
+  const [callerEmail, setCallerEmail] = useState<string | null>(null);
+  // After a decision, the banner offers the next still-waiting application
+  // so the reviewer keeps moving down the queue.
+  const [nextPending, setNextPending] = useState<{ decidedName: string; next: Application | null } | null>(null);
   const [roleDefaultNote, setRoleDefaultNote] = useState<string | null>(null);
   const [confirmDecision, setConfirmDecision] = useState<"accept" | "reject" | "waitlist" | null>(null);
 
@@ -190,9 +200,11 @@ function ApplicationsContent() {
       activeStatus === "all"
         ? searched
         : searched.filter((app) => app.status === activeStatus);
+    const cycleFiltered =
+      activeCycle === "all" ? filtered : filtered.filter((app) => app.cycle_id === activeCycle);
     // Default order: still waiting first, then newest. The sort control
     // below switches between this, plain newest, and oldest.
-    return [...filtered].sort((a, b) => {
+    return [...cycleFiltered].sort((a, b) => {
       if (sortMode === "newest") return new Date(b.created_at).getTime() - new Date(a.created_at).getTime();
       if (sortMode === "oldest") return new Date(a.created_at).getTime() - new Date(b.created_at).getTime();
       const aPending = a.status === "submitted" ? 0 : 1;
@@ -200,7 +212,7 @@ function ApplicationsContent() {
       if (aPending !== bPending) return aPending - bPending;
       return new Date(b.created_at).getTime() - new Date(a.created_at).getTime();
     });
-  }, [searched, activeStatus, sortMode]);
+  }, [searched, activeStatus, sortMode, activeCycle]);
 
   useEffect(() => {
     const fetchData = async () => {
@@ -209,12 +221,20 @@ function ApplicationsContent() {
       } = await supabase.auth.getSession();
 
       if (session) {
+        setCallerEmail(session.user.email ?? null);
         const { data } = await supabase
           .from("users")
           .select("role")
           .eq("id", session.user.id)
           .single();
         if (data) setCallerRole(data.role);
+      }
+
+      // Intake cycle names for the ?cycle= chip (the intake page links here).
+      const cycleRes = await fetch("/api/intake-cycles");
+      const cyclePayload = await cycleRes.json().catch(() => ({}));
+      if (cycleRes.ok && cyclePayload.cycles) {
+        setCycles(cyclePayload.cycles as Array<{ id: string; name: string }>);
       }
 
       // The list comes from the API: the applications RLS policies only
@@ -232,6 +252,63 @@ function ApplicationsContent() {
 
     fetchData();
   }, [supabase]);
+
+  // Deep link: ?application=<id> expands that card and scrolls to it
+  // once the list has loaded.
+  const deepLinkedId = urlFilters.application;
+  useEffect(() => {
+    if (loading || !deepLinkedId) return;
+    const target = applications.find((app) => app.id === deepLinkedId);
+    if (!target) return;
+    setExpandedIds((current) => new Set(current).add(target.id));
+    document.getElementById(`application-${target.id}`)?.scrollIntoView({ block: "start" });
+  }, [loading, deepLinkedId, applications]);
+
+  // The member's own application, if they applied: shown as a banner so
+  // they see their status without hunting through the list.
+  const ownApplication = useMemo(
+    () =>
+      callerEmail
+        ? (applications.find((app) => app.email.toLowerCase() === callerEmail.toLowerCase()) ?? null)
+        : null,
+    [applications, callerEmail],
+  );
+  const ownStatusWords = (status: string) => {
+    switch (status) {
+      case "submitted":
+        return "Submitted — waiting for review.";
+      case "under_review":
+        return "Under review — the board is looking at it now.";
+      case "accepted":
+        return "Accepted — check your email for the invite link (valid 24 hours).";
+      case "waitlisted":
+        return "Waitlisted — the board will contact you if a place opens up.";
+      case "rejected":
+        return "Not accepted.";
+      default:
+        return status;
+    }
+  };
+
+  const scrollToApplication = (app: Application) => {
+    setExpandedIds((current) => new Set(current).add(app.id));
+    requestAnimationFrame(() => {
+      document.getElementById(`application-${app.id}`)?.scrollIntoView({ block: "start" });
+    });
+  };
+
+  const openNextPending = () => {
+    const next = visibleApplications.find(
+      (app) => app.status === "submitted" || app.status === "under_review",
+    );
+    if (!next) {
+      toast.success("Nothing is waiting for review.");
+      return;
+    }
+    updateUrlFilters({ application: next.id });
+    scrollToApplication(next);
+    openReview(next);
+  };
 
   const canReview = callerRole !== null && REVIEWER_ROLES.includes(callerRole);
   const assignableRoles =
@@ -312,6 +389,13 @@ function ApplicationsContent() {
     setReviewingId(app.id);
   };
 
+  const offerNextPending = (decided: Application) => {
+    const next = visibleApplications.find(
+      (item) => item.id !== decided.id && (item.status === "submitted" || item.status === "under_review"),
+    );
+    setNextPending({ decidedName: decided.applicant_name, next: next ?? null });
+  };
+
   const handleDecision = async (app: Application, decision: "accept" | "reject" | "waitlist") => {
     if (decision === "accept" && !selectedRole) {
       toast.error("Choose a role for this applicant first.");
@@ -340,6 +424,7 @@ function ApplicationsContent() {
         );
         clearReviewDraft();
         setReviewingId(null);
+        offerNextPending(app);
         return;
       }
 
@@ -385,6 +470,7 @@ function ApplicationsContent() {
       );
       clearReviewDraft();
       setReviewingId(null);
+      offerNextPending(app);
     } catch (error) {
       toast.error((error as Error).message || "Something went wrong. Please try again.");
     } finally {
@@ -414,6 +500,7 @@ function ApplicationsContent() {
       );
       clearReviewDraft();
       setReviewingId(null);
+      offerNextPending(app);
     } catch (error) {
       toast.error((error as Error).message || "Something went wrong. Please try again.");
     } finally {
@@ -446,6 +533,72 @@ function ApplicationsContent() {
             : "View membership applications. Only the owner and admins can accept or reject."}
         </p>
       </div>
+
+      {ownApplication && (
+        <div className="mb-6 rounded-xl border border-primary/30 bg-primary/10 p-4">
+          <p className="text-sm font-bold text-textDefault">Your application</p>
+          <p className="mt-1 text-sm text-text2">
+            {ownApplication.applicant_name} — {ownStatusWords(ownApplication.status)}
+          </p>
+          <button
+            type="button"
+            onClick={() => {
+              updateUrlFilters({ application: ownApplication.id });
+              scrollToApplication(ownApplication);
+            }}
+            className="mt-2 text-sm font-semibold text-primary hover:underline"
+          >
+            View your application →
+          </button>
+        </div>
+      )}
+
+      {activeCycle !== "all" && (
+        <div className="mb-4 flex items-center gap-2 text-sm">
+          <span className="rounded-full border border-primary/30 bg-primary/10 px-3 py-1 text-xs font-semibold text-primary">
+            Intake cycle: {activeCycleName ?? activeCycle}
+          </span>
+          <button type="button" onClick={() => updateUrlFilters({ cycle: "all" })} className="text-xs font-semibold text-primary hover:underline">
+            Clear
+          </button>
+        </div>
+      )}
+
+      {nextPending && (
+        <div className="mb-4 flex flex-wrap items-center gap-3 rounded-xl border border-soft bg-bg2 p-4">
+          <p className="flex-1 text-sm text-text2">
+            <span className="font-bold text-textDefault">{nextPending.decidedName}</span> decided.{" "}
+            {nextPending.next ? (
+              <>Next up: <span className="font-semibold text-textDefault">{nextPending.next.applicant_name}</span>.</>
+            ) : (
+              "No more applications are waiting for review."
+            )}
+          </p>
+          {nextPending.next && (
+            <button
+              type="button"
+              onClick={() => {
+                const next = nextPending.next;
+                if (!next) return;
+                setNextPending(null);
+                updateUrlFilters({ application: next.id });
+                scrollToApplication(next);
+                openReview(next);
+              }}
+              className="rounded-lg bg-primary px-3 py-2 text-sm font-semibold text-white hover:brightness-110 transition-colors"
+            >
+              Review next →
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={() => setNextPending(null)}
+            className="text-sm font-semibold text-text3 hover:text-textDefault"
+          >
+            Dismiss
+          </button>
+        </div>
+      )}
 
       {applications.length === 0 ? (
         <EmptyState
@@ -544,6 +697,15 @@ function ApplicationsContent() {
             >
               Collapse all
             </button>
+            {canReview && (
+              <button
+                type="button"
+                onClick={openNextPending}
+                className="btn btn-outline btn-sm"
+              >
+                Next pending →
+              </button>
+            )}
             <label className="flex items-center gap-2 text-xs font-bold text-text2 sm:ml-auto">
               Sort
               <select
@@ -573,7 +735,7 @@ function ApplicationsContent() {
               const preferences = preferenceLabels.join(" · ");
 
               return (
-                <article key={app.id} className="glass-panel rounded-xl overflow-hidden">
+                <article key={app.id} id={`application-${app.id}`} className="glass-panel rounded-xl overflow-hidden scroll-mt-24">
                   <button
                     type="button"
                     onClick={() => toggleExpanded(app.id)}
@@ -613,6 +775,24 @@ function ApplicationsContent() {
 
                   {isExpanded && (
                     <div className="border-t border-soft px-4 py-5 sm:px-5 md:px-6">
+                      <div className="mb-4 flex flex-wrap items-center gap-3">
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            try {
+                              await navigator.clipboard.writeText(
+                                `${window.location.origin}/dashboard/applications?application=${app.id}`,
+                              );
+                              toast.success("Link copied.");
+                            } catch {
+                              toast.error("Could not copy the link.");
+                            }
+                          }}
+                          className="text-sm font-semibold text-primary hover:underline"
+                        >
+                          Copy link to this application
+                        </button>
+                      </div>
                       <div className="flex flex-col gap-4">
                         <div>
                           <dl className="grid gap-x-6 gap-y-2 text-sm sm:grid-cols-2">

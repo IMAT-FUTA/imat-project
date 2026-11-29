@@ -1,6 +1,7 @@
 "use client";
 
 import { Suspense, useEffect, useMemo, useState } from "react";
+import Link from "next/link";
 import { createSupabaseClient } from "@/lib/supabase/client";
 import { Mail, GraduationCap, Copy, CalendarDays, Phone } from "lucide-react";
 import Image from "next/image";
@@ -25,6 +26,7 @@ type Member = {
   phone: string | null;
   joined_at: string;
   avatar_url: string | null;
+  zone_id: string | null;
 };
 
 const STATUS_STYLES: Record<string, string> = {
@@ -77,14 +79,18 @@ export default function MemberDirectoryPage() {
 function MemberDirectoryContent() {
   const [members, setMembers] = useState<Member[]>([]);
   const [loading, setLoading] = useState(true);
-  // Search + status live in the URL (?q=&status=) so Back, refresh, and a
-  // shared link restore the list.
-  const [urlFilters, updateUrlFilters] = useListUrlState(
-    { q: "", status: "all" },
+  // Search + status + zone live in the URL (?q=&status=&zone=) so Back,
+  // refresh, and a shared link restore the list. ?zone= is a deep link
+  // from the zones page ("members in this zone").
+  const [urlFilters, updateUrlFilters, resetUrlFilters] = useListUrlState(
+    { q: "", status: "all", zone: "all" },
     { allowed: { status: ["all", "active", "pending", "inactive", "graduated"] } },
   );
   const search = urlFilters.q;
   const setSearch = (value: string) => updateUrlFilters({ q: value });
+  const activeZone = urlFilters.zone;
+  const [zones, setZones] = useState<Array<{ id: string; name: string }>>([]);
+  const activeZoneName = zones.find((zone) => zone.id === activeZone)?.name ?? null;
   const [callerRole, setCallerRole] = useState<string | null>(null);
   const [callerId, setCallerId] = useState<string | null>(null);
   const [roleDrafts, setRoleDrafts] = useState<Record<string, string>>({});
@@ -118,6 +124,13 @@ function MemberDirectoryContent() {
           setCallerRole(profile.role);
         }
       }
+
+      // Zone names for the ?zone= chip (the zones page links here).
+      const { data: zoneRows } = await supabase
+        .from("campus_zones")
+        .select("id, name")
+        .order("name", { ascending: true });
+      if (zoneRows) setZones(zoneRows as Array<{ id: string; name: string }>);
 
       // Owners/admins list every member in every status through the API
       // (the users RLS policy only ever exposes active rows to the
@@ -163,8 +176,12 @@ function MemberDirectoryContent() {
       m.role.toLowerCase().includes(q) ||
       toRoleLabel(m.role).toLowerCase().includes(q);
     const matchesStatus = activeStatus === "all" || m.status === activeStatus;
-    return matchesSearch && matchesStatus;
+    const matchesZone = activeZone === "all" || m.zone_id === activeZone;
+    return matchesSearch && matchesStatus && matchesZone;
   });
+
+  const hasActiveFilters = search !== "" || activeStatus !== "all" || activeZone !== "all";
+  const myCard = callerId ? members.find((member) => member.id === callerId) ?? null : null;
 
   const statusCounts = useMemo(() => {
     const counts: Record<string, number> = {
@@ -363,6 +380,25 @@ function MemberDirectoryContent() {
            onChange={setSearch}
            onSearch={setSearch}
          />
+         <div className="mt-3 flex flex-wrap items-center gap-2">
+           {myCard && (
+             <button
+               type="button"
+               onClick={() => updateUrlFilters({ q: myCard.full_name, status: "all", zone: "all" })}
+               className="rounded-lg border border-soft bg-bg px-3 py-1.5 text-xs font-semibold text-textDefault transition-colors hover:border-primary hover:text-primary"
+             >
+               Show my card
+             </button>
+           )}
+           {activeZone !== "all" && (
+             <span className="flex items-center gap-2 rounded-full border border-primary/30 bg-primary/10 px-3 py-1 text-xs font-semibold text-primary">
+               Zone: {activeZoneName ?? activeZone}
+               <button type="button" onClick={() => updateUrlFilters({ zone: "all" })} className="font-bold hover:underline">
+                 Clear
+               </button>
+             </span>
+           )}
+         </div>
       </div>
 
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
@@ -375,13 +411,13 @@ function MemberDirectoryContent() {
                 ? "No members matched your search."
                 : `No ${(STATUS_LABELS[activeStatus] ?? activeStatus).toLowerCase()} members matched your search.`}
             </p>
-            {search ? (
+            {hasActiveFilters ? (
               <button
                 type="button"
-                onClick={() => setSearch("")}
+                onClick={() => resetUrlFilters()}
                 className="mt-3 rounded-lg border border-primary bg-primary/10 px-4 py-2 text-sm font-semibold text-primary hover:bg-primary/15"
               >
-                Clear search
+                Clear filters
               </button>
             ) : null}
           </div>
@@ -478,6 +514,17 @@ function MemberDirectoryContent() {
                       <span>Level&nbsp;{member.level}</span>
                     </div>
                   ) : null}
+               </div>
+
+               <div className="mt-4 flex flex-wrap gap-x-4 gap-y-1 border-t border-soft pt-4">
+                 <Link href={`/dashboard/defects?reporter=${member.id}`} className="text-sm font-semibold text-primary hover:underline">
+                   Defects reported →
+                 </Link>
+                 {canManageRoles && (
+                   <Link href={`/dashboard/volunteer?review_q=${encodeURIComponent(member.full_name)}`} className="text-sm font-semibold text-primary hover:underline">
+                     Volunteer hours →
+                   </Link>
+                 )}
                </div>
 
                {canManageRoles && (

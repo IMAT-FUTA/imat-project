@@ -19,6 +19,45 @@ export default function DashboardPage() {
   const [pendingApprovals, setPendingApprovals] = useState(0);
   const [returnedCounts, setReturnedCounts] = useState({ news: 0, wiki: 0, evidence: 0, reports: 0 });
   const [recentActivity, setRecentActivity] = useState<{ id: string; title: string; created_at: string }[]>([]);
+  // "Your recent activity": the member's own actions plus status changes
+  // on defects they reported or follow — the personal half of the global
+  // list below.
+  const [myRecentActivity, setMyRecentActivity] = useState<{ id: string; title: string; created_at: string }[]>([]);
+  useEffect(() => {
+    if (!userId) return;
+    const fetchMine = async () => {
+      const supabase = createSupabaseClient();
+      const [mine, reportedDefects, follows] = await Promise.all([
+        supabase.from("activity_logs").select("id, title, created_at").eq("actor_id", userId).order("created_at", { ascending: false }).limit(5),
+        supabase.from("defects").select("id").eq("reported_by", userId),
+        supabase.from("defect_follows").select("defect_id").eq("user_id", userId),
+      ]);
+      const defectIds = [
+        ...new Set([
+          ...((reportedDefects.data ?? []) as Array<{ id: string }>).map((row) => row.id),
+          ...((follows.data ?? []) as Array<{ defect_id: string }>).map((row) => row.defect_id),
+        ]),
+      ];
+      type ActivityRow = { id: string; title: string; created_at: string };
+      let statusEvents: ActivityRow[] = [];
+      if (defectIds.length > 0) {
+        const { data } = await supabase
+          .from("activity_logs")
+          .select("id, title, created_at")
+          .eq("event_type", "defect_status_updated")
+          .in("entity_id", defectIds)
+          .order("created_at", { ascending: false })
+          .limit(5);
+        statusEvents = (data ?? []) as ActivityRow[];
+      }
+      const merged = [...((mine.data ?? []) as ActivityRow[]), ...statusEvents]
+        .sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime())
+        .filter((item, index, arr) => arr.findIndex((other) => other.id === item.id) === index)
+        .slice(0, 5);
+      setMyRecentActivity(merged);
+    };
+    fetchMine();
+  }, [userId]);
   const { stats, loading } = useSiteStats(15000);
   
   useEffect(() => {
@@ -300,6 +339,27 @@ export default function DashboardPage() {
               </Link>
 
          </div>
+      </div>
+
+      <div>
+        <div className="mb-4 flex items-baseline justify-between border-b border-soft pb-2">
+          <h2 className="text-xl font-black text-textDefault">Your recent activity</h2>
+          <Link href="/dashboard/activity" className="text-sm font-semibold text-primary hover:underline">View all →</Link>
+        </div>
+        {myRecentActivity.length === 0 ? (
+          <p className="text-sm text-text3">Nothing of yours yet — your actions and updates on defects you reported or follow will show up here.</p>
+        ) : (
+          <ul className="divide-y divide-borderDark/50">
+            {myRecentActivity.map((item) => (
+              <li key={item.id} className="flex items-baseline justify-between gap-4 py-2 text-sm">
+                <span className="text-textDefault">{item.title}</span>
+                <span className="shrink-0 text-xs text-text3">
+                  {new Date(item.created_at).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" })}
+                </span>
+              </li>
+            ))}
+          </ul>
+        )}
       </div>
 
       <div>

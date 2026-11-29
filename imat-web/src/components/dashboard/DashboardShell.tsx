@@ -71,6 +71,11 @@ export default function DashboardShell({
   const supabase = useMemo(() => createSupabaseClient(), []);
   const pathname = usePathname();
   const mainRef = useRef<HTMLElement | null>(null);
+  // Scroll position per dashboard page, so returning to a list lands
+  // where the member left it instead of at the top. The main column is
+  // the scroll container on desktop; the window scrolls on phones, so
+  // both are saved and restored.
+  const prevPathRef = useRef<string | null>(null);
 
   // Send a signed-out member to /login with ?next= so they land back on
   // the page they were trying to open after signing in, instead of
@@ -81,9 +86,43 @@ export default function DashboardShell({
   }, [router]);
 
   // On desktop the main column is its own scroll container (the window does
-  // not scroll), so reset it to the top when navigating between dashboard pages.
+  // not scroll). Save the outgoing page's position and restore the incoming
+  // page's saved one — a list the member scrolled down returns to the same
+  // spot instead of the top. A page never visited before starts at 0.
+  // The restore is re-applied once after a short delay: list content loads
+  // after the shell, so an immediate restore can clamp to a still-short page.
   useEffect(() => {
-    mainRef.current?.scrollTo({ top: 0 });
+    const main = mainRef.current;
+    const prev = prevPathRef.current;
+    const readSaved = (): Record<string, { main: number; win: number }> => {
+      try {
+        return JSON.parse(sessionStorage.getItem("imat:dashboard-scroll") ?? "{}") as Record<
+          string,
+          { main: number; win: number }
+        >;
+      } catch {
+        return {};
+      }
+    };
+    if (prev && prev !== pathname) {
+      try {
+        const saved = readSaved();
+        saved[prev] = { main: main?.scrollTop ?? 0, win: window.scrollY };
+        sessionStorage.setItem("imat:dashboard-scroll", JSON.stringify(saved));
+      } catch {
+        // Private mode / full storage: scroll just starts at the top.
+      }
+    }
+    prevPathRef.current = pathname;
+    const restore = () => {
+      const saved = readSaved()[pathname];
+      const top = saved?.main ?? 0;
+      if (main) main.scrollTo({ top });
+      if (saved?.win) window.scrollTo(0, saved.win);
+    };
+    restore();
+    const timer = window.setTimeout(restore, 500);
+    return () => window.clearTimeout(timer);
   }, [pathname]);
 
   useEffect(() => {

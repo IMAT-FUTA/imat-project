@@ -1,10 +1,11 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
+import Link from "next/link";
 import { createSupabaseClient } from "@/lib/supabase/client";
 import { toast } from "react-hot-toast";
 import { Breadcrumbs } from "@/components/layout/Breadcrumbs";
-import { MapPin, Plus, Pencil, Trash2 } from "lucide-react";
+import { MapPin, Plus, Pencil, Trash2, Search } from "lucide-react";
 import ConfirmDialog from "@/components/ui/ConfirmDialog";
 import EmptyState from "@/components/ui/EmptyState";
 
@@ -23,6 +24,18 @@ export default function CampusZonesPage() {
   const [callerRole, setCallerRole] = useState<string | null>(null);
   const [showCreate, setShowCreate] = useState(false);
   const [saving, setSaving] = useState(false);
+  // Local search over zone names and descriptions — the list is small,
+  // so no URL state is needed.
+  const [zoneQuery, setZoneQuery] = useState("");
+  const visibleZones = useMemo(() => {
+    const q = zoneQuery.trim().toLowerCase();
+    if (!q) return zones;
+    return zones.filter(
+      (zone) =>
+        zone.name.toLowerCase().includes(q) ||
+        (zone.description ?? "").toLowerCase().includes(q),
+    );
+  }, [zones, zoneQuery]);
 
   // Create form.
   const [name, setName] = useState("");
@@ -170,6 +183,16 @@ export default function CampusZonesPage() {
         <EmptyState
           title="Owners and admins only"
           body="Campus zones are managed by the owner and admins."
+          action={
+            <span className="flex flex-wrap justify-center gap-4">
+              <Link href="/map" className="text-sm font-semibold text-primary hover:underline">
+                View campus map →
+              </Link>
+              <Link href="/issues" className="text-sm font-semibold text-primary hover:underline">
+                View issues →
+              </Link>
+            </span>
+          }
         />
       </div>
     );
@@ -257,8 +280,38 @@ export default function CampusZonesPage() {
           body="Add the first zone so defects can be filed under it."
         />
       ) : (
+        <>
+          <div className="relative mb-4">
+            <Search
+              size={16}
+              className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-text3"
+            />
+            <input
+              type="search"
+              value={zoneQuery}
+              onChange={(event) => setZoneQuery(event.target.value)}
+              placeholder="Search zones by name or description…"
+              aria-label="Search zones by name or description"
+              className="w-full rounded-lg border border-soft bg-bg p-3 pl-9 text-textDefault placeholder-text3 focus:border-primary focus:outline-none"
+            />
+          </div>
+          {visibleZones.length === 0 ? (
+            <EmptyState
+              title="No zones match"
+              body="Try a different search."
+              action={
+                <button
+                  type="button"
+                  onClick={() => setZoneQuery("")}
+                  className="text-sm font-semibold text-primary hover:underline"
+                >
+                  Clear search
+                </button>
+              }
+            />
+          ) : (
         <div className="space-y-4">
-          {zones.map((zone) => {
+          {visibleZones.map((zone) => {
             const isEditing = editingId === zone.id;
             return (
               <article key={zone.id} className="glass-panel rounded-xl p-5">
@@ -272,9 +325,14 @@ export default function CampusZonesPage() {
                       <p className="mt-1 text-sm text-text2">{zone.description}</p>
                     )}
                     <p className="mt-1 text-sm text-text2">
-                      Area factor {zone.zone_area_factor} · {zone.defects_count} defect
-                      {zone.defects_count === 1 ? "" : "s"} · {zone.members_count} member
-                      {zone.members_count === 1 ? "" : "s"}
+                      Area factor {zone.zone_area_factor} ·{" "}
+                      <Link href={`/dashboard/defects?zone=${zone.id}`} className="font-semibold text-primary hover:underline">
+                        {zone.defects_count} defect{zone.defects_count === 1 ? "" : "s"}
+                      </Link>
+                      {" · "}
+                      <Link href={`/dashboard/directory?zone=${zone.id}`} className="font-semibold text-primary hover:underline">
+                        {zone.members_count} member{zone.members_count === 1 ? "" : "s"}
+                      </Link>
                     </p>
                   </div>
                   <div className="flex flex-wrap gap-2">
@@ -346,6 +404,8 @@ export default function CampusZonesPage() {
             );
           })}
         </div>
+          )}
+        </>
       )}
 
       <ConfirmDialog

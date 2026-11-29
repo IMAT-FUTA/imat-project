@@ -30,9 +30,13 @@ const CATEGORIES = ["SOPs", "Assessment Guides", "Past Reports", "Decisions", "O
 export default async function WikiIndexPage({
   searchParams,
 }: {
-  searchParams: Promise<{ q?: string; category?: string }>;
+  searchParams: Promise<{ q?: string; category?: string; mine?: string; status?: string; sort?: string }>;
 }) {
-  const { q = "", category = "" } = await searchParams;
+  const { q = "", category = "", mine = "", status = "", sort = "" } = await searchParams;
+  const mineOnly = mine === "1";
+  const selectedStatus =
+    status === "draft" || status === "pending_approval" || status === "published" ? status : "all";
+  const selectedSort = sort === "title" ? "title" : "updated";
   const supabase = await createSupabaseClient();
 
   const {
@@ -64,14 +68,43 @@ export default async function WikiIndexPage({
   const allPages = (data ?? []) as unknown as WikiPage[];
   const pendingCount = allPages.filter((page) => page.status === "pending_approval").length;
 
-  // Search + category filter (server-side, via the URL).
+  // Search + category + mine + status filter (server-side, via the URL).
+  // Sort: Recently updated (default) or Title A–Z.
   const query = q.trim().toLowerCase();
-  const pages = allPages.filter((page) => {
-    if (category && page.category !== category) return false;
-    if (!query) return true;
-    const haystack = `${page.title} ${page.category} ${page.author?.full_name ?? ""} ${markdownToPlainText(page.content_markdown ?? "")}`.toLowerCase();
-    return haystack.includes(query);
-  });
+  const pages = allPages
+    .filter((page) => {
+      if (mineOnly && page.author_id !== user?.id) return false;
+      if (selectedStatus !== "all" && page.status !== selectedStatus) return false;
+      if (category && page.category !== category) return false;
+      if (!query) return true;
+      const haystack = `${page.title} ${page.category} ${page.author?.full_name ?? ""} ${markdownToPlainText(page.content_markdown ?? "")}`.toLowerCase();
+      return haystack.includes(query);
+    })
+    .sort((a, b) =>
+      selectedSort === "title"
+        ? a.title.localeCompare(b.title)
+        : Date.parse(b.updated_at) - Date.parse(a.updated_at),
+    );
+
+  // Link builder for the chips and the Clear action: preserves the other
+  // filters, so toggling "My pages" never loses the search or the status.
+  const withParams = (overrides: Record<string, string | undefined>) => {
+    const params = new URLSearchParams();
+    const next: Record<string, string | undefined> = {
+      q: q || undefined,
+      category: category || undefined,
+      mine: mineOnly ? "1" : undefined,
+      status: selectedStatus !== "all" ? selectedStatus : undefined,
+      sort: selectedSort !== "updated" ? selectedSort : undefined,
+      ...overrides,
+    };
+    for (const [key, value] of Object.entries(next)) {
+      if (value) params.set(key, value);
+    }
+    const qs = params.toString();
+    return qs ? `/dashboard/wiki?${qs}` : "/dashboard/wiki";
+  };
+  const hasFilters = Boolean(q || category || mineOnly || selectedStatus !== "all" || selectedSort !== "updated");
 
   return (
     <div className="mx-auto max-w-6xl animate-in fade-in duration-500 px-4 py-6 sm:px-6">
@@ -105,8 +138,18 @@ export default async function WikiIndexPage({
         )}
       </div>
 
-      {/* Search + category filter */}
+      {/* Search + category + status + sort filter */}
+      <div className="mb-4 flex flex-wrap items-center gap-2">
+        <Link
+          href={mineOnly ? withParams({ mine: undefined }) : withParams({ mine: "1" })}
+          aria-pressed={mineOnly}
+          className={`rounded-lg border px-3 py-1.5 text-xs font-bold transition-colors ${mineOnly ? "border-primary bg-primary/10 text-primary" : "border-soft bg-bg text-textDefault hover:border-primary"}`}
+        >
+          My pages
+        </Link>
+      </div>
       <form method="get" className="mb-6 flex flex-col gap-3 sm:flex-row sm:items-center">
+        {mineOnly && <input type="hidden" name="mine" value="1" />}
         <div className="relative flex-1">
           <Search size={16} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-text3" />
           <input
@@ -129,11 +172,31 @@ export default async function WikiIndexPage({
             <option key={item} value={item}>{item}</option>
           ))}
         </select>
+        <select
+          name="status"
+          defaultValue={selectedStatus}
+          aria-label="Filter by status"
+          className="rounded-lg border border-soft bg-bg2 px-3 py-2.5 text-sm text-textDefault focus:border-primary focus:outline-none"
+        >
+          <option value="all">All statuses</option>
+          <option value="draft">Draft</option>
+          <option value="pending_approval">Pending approval</option>
+          <option value="published">Published</option>
+        </select>
+        <select
+          name="sort"
+          defaultValue={selectedSort}
+          aria-label="Sort pages"
+          className="rounded-lg border border-soft bg-bg2 px-3 py-2.5 text-sm text-textDefault focus:border-primary focus:outline-none"
+        >
+          <option value="updated">Recently updated</option>
+          <option value="title">Title A–Z</option>
+        </select>
         <button type="submit" className="rounded-lg bg-primary px-4 py-2.5 text-sm font-semibold text-white hover:brightness-110 transition-colors">
           Search
         </button>
-        {(q || category) && (
-          <Link href="/dashboard/wiki" className="text-center text-sm font-semibold text-primary hover:underline">
+        {hasFilters && (
+          <Link href={withParams({ q: undefined, category: undefined })} className="text-center text-sm font-semibold text-primary hover:underline">
             Clear
           </Link>
         )}
@@ -168,7 +231,7 @@ export default async function WikiIndexPage({
             title="No pages match"
             body="Try a different search or category."
             action={
-              <Link href="/dashboard/wiki" className="text-sm font-semibold text-primary hover:underline">
+              <Link href={withParams({ q: undefined, category: undefined })} className="text-sm font-semibold text-primary hover:underline">
                 Clear search
               </Link>
             }

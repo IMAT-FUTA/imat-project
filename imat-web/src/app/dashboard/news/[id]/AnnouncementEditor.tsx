@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { createSupabaseClient } from "@/lib/supabase/client";
@@ -111,6 +111,37 @@ export default function AnnouncementEditor({
         d.videoUrl !== original.videoUrl ||
         d.visibility !== original.visibility),
   );
+
+  // Unsaved-changes warning (parity with the wiki editor): the same
+  // dirty check that decides whether a draft exists also arms a
+  // beforeunload warning, and the bottom Cancel button asks before
+  // discarding edits. (In-app link navigation can't be intercepted in
+  // App Router, so the Cancel dialog + beforeunload are the coverage.)
+  const isDirty =
+    title !== original.title ||
+    topic !== original.topic ||
+    excerpt !== original.excerpt ||
+    body !== original.body ||
+    imageUrl !== original.imageUrl ||
+    videoUrl !== original.videoUrl ||
+    visibility !== original.visibility;
+  const [confirmCancel, setConfirmCancel] = useState(false);
+  useEffect(() => {
+    if (!isDirty) return;
+    const onBeforeUnload = (event: BeforeUnloadEvent) => {
+      event.preventDefault();
+    };
+    window.addEventListener("beforeunload", onBeforeUnload);
+    return () => window.removeEventListener("beforeunload", onBeforeUnload);
+  }, [isDirty]);
+
+  const handleCancel = () => {
+    if (isDirty) {
+      setConfirmCancel(true);
+    } else {
+      router.push("/dashboard/news");
+    }
+  };
 
   // Offer the draft only while the form still shows the saved broadcast —
   // once the author has started typing, the banner would be noise.
@@ -678,9 +709,56 @@ export default function AnnouncementEditor({
             <button type="submit" disabled={saving || publishing || deleting} className="inline-flex items-center justify-center gap-2 rounded-lg bg-primary px-5 py-3 font-semibold text-white hover:brightness-110 transition-colors disabled:opacity-70">
               {saving ? <Loader2 size={16} className="animate-spin" /> : <Save size={16} />} Save Changes
             </button>
+            <button
+              type="button"
+              onClick={handleCancel}
+              disabled={saving || publishing || deleting}
+              className="inline-flex items-center justify-center gap-2 rounded-lg border border-soft px-5 py-3 font-semibold text-text3 hover:border-text3 hover:text-textDefault transition-colors disabled:opacity-50"
+            >
+              Cancel
+            </button>
           </div>
         </div>
       </form>
+
+      {confirmCancel ? (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+          <button
+            type="button"
+            aria-label="Close unsaved-changes confirmation"
+            onClick={() => setConfirmCancel(false)}
+            className="absolute inset-0 bg-black/60 backdrop-blur-sm"
+          />
+          <div className="relative z-10 w-full max-w-md overflow-hidden rounded-xl border border-soft bg-bg2 shadow-2xl shadow-black/40">
+            <div className="p-5">
+              <h3 className="text-lg font-bold text-textDefault">Discard unsaved changes?</h3>
+              <p className="mt-2 text-sm text-text2">
+                You have unsaved edits to this broadcast. Leaving now will lose them — the autosaved draft is also cleared.
+              </p>
+            </div>
+            <div className="flex flex-wrap justify-end gap-2 p-5">
+              <button
+                type="button"
+                onClick={() => setConfirmCancel(false)}
+                className="rounded-lg border border-soft px-4 py-2 text-sm font-semibold text-text3 hover:border-text3 hover:text-textDefault transition-colors"
+              >
+                Keep editing
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  clearDraft();
+                  setConfirmCancel(false);
+                  router.push("/dashboard/news");
+                }}
+                className="inline-flex items-center gap-2 rounded-lg bg-danger px-4 py-2 text-sm font-semibold text-white hover:brightness-110 transition"
+              >
+                Discard changes
+              </button>
+            </div>
+          </div>
+        </div>
+      ) : null}
 
       {isDeleteModalOpen ? (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4">

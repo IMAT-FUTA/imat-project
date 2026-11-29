@@ -1,8 +1,10 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
+import Link from "next/link";
 import { createSupabaseClient } from "@/lib/supabase/client";
 import { toast } from "react-hot-toast";
+import { formatDistanceToNow } from "date-fns";
 import { Breadcrumbs } from "@/components/layout/Breadcrumbs";
 import { CalendarDays, Plus, Pencil, Power } from "lucide-react";
 import ConfirmDialog from "@/components/ui/ConfirmDialog";
@@ -199,6 +201,11 @@ export default function IntakeCyclesPage() {
         <EmptyState
           title="Owners and admins only"
           body="Intake cycles are managed by the owner and admins."
+          action={
+            <Link href="/dashboard/applications" className="text-sm font-semibold text-primary hover:underline">
+              View applications →
+            </Link>
+          }
         />
       </div>
     );
@@ -296,6 +303,17 @@ export default function IntakeCyclesPage() {
             const isEditing = editingId === cycle.id;
             const filled = cycle.applications_count;
             const full = filled >= cycle.max_slots;
+            const fillPct = cycle.max_slots > 0 ? Math.min(100, Math.round((filled / cycle.max_slots) * 100)) : 0;
+            const now = new Date();
+            const opensAt = new Date(cycle.open_date);
+            const closesAt = new Date(cycle.close_date);
+            const countdown = cycle.is_active
+              ? closesAt > now
+                ? `Closes ${formatDistanceToNow(closesAt, { addSuffix: true })}`
+                : `Closed ${formatDistanceToNow(closesAt, { addSuffix: true })}`
+              : opensAt > now
+                ? `Opens ${formatDistanceToNow(opensAt, { addSuffix: true })}`
+                : `Closed ${formatDistanceToNow(closesAt, { addSuffix: true })}`;
             return (
               <article key={cycle.id} className="glass-panel rounded-xl p-5">
                 <div className="flex flex-wrap items-start justify-between gap-3">
@@ -312,17 +330,26 @@ export default function IntakeCyclesPage() {
                       >
                         {cycle.is_active ? "Open" : "Closed"}
                       </span>
+                      <span className="inline-flex items-center rounded border border-primary/30 bg-primary/10 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-primary">
+                        {countdown}
+                      </span>
                     </h2>
                     <p className="mt-1 text-sm text-text2">
                       {formatDateTime(cycle.open_date)} — {formatDateTime(cycle.close_date)}
                     </p>
                     <p className="mt-1 text-sm text-text2">
                       Slots filled:{" "}
-                      <span className={full ? "font-bold text-warning" : "font-bold text-textDefault"}>
+                      <Link
+                        href={`/dashboard/applications?cycle=${cycle.id}`}
+                        className={full ? "font-bold text-warning hover:underline" : "font-bold text-primary hover:underline"}
+                      >
                         {filled} / {cycle.max_slots}
-                      </span>
+                      </Link>
                       {full ? " — full" : ""}
                     </p>
+                    <div className="mt-2 h-2 w-full max-w-xs overflow-hidden rounded-full bg-bg3" role="progressbar" aria-valuenow={fillPct} aria-valuemin={0} aria-valuemax={100} aria-label={`${cycle.name} slots filled`}>
+                      <div className="h-full rounded-full bg-primary transition-all" style={{ width: `${fillPct}%` }} />
+                    </div>
                   </div>
                   <div className="flex flex-wrap gap-2">
                     <button

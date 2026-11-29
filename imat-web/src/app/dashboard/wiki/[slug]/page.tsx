@@ -88,6 +88,23 @@ export default async function WikiPageDetail({ params }: { params: Promise<{ slu
     .limit(3);
   const relatedPages = (relatedData ?? []) as { id: string; title: string; slug: string }[];
 
+  // Previous / Next within the same category (newest first): the current
+  // page's neighbours in the published list. A draft/pending page is not
+  // in that list, so it gets no Prev/Next.
+  const { data: categoryData } = await supabase
+    .from("wiki_pages")
+    .select("id, title, slug")
+    .eq("category", page.category)
+    .eq("status", "published")
+    .order("updated_at", { ascending: false });
+  const categoryPages = (categoryData ?? []) as { id: string; title: string; slug: string }[];
+  const currentIndex = categoryPages.findIndex((item) => item.id === page.id);
+  const prevPage = currentIndex > 0 ? categoryPages[currentIndex - 1] : null;
+  const nextPage =
+    currentIndex >= 0 && currentIndex < categoryPages.length - 1
+      ? categoryPages[currentIndex + 1]
+      : null;
+
   // Version history: every content-changing edit snapshots the previous
   // state (see the snapshot_wiki_version trigger). Read server-side after
   // the page-visibility check above — versions never leave the server
@@ -229,6 +246,24 @@ export default async function WikiPageDetail({ params }: { params: Promise<{ slu
               ))}
             </ul>
           </div>
+        )}
+        {(prevPage || nextPage) && (
+          <nav aria-label="Browse pages in this category" className="mt-8 flex items-center justify-between gap-3 border-t border-soft pt-5">
+            {prevPage ? (
+              <Link href={`/dashboard/wiki/${prevPage.slug}`} className="inline-flex items-center gap-1.5 text-sm font-semibold text-primary hover:underline">
+                ← Previous
+              </Link>
+            ) : (
+              <span />
+            )}
+            {nextPage ? (
+              <Link href={`/dashboard/wiki/${nextPage.slug}`} className="inline-flex items-center gap-1.5 text-sm font-semibold text-primary hover:underline">
+                Next →
+              </Link>
+            ) : (
+              <span />
+            )}
+          </nav>
         )}
         <BackLink href="/dashboard/wiki" label="all wiki pages" className="w-fit" />
       </div>

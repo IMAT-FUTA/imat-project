@@ -22,6 +22,10 @@ type EvidenceFilterBarProps = {
   totalCount: number;
   /** Counts per category, shown in the dropdown as "Drainage (4)". */
   categoryCounts?: Record<string, number>;
+  /** Dashboard manager only: show only items the signed-in member created.
+      The public gallery never passes this, so it stays untouched. */
+  mineOnly?: boolean;
+  onMineOnlyChange?: (value: boolean) => void;
 };
 
 const selectClassName =
@@ -34,6 +38,8 @@ export default function EvidenceFilterBar({
   resultCount,
   totalCount,
   categoryCounts,
+  mineOnly,
+  onMineOnlyChange,
 }: EvidenceFilterBarProps) {
   const isDefault = isDefaultEvidenceFilters(filters);
   const set = <K extends keyof EvidenceFilterState>(key: K, value: EvidenceFilterState[K]) =>
@@ -118,6 +124,16 @@ export default function EvidenceFilterBar({
           className="inline-flex items-center gap-1.5 rounded-lg border border-soft bg-bg2 px-3 py-2 text-sm font-semibold text-textDefault hover:border-primary hover:text-primary transition-colors"
         >
           <RotateCcw size={14} /> Clear filters
+        </button>
+      )}
+      {onMineOnlyChange && (
+        <button
+          type="button"
+          onClick={() => onMineOnlyChange(!mineOnly)}
+          aria-pressed={mineOnly}
+          className={`shrink-0 rounded-lg border px-3 py-2 text-xs font-bold transition-colors ${mineOnly ? "border-primary bg-primary/10 text-primary" : "border-soft bg-bg2 text-textDefault hover:border-primary"}`}
+        >
+          Mine only
         </button>
       )}
       <span className="text-sm text-text3">

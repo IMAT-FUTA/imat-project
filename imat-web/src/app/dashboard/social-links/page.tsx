@@ -7,7 +7,11 @@ import { Loader2, Save, ArrowUp, ArrowDown, ExternalLink } from "lucide-react";
 import { Breadcrumbs } from "@/components/layout/Breadcrumbs";
 import { canManageSocialLinks } from "@/lib/access";
 import { defaultSocialLinks, mergeSocialLinks, type SocialLinkRecord, type SocialPlatform } from "@/lib/socialLinks";
+import DraftResumeBanner from "@/components/ui/DraftResumeBanner";
+import { useFormDraft } from "@/lib/drafts";
 import Link from "next/link";
+
+const SOCIAL_LINKS_DRAFT_KEY = "imat_draft_social_links";
 
 const PLATFORM_INITIAL: Record<SocialPlatform, string> = {
   twitter: "X",
@@ -52,10 +56,39 @@ export default function SocialLinksAdminPage() {
   const [isAdmin, setIsAdmin] = useState(false);
   const [tableMissing, setTableMissing] = useState(false);
   const [links, setLinks] = useState<SocialLinkRecord[]>(defaultSocialLinks);
+  // The last saved state, for the dirty check. The form autosaves to
+  // localStorage as typed, so opening the footer preview in a new tab
+  // (or a reload) never loses an edit in progress.
+  const [savedLinks, setSavedLinks] = useState<SocialLinkRecord[]>(defaultSocialLinks);
   const [userId, setUserId] = useState<string | null>(null);
   const [currentUserName, setCurrentUserName] = useState<string | null>(null);
   const [updaterNames, setUpdaterNames] = useState<Record<string, string>>({});
   const [errors, setErrors] = useState<Record<string, string>>({});
+
+  const isDirty = JSON.stringify(links) !== JSON.stringify(savedLinks);
+  const { pendingDraft, resumeDraft, discardDraft, clearDraft } = useFormDraft(
+    SOCIAL_LINKS_DRAFT_KEY,
+    links,
+    (draft) => JSON.stringify(draft) !== JSON.stringify(savedLinks),
+    !loading && isAdmin,
+  );
+
+  const resumeSavedDraft = () => {
+    const data = resumeDraft();
+    if (!data) return;
+    setLinks(data as SocialLinkRecord[]);
+    toast.success("Draft restored.");
+  };
+
+  // Warn before a refresh or tab close drops unsaved edits.
+  useEffect(() => {
+    if (!isDirty) return;
+    const onBeforeUnload = (event: BeforeUnloadEvent) => {
+      event.preventDefault();
+    };
+    window.addEventListener("beforeunload", onBeforeUnload);
+    return () => window.removeEventListener("beforeunload", onBeforeUnload);
+  }, [isDirty]);
 
   useEffect(() => {
     const load = async () => {
@@ -97,6 +130,9 @@ export default function SocialLinksAdminPage() {
       } else {
         const merged = mergeSocialLinks((data ?? []) as SocialRow[]);
         setLinks(merged);
+        // The loaded rows ARE the saved state — otherwise the just-loaded
+        // list would look like an unsaved edit.
+        setSavedLinks(merged);
 
         // Resolve who last updated each link (active members are readable).
         const updaterIds = [...new Set(merged.map((row) => row.updated_by).filter((id): id is string => Boolean(id)))];
@@ -169,9 +205,12 @@ export default function SocialLinksAdminPage() {
     } else {
       // Stamp the just-saved state so "Last updated by" is fresh without a reload.
       const now = new Date().toISOString();
-      setLinks((current) =>
-        current.map((row) => ({ ...row, updated_by: userId, updated_at: now }))
-      );
+      const stamped = links.map((row) => ({ ...row, updated_by: userId, updated_at: now }));
+      setLinks(stamped);
+      // The saved state moves with the save: the form is clean again and
+      // the autosaved draft is cleared.
+      setSavedLinks(stamped);
+      clearDraft();
       if (currentUserName) {
         setUpdaterNames((current) => ({ ...current, [userId]: currentUserName }));
       }
@@ -231,6 +270,18 @@ export default function SocialLinksAdminPage() {
       )}
 
       <div className="glass-panel rounded-xl p-6 md:p-8">
+        {pendingDraft && (
+          <DraftResumeBanner
+            savedAt={pendingDraft.savedAt}
+            onResume={resumeSavedDraft}
+            onDiscard={discardDraft}
+          />
+        )}
+        {isDirty && (
+          <p className="mb-4 rounded-lg border border-warning/40 bg-warning/10 px-3 py-2 text-sm font-semibold text-warning">
+            Unsaved changes — your edits are autosaved on this device.
+          </p>
+        )}
         <div className="space-y-4">
           {links.map((item, index) => (
             <div key={item.platform} className="rounded-xl border border-soft bg-bg p-4">
@@ -321,7 +372,7 @@ export default function SocialLinksAdminPage() {
           ))}
         </div>
 
-        <div className="mt-6">
+        <div className="mt-6 flex flex-wrap items-center gap-2">
           <button
             type="button"
             onClick={() => void saveChanges()}
@@ -331,6 +382,20 @@ export default function SocialLinksAdminPage() {
             <Save size={16} />
             {saving ? "Saving..." : "Save Social Links"}
           </button>
+          {isDirty && (
+            <button
+              type="button"
+              onClick={() => {
+                setLinks(savedLinks);
+                clearDraft();
+                toast.success("Unsaved edits discarded.");
+              }}
+              disabled={saving}
+              className="inline-flex items-center gap-2 rounded-lg border border-soft px-4 py-2 text-sm font-semibold text-text3 transition-colors hover:border-text3 hover:text-textDefault disabled:opacity-50"
+            >
+              Discard changes
+            </button>
+          )}
         </div>
       </div>
     </div>

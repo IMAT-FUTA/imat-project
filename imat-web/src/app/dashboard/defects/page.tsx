@@ -1,6 +1,6 @@
 "use client";
 
-import { Suspense, useEffect, useMemo, useState } from "react";
+import { Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { createSupabaseClient } from "@/lib/supabase/client";
 import { Map as MapIcon, Filter, AlertTriangle, FileText } from "lucide-react";
 import { ExpandableSearch } from "@/components/ExpandableSearch";
@@ -43,11 +43,13 @@ function InternalDefectsLogContent() {
   const [defects, setDefects] = useState<DefectRecord[]>([]);
   const [loading, setLoading] = useState(true);
   // Search + severity + status + category + zone + mine + overdue live in
-  // the URL (?search=&severity=&minSeverity=&status=&category=&zone=&mine=1&overdue=1)
+  // the URL (?search=&severity=&minSeverity=&status=&category=&zone=&mine=1&overdue=1&reporter=)
   // so Back, refresh, and a shared link restore the list. This replaces the
   // old one-way mount reader (status/search/minSeverity/overdue only).
-  const [urlFilters, updateUrlFilters] = useListUrlState(
-    { search: "", severity: "all", minSeverity: "", status: "all", category: "all", zone: "all", mine: "", overdue: "" },
+  // `reporter` is a deep link from the member directory ("defects reported
+  // by X") — it is a filter, but it is NOT remembered across visits.
+  const [urlFilters, updateUrlFilters, resetUrlFilters] = useListUrlState(
+    { search: "", severity: "all", minSeverity: "", status: "all", category: "all", zone: "all", mine: "", overdue: "", reporter: "" },
     {
       allowed: {
         severity: ["all", "1", "2", "3", "4", "5"],
@@ -78,9 +80,93 @@ function InternalDefectsLogContent() {
   const overdueOnly = urlFilters.overdue === "1";
   const setOverdueOnly = (value: boolean | ((prev: boolean) => boolean)) =>
     updateUrlFilters({ overdue: (typeof value === "function" ? value(overdueOnly) : value) ? "1" : "" });
+  const reporterId = urlFilters.reporter;
+  const [reporterName, setReporterName] = useState<string | null>(null);
   const [currentUserId, setCurrentUserId] = useState<string | null>(null);
   const [zones, setZones] = useState<Array<{ id: string; name: string }>>([]);
   const [criteria, setCriteria] = useState<SlaCriteria[]>([]);
+
+  // Remember the member's last-used filters across visits (localStorage).
+  // A bare visit (no filter keys in the URL at all) restores them once;
+  // a shared/deep link with its own filters always wins. Clearing all
+  // filters forgets the stored set too.
+  const FILTER_KEYS = ["search", "severity", "minSeverity", "status", "category", "zone", "mine", "overdue"] as const;
+  const hasActiveFilters =
+    search !== "" ||
+    filterSeverity !== "all" ||
+    minSeverity !== null ||
+    activeStatus !== "all" ||
+    filterCategory !== "all" ||
+    filterZone !== "all" ||
+    mineOnly ||
+    overdueOnly ||
+    reporterId !== "";
+  const restoredFiltersRef = useRef(false);
+  useEffect(() => {
+    if (restoredFiltersRef.current) return;
+    restoredFiltersRef.current = true;
+    try {
+      const params = new URLSearchParams(window.location.search);
+      if (FILTER_KEYS.some((key) => params.get(key) !== null)) return;
+      const raw = window.localStorage.getItem("imat_defects_last_filters");
+      if (!raw) return;
+      const saved = JSON.parse(raw) as Partial<Record<string, string>>;
+      const patch: Record<string, string> = {};
+      for (const key of FILTER_KEYS) {
+        if (typeof saved[key] === "string" && saved[key] !== "") patch[key] = saved[key];
+      }
+      if (Object.keys(patch).length > 0) updateUrlFilters(patch as Partial<typeof urlFilters>);
+    } catch {
+      // Storage unavailable or a bad saved value — the list just opens unfiltered.
+    }
+    // Once on mount: the filter values are read from the closure.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  useEffect(() => {
+    try {
+      const isDefault =
+        search === "" &&
+        filterSeverity === "all" &&
+        minSeverity === null &&
+        activeStatus === "all" &&
+        filterCategory === "all" &&
+        filterZone === "all" &&
+        !mineOnly &&
+        !overdueOnly;
+      if (isDefault) {
+        window.localStorage.removeItem("imat_defects_last_filters");
+      } else {
+        window.localStorage.setItem(
+          "imat_defects_last_filters",
+          JSON.stringify({ search, severity: filterSeverity, minSeverity: minSeverity === null ? "" : String(minSeverity), status: activeStatus, category: filterCategory, zone: filterZone, mine: mineOnly ? "1" : "", overdue: overdueOnly ? "1" : "" }),
+        );
+      }
+    } catch {
+      // Never break the list over storage.
+    }
+  }, [search, filterSeverity, minSeverity, activeStatus, filterCategory, filterZone, mineOnly, overdueOnly]);
+
+  // The directory links here with ?reporter=<member id> — show whose
+  // defects these are, with a one-tap way back to the full list.
+  useEffect(() => {
+    if (!reporterId) {
+      setReporterName(null);
+      return;
+    }
+    let cancelled = false;
+    const supabase = createSupabaseClient();
+    supabase
+      .from("users")
+      .select("full_name")
+      .eq("id", reporterId)
+      .maybeSingle()
+      .then(({ data }) => {
+        if (!cancelled) setReporterName((data as { full_name: string | null } | null)?.full_name ?? null);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [reporterId]);
 
   useEffect(() => {
     const fetchInternalDefects = async () => {
@@ -172,6 +258,7 @@ function InternalDefectsLogContent() {
     if (activeStatus !== "all" && d.status !== activeStatus) return false;
     if (minSeverity !== null && d.severity < minSeverity) return false;
     if (mineOnly && d.reported_by !== currentUserId) return false;
+    if (reporterId && d.reported_by !== reporterId) return false;
     if (overdueOnly && !isOverdue(d, criteria)) return false;
     if (filterCategory !== "all" && d.category !== filterCategory) return false;
     if (filterZone !== "all" && d.campus_zone_id !== filterZone) return false;
@@ -297,6 +384,36 @@ function InternalDefectsLogContent() {
            </div>
          )}
 
+         {reporterId && (
+           <div className="mb-4 flex items-center gap-2 text-sm">
+             <span className="rounded-full border border-primary/30 bg-primary/10 px-3 py-1 text-xs font-semibold text-primary">
+               Reported by {reporterName ?? "this member"}
+             </span>
+             <button type="button" onClick={() => updateUrlFilters({ reporter: "" })} className="text-xs font-semibold text-primary hover:underline">
+               Clear
+             </button>
+           </div>
+         )}
+
+         {hasActiveFilters && (
+           <div className="mb-4">
+             <button
+               type="button"
+               onClick={() => {
+                 resetUrlFilters();
+                 try {
+                   window.localStorage.removeItem("imat_defects_last_filters");
+                 } catch {
+                   // ignore
+                 }
+               }}
+               className="rounded-lg border border-soft bg-bg px-3 py-1.5 text-xs font-semibold text-text2 transition-colors hover:border-primary hover:text-primary"
+             >
+               Clear all filters
+             </button>
+           </div>
+         )}
+
          <div className="mb-6">
            <FilterChips
              chips={[
@@ -415,7 +532,13 @@ function InternalDefectsLogContent() {
         {loading ? (
           <SkListRows count={4} />
         ) : filteredDefects.length === 0 ? (
-          <div className="empty-state">No internal records found.</div>
+          <div className="empty-state">
+            <p className="font-semibold text-textDefault">No internal records found.</p>
+            <p className="mt-1 text-sm text-text3">Try a different search or filter, or record a new defect.</p>
+            <Link href="/dashboard/defects/new" className="mt-4 inline-block rounded-lg border border-primary bg-primary/10 px-4 py-2 text-sm font-semibold text-primary hover:bg-primary/15">
+              Record a defect
+            </Link>
+          </div>
         ) : (
           filteredDefects.map((defect) => (
             <article key={defect.id} className="glass-panel rounded-xl overflow-hidden">

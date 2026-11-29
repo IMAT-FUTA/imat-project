@@ -88,6 +88,17 @@ const OFFICER_ROLES = ["field_officer", "technical_officer", "works_dept", "admi
 export default function DefectDetailsPage() {
   const params = useParams<{ id: string }>();
   const defectId = params.id;
+  // Comment + status-note drafts autosave per defect id (retention audit
+  // TOP 5 #2): typing survives a navigation away and is offered back on
+  // return; posting/confirming clears the stored draft.
+  const readStoredDraft = (kind: "comment" | "status-note") => {
+    if (typeof window === "undefined") return "";
+    try {
+      return window.localStorage.getItem(`imat_draft_defect_${kind}_${defectId}`) ?? "";
+    } catch {
+      return "";
+    }
+  };
   const [defect, setDefect] = useState<DetailedDefect | null>(null);
   const [linkedEvidence, setLinkedEvidence] = useState<Array<{ id: string; title: string; description: string; before_image_url: string; after_image_url: string | null; before_caption?: string | null; after_caption?: string | null }>>([]);
   const [loading, setLoading] = useState(true);
@@ -105,7 +116,47 @@ export default function DefectDetailsPage() {
 
   // Status change with a required note.
   const [pendingStatus, setPendingStatus] = useState<string | null>(null);
-  const [statusNote, setStatusNote] = useState("");
+  const [statusNote, setStatusNote] = useState(() => readStoredDraft("status-note"));
+
+  // Previous / Next in the list's order (newest first): the defect ids in
+  // created_at order, so the reader can walk the queue without going back.
+  const [neighborIds, setNeighborIds] = useState<string[]>([]);
+  const neighborIndex = neighborIds.indexOf(defectId);
+  const prevDefectId = neighborIndex > 0 ? neighborIds[neighborIndex - 1] : null;
+  const nextDefectId =
+    neighborIndex >= 0 && neighborIndex < neighborIds.length - 1
+      ? neighborIds[neighborIndex + 1]
+      : null;
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      try {
+        if (statusNote.trim()) {
+          window.localStorage.setItem(`imat_draft_defect_status_note_${defectId}`, statusNote);
+        } else {
+          window.localStorage.removeItem(`imat_draft_defect_status_note_${defectId}`);
+        }
+      } catch {
+        // Storage unavailable — the form still works.
+      }
+    }, 300);
+    return () => window.clearTimeout(timer);
+  }, [statusNote, defectId]);
+
+  useEffect(() => {
+    let cancelled = false;
+    const supabase = createSupabaseClient();
+    supabase
+      .from("defects")
+      .select("id")
+      .order("created_at", { ascending: false })
+      .then(({ data }) => {
+        if (!cancelled) setNeighborIds(((data ?? []) as { id: string }[]).map((row) => row.id));
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [defectId]);
 
   // Edit details.
   const [editOpen, setEditOpen] = useState(false);
@@ -136,8 +187,24 @@ export default function DefectDetailsPage() {
   // Discussion (member-only comments) + follow/subscribe.
   const [comments, setComments] = useState<CommentRow[]>([]);
   const [commentsOpen, setCommentsOpen] = useState(true);
-  const [commentDraft, setCommentDraft] = useState("");
+  const [commentDraft, setCommentDraft] = useState(() => readStoredDraft("comment"));
   const [postingComment, setPostingComment] = useState(false);
+
+  // Autosave the comment draft as typed (per defect id).
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      try {
+        if (commentDraft.trim()) {
+          window.localStorage.setItem(`imat_draft_defect_comment_${defectId}`, commentDraft);
+        } else {
+          window.localStorage.removeItem(`imat_draft_defect_comment_${defectId}`);
+        }
+      } catch {
+        // Storage unavailable — the form still works.
+      }
+    }, 300);
+    return () => window.clearTimeout(timer);
+  }, [commentDraft, defectId]);
   const [editingCommentId, setEditingCommentId] = useState<string | null>(null);
   const [editCommentBody, setEditCommentBody] = useState("");
   const [savingComment, setSavingComment] = useState(false);
@@ -1277,6 +1344,27 @@ export default function DefectDetailsPage() {
            )}
          </div>
       </div>
+
+      {/* Previous / Next in the list's order (newest first) — walk the
+          queue without going back to the list and re-finding the next row. */}
+      {(prevDefectId || nextDefectId) && (
+        <nav aria-label="Browse defects" className="mt-8 flex items-center justify-between gap-3 border-t border-soft pt-5">
+          {prevDefectId ? (
+            <Link href={`/dashboard/defects/${prevDefectId}`} className="inline-flex items-center gap-1.5 text-sm font-semibold text-primary hover:underline">
+              ← Previous
+            </Link>
+          ) : (
+            <span />
+          )}
+          {nextDefectId ? (
+            <Link href={`/dashboard/defects/${nextDefectId}`} className="inline-flex items-center gap-1.5 text-sm font-semibold text-primary hover:underline">
+              Next →
+            </Link>
+          ) : (
+            <span />
+          )}
+        </nav>
+      )}
 
       <ConfirmDialog
         open={commentToDelete !== null}

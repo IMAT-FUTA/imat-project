@@ -112,10 +112,28 @@ function uploadToCloudinary(file: File, onProgress: (pct: number) => void): Prom
 export default function CampaignForm({ userId, authorName, canPublish }: { userId: string; authorName: string; canPublish: boolean }) {
   const router = useRouter();
   const [title, setTitle] = useState("");
-  const [topic, setTopic] = useState<string>("General");
+  // The last-used topic + visibility are remembered across visits, so a
+  // member who always posts public General broadcasts starts there.
+  const [topic, setTopic] = useState<string>(() => {
+    try {
+      if (typeof window === "undefined") return "General";
+      const prefs = JSON.parse(window.localStorage.getItem("imat_last_campaign_prefs") ?? "null") as { topic?: string } | null;
+      return prefs?.topic && ANNOUNCEMENT_TOPICS.includes(prefs.topic as (typeof ANNOUNCEMENT_TOPICS)[number]) ? prefs.topic : "General";
+    } catch {
+      return "General";
+    }
+  });
   const [excerpt, setExcerpt] = useState("");
   const [body, setBody] = useState("");
-  const [visibility, setVisibility] = useState<"public" | "members_only">("public");
+  const [visibility, setVisibility] = useState<"public" | "members_only">(() => {
+    try {
+      if (typeof window === "undefined") return "public";
+      const prefs = JSON.parse(window.localStorage.getItem("imat_last_campaign_prefs") ?? "null") as { visibility?: string } | null;
+      return prefs?.visibility === "members_only" ? "members_only" : "public";
+    } catch {
+      return "public";
+    }
+  });
   const [videoInput, setVideoInput] = useState("");
 
   const [coverUrl, setCoverUrl] = useState("");
@@ -172,6 +190,35 @@ export default function CampaignForm({ userId, authorName, canPublish }: { userI
     setScheduleEnabled(data.scheduleEnabled);
     setScheduleValue(data.scheduleValue);
     toast.success("Draft restored.");
+  };
+
+  // "Your drafts — continue": the author's saved server drafts, so a
+  // half-written broadcast is one tap away instead of buried in the list.
+  const [myDrafts, setMyDrafts] = useState<Array<{ id: string; slug: string | null; title: string; updated_at: string }>>([]);
+  useEffect(() => {
+    const supabase = createSupabaseClient();
+    supabase
+      .from("announcements")
+      .select("id, slug, title, updated_at")
+      .eq("author_id", userId)
+      .eq("status", "draft")
+      .order("updated_at", { ascending: false })
+      .limit(5)
+      .then(({ data }) => {
+        if (data) setMyDrafts(data as Array<{ id: string; slug: string | null; title: string; updated_at: string }>);
+      });
+  }, [userId]);
+
+  // Remember the topic + visibility used for the next composer visit.
+  const rememberPrefs = (safeTopic: string) => {
+    try {
+      window.localStorage.setItem(
+        "imat_last_campaign_prefs",
+        JSON.stringify({ topic: safeTopic, visibility }),
+      );
+    } catch {
+      // Storage unavailable — the broadcast itself is saved.
+    }
   };
 
   useEffect(() => {
@@ -327,7 +374,8 @@ export default function CampaignForm({ userId, authorName, canPublish }: { userI
           : "Broadcast scheduled.",
       );
       clearDraft();
-      router.push("/dashboard/news");
+      rememberPrefs(safeTopic);
+      router.push("/dashboard/news?status=scheduled&mine=1");
       router.refresh();
       return;
     }
@@ -348,7 +396,8 @@ export default function CampaignForm({ userId, authorName, canPublish }: { userI
           : "Draft saved. Submit it for approval from the news manager when ready.",
       );
       clearDraft();
-      router.push("/dashboard/news");
+      rememberPrefs(safeTopic);
+      router.push("/dashboard/news?status=draft&mine=1");
       router.refresh();
       return;
     }
@@ -376,7 +425,8 @@ export default function CampaignForm({ userId, authorName, canPublish }: { userI
       });
       toast.success("Submitted for approval. An owner or admin will review it before it publishes.");
       clearDraft();
-      router.push("/dashboard/news");
+      rememberPrefs(safeTopic);
+      router.push("/dashboard/news?status=pending_approval&mine=1");
       router.refresh();
       return;
     }
@@ -428,6 +478,7 @@ export default function CampaignForm({ userId, authorName, canPublish }: { userI
 
     toast.success("Broadcast published!");
     clearDraft();
+    rememberPrefs(safeTopic);
     router.push(visibility === "public" ? "/newsroom" : "/dashboard");
     router.refresh();
   };
@@ -446,6 +497,23 @@ export default function CampaignForm({ userId, authorName, canPublish }: { userI
           onResume={resumeSavedDraft}
           onDiscard={discardDraft}
         />
+      )}
+      {myDrafts.length > 0 && (
+        <div className="rounded-xl border border-soft bg-bg2 p-4">
+          <h2 className="text-sm font-bold uppercase tracking-wider text-text3">Your drafts — continue</h2>
+          <ul className="mt-2 space-y-1.5">
+            {myDrafts.map((draft) => (
+              <li key={draft.id}>
+                <a href={`/dashboard/news/${draft.slug ?? draft.id}`} className="text-sm font-semibold text-primary hover:underline">
+                  {draft.title}
+                </a>
+                <span className="ml-2 text-xs text-text3">
+                  {format(new Date(draft.updated_at), "MMM d, yyyy")}
+                </span>
+              </li>
+            ))}
+          </ul>
+        </div>
       )}
       {/* Tabs */}
       <div className="flex gap-2 rounded-xl border border-soft bg-bg2 p-1.5" role="tablist" aria-label="Composer views">

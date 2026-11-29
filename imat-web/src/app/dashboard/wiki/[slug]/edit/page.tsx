@@ -276,7 +276,18 @@ export default function EditWikiPage() {
 
     toast.success(flipsToPending ? "Saved and submitted for approval — the page is hidden until an owner or admin approves it." : "Knowledge page updated.");
     clearDraft();
-    if (opts?.navigate !== false) router.push(`/dashboard/wiki/${slugPreview}`);
+    // Land where the page now lives: a draft or a flipped-to-pending page
+    // on the drafts-filtered list (a published page would not be in it),
+    // otherwise back on the detail page.
+    if (opts?.navigate !== false) {
+      router.push(
+        flipsToPending
+          ? "/dashboard/wiki?mine=1&status=pending_approval"
+          : pageStatus === "draft"
+            ? "/dashboard/wiki?mine=1&status=draft"
+            : `/dashboard/wiki/${slugPreview}`,
+      );
+    }
     return true;
   };
 

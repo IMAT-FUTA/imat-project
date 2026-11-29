@@ -1,7 +1,7 @@
 "use client";
 
-import { useState, useEffect, useMemo, useRef } from "react";
-import { useRouter } from "next/navigation";
+import { useState, useEffect, useMemo, useRef, Suspense } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
 import dynamic from "next/dynamic";
 import Link from "next/link";
 import { createSupabaseClient } from "@/lib/supabase/client";
@@ -51,26 +51,62 @@ type DefectDraft = {
 
 const DEFECT_DRAFT_KEY = "imat_draft_defect_new";
 
-const isDefectDraftNonEmpty = (d: DefectDraft) =>
-  [d.title, d.description, d.affectedArea].some((v) => v.trim().length > 0) ||
-  d.location !== null ||
-  d.category !== "drainage" ||
-  d.severity !== "3";
-
 export default function NewAssessmentPage() {
+  return (
+    <Suspense fallback={<FormSkeleton />}>
+      <NewAssessmentContent />
+    </Suspense>
+  );
+}
+
+function NewAssessmentContent() {
   const router = useRouter();
+  const searchParams = useSearchParams();
   const supabase = createSupabaseClient();
   const [loading, setLoading] = useState(false);
-  
+
+  // Prefill + remembered defaults: a ?category=/ ?zone=/ ?title= link
+  // (from "Report a similar issue" or the map) fills the form in; without
+  // one, the reporter's last-used zone/category/severity are the defaults
+  // instead of always drainage / severity 3 / first zone. URL wins over
+  // remembered, remembered wins over the hardcoded defaults.
+  const [initialDefaults] = useState(() => {
+    let stored: { category?: string; severity?: string; zone?: string } | null = null;
+    try {
+      stored = JSON.parse(window.localStorage.getItem("imat_last_defect_defaults") ?? "null") as {
+        category?: string;
+        severity?: string;
+        zone?: string;
+      } | null;
+    } catch {
+      stored = null;
+    }
+    const paramCategory = searchParams.get("category");
+    const category =
+      paramCategory && (DEFECT_CATEGORIES as readonly string[]).includes(paramCategory)
+        ? paramCategory
+        : stored?.category && (DEFECT_CATEGORIES as readonly string[]).includes(stored.category)
+          ? stored.category
+          : "drainage";
+    const severity =
+      stored?.severity && ["1", "2", "3", "4", "5"].includes(stored.severity) ? stored.severity : "3";
+    return {
+      category,
+      severity,
+      title: searchParams.get("title") ?? "",
+      zone: searchParams.get("zone") ?? stored?.zone ?? "",
+    };
+  });
+
   // Form State
-  const [title, setTitle] = useState("");
+  const [title, setTitle] = useState(initialDefaults.title);
   const [description, setDescription] = useState("");
-  const [category, setCategory] = useState("drainage");
-  const [defectType, setDefectType] = useState(DEFECT_TYPES["drainage"][0]);
-  const [severity, setSeverity] = useState("3");
+  const [category, setCategory] = useState(initialDefaults.category);
+  const [defectType, setDefectType] = useState(DEFECT_TYPES[initialDefaults.category][0]);
+  const [severity, setSeverity] = useState(initialDefaults.severity);
   const [affectedArea, setAffectedArea] = useState("");
   const [campusZoneId, setCampusZoneId] = useState("");
-  
+
   // Geolocation state — the picker owns the "are you here?" question,
   // GPS capture and the hand-placed pin (see components/map/LocationPicker).
   const [location, setLocation] = useState<PickedLocation | null>(null);
@@ -104,7 +140,13 @@ export default function NewAssessmentPage() {
   const { pendingDraft, resumeDraft, discardDraft, clearDraft } = useFormDraft(
     DEFECT_DRAFT_KEY,
     draftValue,
-    isDefectDraftNonEmpty,
+    // The "defaults" are the effective ones (prefill / remembered), so an
+    // untouched form with remembered defaults never counts as a draft.
+    (d) =>
+      [d.title, d.description, d.affectedArea].some((v) => v.trim().length > 0) ||
+      d.location !== null ||
+      d.category !== initialDefaults.category ||
+      d.severity !== initialDefaults.severity,
   );
 
   const resumeSavedDraft = () => {
@@ -177,14 +219,21 @@ export default function NewAssessmentPage() {
       } else if (zData && zData.length > 0) {
         setZones(zData);
         // Keep a zone a restored draft already picked; only default to the
-        // first zone when nothing is set yet.
-        setCampusZoneId((prev) => prev || zData[0].id);
+        // first zone when nothing is set yet. A ?zone= prefill or the
+        // reporter's last-used zone wins over the first zone.
+        setCampusZoneId((prev) => {
+          if (prev) return prev;
+          if (initialDefaults.zone && zData.some((z) => z.id === initialDefaults.zone)) {
+            return initialDefaults.zone;
+          }
+          return zData[0].id;
+        });
       } else {
         setZonesError("No campus zones are set up yet — ask an admin to add zones before logging an assessment.");
       }
     }
     init();
-  }, [router, supabase]);
+  }, [router, supabase, initialDefaults.zone]);
 
   // Effect to update defect types when category changes
   useEffect(() => {
@@ -327,6 +376,16 @@ export default function NewAssessmentPage() {
 
       toast.success(`Field assessment logged: ${defect.id}`);
       clearDraft();
+      // Remember this reporter's zone/category/severity as the defaults
+      // for their next assessment.
+      try {
+        window.localStorage.setItem(
+          "imat_last_defect_defaults",
+          JSON.stringify({ category: safeCategory, severity, zone: campusZoneId }),
+        );
+      } catch {
+        // Storage unavailable — the assessment itself is saved.
+      }
       router.push(`/dashboard/defects/${defect.id}`);
     } catch (error) {
       console.error("Defect submission failed.");
@@ -516,7 +575,7 @@ export default function NewAssessmentPage() {
             <ul className="mt-3 space-y-2">
               {similar.map((d) => (
                 <li key={d.id}>
-                  <Link href={`/dashboard/defects/${d.id}`} className="text-sm font-semibold text-primary hover:underline">
+                  <Link href={`/dashboard/defects/${d.id}`} target="_blank" rel="noreferrer" className="text-sm font-semibold text-primary hover:underline">
                     {d.title}
                   </Link>
                   <span className="ml-2 text-xs text-text3">

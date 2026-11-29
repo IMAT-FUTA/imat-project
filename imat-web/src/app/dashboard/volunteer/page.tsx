@@ -222,6 +222,37 @@ function VolunteerHoursContent() {
       .map(([, group]) => group);
   }, [searchedLogs]);
 
+  // "You are #N" + the monthly goal line: the viewer's rank on the
+  // leaderboard (verified hours), and this month's hours against their
+  // usual month — the mean of past full months' totals. The goal line
+  // uses the viewer's own unfiltered logs, not the search-filtered list.
+  const myRank = useMemo(() => {
+    if (!stats || !userId) return null;
+    const index = stats.leaderboard.findIndex((row) => row.memberId === userId);
+    return index === -1 ? null : index + 1;
+  }, [stats, userId]);
+  const myLeaderboardRow = useMemo(
+    () => (myRank !== null && stats ? stats.leaderboard[myRank - 1] : null),
+    [myRank, stats],
+  );
+  const monthlyGoal = useMemo(() => {
+    if (logs.length === 0) return null;
+    const now = new Date();
+    const thisMonth = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`;
+    const byMonth = new Map<string, { total: number; verified: number }>();
+    for (const log of logs) {
+      const key = log.activity_date.slice(0, 7);
+      const entry = byMonth.get(key) ?? { total: 0, verified: 0 };
+      entry.total += Number(log.hours || 0);
+      if (log.verified_by) entry.verified += Number(log.hours || 0);
+      byMonth.set(key, entry);
+    }
+    const current = byMonth.get(thisMonth) ?? { total: 0, verified: 0 };
+    const past = [...byMonth.entries()].filter(([key]) => key < thisMonth);
+    const usual = past.length > 0 ? past.reduce((sum, [, value]) => sum + value.total, 0) / past.length : null;
+    return { current, usual };
+  }, [logs]);
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!userId) {
@@ -493,11 +524,24 @@ function VolunteerHoursContent() {
           <div className="grid gap-4 md:grid-cols-2">
             <div className="glass-panel rounded-xl p-4">
               <h3 className="mb-3 text-sm font-bold uppercase tracking-wider text-text3">Top contributors · verified hours</h3>
+              {myRank !== null && myLeaderboardRow && (
+                <p className="mb-3 rounded-lg border border-primary/30 bg-primary/10 px-3 py-2 text-sm font-semibold text-primary">
+                  You are #{myRank} of {stats.leaderboard.length} · {myLeaderboardRow.verifiedHours.toFixed(1)}h verified
+                </p>
+              )}
               <ol className="space-y-2">
                 {stats.leaderboard.slice(0, 5).map((row, i) => (
-                  <li key={row.memberId} className="flex items-center gap-3 text-sm">
+                  <li
+                    key={row.memberId}
+                    className={`flex items-center gap-3 rounded-lg px-2 py-1 text-sm ${row.memberId === userId ? "border border-primary/40 bg-primary/10" : ""}`}
+                  >
                     <span className="w-6 shrink-0 text-center font-mono font-bold text-text3">{i + 1}</span>
-                    <span className="min-w-0 flex-1 truncate font-semibold text-textDefault">{row.name}</span>
+                    <span className="min-w-0 flex-1 truncate font-semibold text-textDefault">
+                      {row.name}
+                      {row.memberId === userId && (
+                        <span className="ml-2 rounded bg-primary/10 px-2 py-0.5 align-middle text-[10px] font-bold uppercase tracking-wider text-primary">You</span>
+                      )}
+                    </span>
                     <span className="shrink-0 text-xs text-text3">{toRoleLabel(row.role)}</span>
                     <span className="shrink-0 font-bold text-textDefault">
                       {row.verifiedHours.toFixed(1)}h <span className="font-normal text-text3">/ {row.totalHours.toFixed(1)}h</span>
@@ -505,6 +549,11 @@ function VolunteerHoursContent() {
                   </li>
                 ))}
               </ol>
+              {myRank !== null && myRank > 5 && myLeaderboardRow && (
+                <p className="mt-3 text-xs text-text3">
+                  You are #{myRank} of {stats.leaderboard.length} — {myLeaderboardRow.verifiedHours.toFixed(1)}h verified / {myLeaderboardRow.totalHours.toFixed(1)}h logged.
+                </p>
+              )}
             </div>
             <div className="space-y-4">
               <div className="glass-panel rounded-xl p-4">
@@ -549,6 +598,16 @@ function VolunteerHoursContent() {
             {logs.length > 0 && (
               <span className="block text-xs text-text3">
                 {verifiedHours.toFixed(1)}h verified · {pendingHours.toFixed(1)}h pending verification
+              </span>
+            )}
+            {monthlyGoal && (
+              <span className="mt-1 block text-sm text-text2">
+                {monthlyGoal.current.total.toFixed(1)}h this month · {monthlyGoal.current.verified.toFixed(1)}h verified
+                {monthlyGoal.usual !== null && monthlyGoal.current.total < monthlyGoal.usual
+                  ? ` — ${(monthlyGoal.usual - monthlyGoal.current.total).toFixed(1)}h to your usual month (${monthlyGoal.usual.toFixed(1)}h)`
+                  : monthlyGoal.usual !== null
+                    ? ` — past your usual month (${monthlyGoal.usual.toFixed(1)}h)`
+                    : ""}
               </span>
             )}
           </p>

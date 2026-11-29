@@ -1,6 +1,7 @@
 "use client";
 
 import { ChangeEvent, useEffect, useMemo, useState } from "react";
+import Link from "next/link";
 import optimizeCloudinaryUrl from "@/lib/cloudinary";
 import Image from "next/image";
 import { createSupabaseClient } from "@/lib/supabase/client";
@@ -20,6 +21,7 @@ type ProfileRow = {
   role: string | null;
   phone: string | null;
   level: number | null;
+  matric_no: string | null;
   status: string | null;
   joined_at: string | null;
   avatar_url: string | null;
@@ -55,8 +57,20 @@ export default function DashboardProfilePage() {
   const [editedLevel, setEditedLevel] = useState<string>("");
   const [editingPhone, setEditingPhone] = useState(false);
   const [editedPhone, setEditedPhone] = useState("");
+  const [editingMatric, setEditingMatric] = useState(false);
+  const [editedMatric, setEditedMatric] = useState("");
   const [confirmRemovePicture, setConfirmRemovePicture] = useState(false);
-  const [fieldError, setFieldError] = useState<{ name?: string; level?: string; phone?: string }>({});
+  const [fieldError, setFieldError] = useState<{ name?: string; level?: string; phone?: string; matric?: string }>({});
+  // "Waiting for you": the member's own pending work, so nothing they owe
+  // sits quietly on another page.
+  const [waiting, setWaiting] = useState<{
+    volunteerPending: number;
+    news: number;
+    wiki: number;
+    evidence: number;
+    reports: number;
+    assignedDefects: number;
+  } | null>(null);
   const [prefs, setPrefs] = useState<PrefsState>({ master: false, news: true, defects: true, approvals: true });
   const [prefsSaving, setPrefsSaving] = useState<keyof PrefsState | null>(null);
   const [deletionRequestedAt, setDeletionRequestedAt] = useState<string | null>(null);
@@ -76,7 +90,7 @@ export default function DashboardProfilePage() {
 
       const { data, error } = await supabase
         .from("users")
-        .select("id, full_name, email, role, phone, level, status, joined_at, avatar_url, notifications_enabled, notify_news, notify_defects, notify_approvals")
+        .select("id, full_name, email, role, phone, level, matric_no, status, joined_at, avatar_url, notifications_enabled, notify_news, notify_defects, notify_approvals")
         .eq("id", session.user.id)
         .single();
 
@@ -87,6 +101,7 @@ export default function DashboardProfilePage() {
         setEditedName(data.full_name || "");
         setEditedPhone(data.phone || "");
         setEditedLevel(data.level ? String(data.level) : "");
+        setEditedMatric((data as ProfileRow).matric_no || "");
         setPrefs({
           master: Boolean(data.notifications_enabled),
           news: data.notify_news ?? true,
@@ -94,6 +109,32 @@ export default function DashboardProfilePage() {
           approvals: data.notify_approvals ?? true,
         });
       }
+
+      // "Waiting for you" counts: drafts/pending the member authored,
+      // volunteer hours awaiting verification, and open defects assigned
+      // to them. Count queries only — no rows are read.
+      const userId = session.user.id;
+      type CountFilter = ["eq" | "neq" | "in" | "is", string, string | string[] | null];
+      const countRows = async (table: string, filters: CountFilter[]) => {
+        let query = supabase.from(table).select("id", { count: "exact", head: true });
+        for (const [method, column, value] of filters) {
+          if (method === "eq") query = query.eq(column, value as string);
+          else if (method === "neq") query = query.neq(column, value as string);
+          else if (method === "in") query = query.in(column, value as string[]);
+          else if (method === "is") query = query.is(column, value as null);
+        }
+        const { count, error: countError } = await query;
+        return countError ? 0 : (count ?? 0);
+      };
+      const [volunteerPending, news, wiki, evidence, reports, assignedDefects] = await Promise.all([
+        countRows("volunteer_logs", [["eq", "member_id", userId], ["is", "verified_by", null]]),
+        countRows("announcements", [["eq", "author_id", userId], ["in", "status", ["draft", "pending_approval"]]]),
+        countRows("wiki_pages", [["eq", "author_id", userId], ["in", "status", ["draft", "pending_approval"]]]),
+        countRows("evidence_gallery", [["eq", "created_by", userId], ["in", "status", ["draft", "pending_approval"]]]),
+        countRows("reports", [["eq", "authored_by", userId], ["in", "status", ["draft", "pending_approval"]]]),
+        countRows("defects", [["eq", "assigned_to", userId], ["neq", "status", "resolved"]]),
+      ]);
+      setWaiting({ volunteerPending, news, wiki, evidence, reports, assignedDefects });
 
       const { data: deletionRequest } = await supabase
         .from("data_deletion_requests")
@@ -261,6 +302,40 @@ export default function DashboardProfilePage() {
     setEditingPhone(false);
   };
 
+  const saveMatric = async () => {
+    if (!profile) return;
+
+    // FUTA matric format, e.g. CVE/22/9918: 2–4 letters, two digits, four digits.
+    const value = sanitizePlainText(editedMatric.trim(), 20).toUpperCase();
+    if (!/^[A-Za-z]{2,4}\/\d{2}\/\d{4}$/.test(value)) {
+      setFieldError({ matric: "Enter your matric number, e.g. CVE/22/9918." });
+      return;
+    }
+    setFieldError({});
+
+    setSaving(true);
+    const { error } = await supabase
+      .from("users")
+      .update({ matric_no: value })
+      .eq("id", profile.id);
+
+    if (error) {
+      toast.error("Could not update your matric number.");
+      setSaving(false);
+      return;
+    }
+
+    setProfile({ ...profile, matric_no: value });
+    setEditingMatric(false);
+    toast.success("Matric number updated successfully.");
+    setSaving(false);
+  };
+
+  const cancelEditMatric = () => {
+    setEditedMatric(profile?.matric_no || "");
+    setEditingMatric(false);
+  };
+
   const savePref = async (key: keyof PrefsState, value: boolean) => {
     if (!profile || prefsSaving) return;
     const previous = prefs;
@@ -350,7 +425,66 @@ export default function DashboardProfilePage() {
      <div className="mx-auto max-w-3xl px-4 py-6 animate-in fade-in duration-500 sm:px-6">
        <Breadcrumbs className="mb-8" />
        <h1 className="text-2xl md:text-3xl font-bold text-textDefault mb-2">Profile Settings</h1>
-      <p className="text-text2 mb-8">Manage your name, phone, level, and display picture for the dashboard, member pages, and homepage highlights.</p>
+      <p className="text-text2 mb-8">Manage your name, phone, level, matric number, and display picture for the dashboard, member pages, and homepage highlights.</p>
+
+      {waiting && (
+        <div className="mb-6 rounded-xl border border-soft bg-bg2 p-4">
+          <h2 className="text-sm font-bold uppercase tracking-wider text-text3">Waiting for you</h2>
+          {waiting.volunteerPending === 0 &&
+          waiting.news === 0 &&
+          waiting.wiki === 0 &&
+          waiting.evidence === 0 &&
+          waiting.reports === 0 &&
+          waiting.assignedDefects === 0 ? (
+            <p className="mt-2 text-sm text-text2">Nothing waiting for you — you&apos;re all caught up.</p>
+          ) : (
+            <ul className="mt-2 space-y-1.5 text-sm">
+              {waiting.assignedDefects > 0 && (
+                <li>
+                  <Link href="/dashboard/defects?mine=1" className="font-semibold text-primary hover:underline">
+                    {waiting.assignedDefects} open defect{waiting.assignedDefects === 1 ? "" : "s"} assigned to you →
+                  </Link>
+                </li>
+              )}
+              {waiting.news > 0 && (
+                <li>
+                  <Link href="/dashboard/news?mine=1" className="font-semibold text-primary hover:underline">
+                    {waiting.news} news item{waiting.news === 1 ? "" : "s"} in draft or waiting for review →
+                  </Link>
+                </li>
+              )}
+              {waiting.wiki > 0 && (
+                <li>
+                  <Link href="/dashboard/wiki?mine=1" className="font-semibold text-primary hover:underline">
+                    {waiting.wiki} wiki page{waiting.wiki === 1 ? "" : "s"} in draft or waiting for review →
+                  </Link>
+                </li>
+              )}
+              {waiting.evidence > 0 && (
+                <li>
+                  <Link href="/dashboard/evidence?mine=1" className="font-semibold text-primary hover:underline">
+                    {waiting.evidence} evidence item{waiting.evidence === 1 ? "" : "s"} in draft or waiting for review →
+                  </Link>
+                </li>
+              )}
+              {waiting.reports > 0 && (
+                <li>
+                  <Link href="/dashboard/reports?status=my_drafts" className="font-semibold text-primary hover:underline">
+                    {waiting.reports} report{waiting.reports === 1 ? "" : "s"} in draft or waiting for review →
+                  </Link>
+                </li>
+              )}
+              {waiting.volunteerPending > 0 && (
+                <li>
+                  <Link href="/dashboard/volunteer" className="font-semibold text-primary hover:underline">
+                    {waiting.volunteerPending} volunteer {waiting.volunteerPending === 1 ? "entry" : "entries"} waiting for verification →
+                  </Link>
+                </li>
+              )}
+            </ul>
+          )}
+        </div>
+      )}
 
       <div className="glass-panel rounded-xl p-6 md:p-8">
         <div className="flex flex-col sm:flex-row items-center sm:items-start gap-5">
@@ -515,6 +649,52 @@ export default function DashboardProfilePage() {
           </div>
 
           <div className="rounded-xl border border-soft bg-bg p-3">
+            <p className="text-[10px] font-mono uppercase tracking-wider text-text3">Matric number</p>
+            {!editingMatric ? (
+              <div className="mt-2 flex items-center justify-between gap-2 rounded-lg px-1 py-1">
+                <p className="text-sm font-semibold text-textDefault break-all">{profile.matric_no || "Not set"}</p>
+                <button
+                  type="button"
+                  onClick={() => setEditingMatric(true)}
+                  className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-soft px-2 py-1 text-xs font-semibold text-text3 transition-colors hover:border-primary hover:text-primary"
+                >
+                  <Edit2 size={12} /> Edit
+                </button>
+              </div>
+            ) : (
+              <div className="mt-2 space-y-2">
+                <input
+                  type="text"
+                  value={editedMatric}
+                  onChange={(event) => setEditedMatric(event.target.value)}
+                  maxLength={20}
+                  className="w-full rounded-lg border border-primary bg-bg px-2.5 py-2 text-sm text-textDefault placeholder-text3 focus:outline-none focus:ring-2 focus:ring-primary/50"
+                  placeholder="CVE/22/9918"
+                  autoFocus
+                  disabled={saving}
+                />
+                {fieldError.matric && <p role="alert" className="text-xs text-danger">{fieldError.matric}</p>}
+                <div className="flex gap-2">
+                  <button
+                    onClick={saveMatric}
+                    disabled={saving}
+                    className="inline-flex items-center gap-1 rounded-lg border border-primary/40 bg-primary/10 px-2.5 py-1 text-xs font-semibold text-primary hover:bg-primary/20 transition-colors disabled:opacity-50"
+                  >
+                    <Check size={12} /> Save
+                  </button>
+                  <button
+                    onClick={cancelEditMatric}
+                    disabled={saving}
+                    className="inline-flex items-center gap-1 rounded-lg border border-soft bg-bg3 px-2.5 py-1 text-xs font-semibold text-text3 hover:bg-borderDark transition-colors disabled:opacity-50"
+                  >
+                    <X size={12} /> Cancel
+                  </button>
+                </div>
+              </div>
+            )}
+          </div>
+
+          <div className="rounded-xl border border-soft bg-bg p-3">
             <p className="text-[10px] font-mono uppercase tracking-wider text-text3">Status <span className="normal-case text-text3/70">· view only</span></p>
             <p className="mt-2 text-sm font-semibold text-textDefault capitalize">{profile.status ?? "active"}</p>
           </div>
@@ -618,7 +798,11 @@ export default function DashboardProfilePage() {
           <p className="mt-4 text-xs text-text3">Alerts are off — turn them on above to choose which updates you get.</p>
         )}
         <p className="mt-2 text-xs text-text3">
-          Browser pop-up notifications are switched on per device from the alerts button on the Newsroom page.
+          Browser pop-up notifications are switched on per device from the alerts button on the{" "}
+          <Link href="/newsroom" className="font-semibold text-primary hover:underline">
+            Newsroom page
+          </Link>
+          .
         </p>
       </div>
 

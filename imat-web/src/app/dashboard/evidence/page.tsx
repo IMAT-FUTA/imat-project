@@ -14,6 +14,7 @@ import EvidenceFilterBar from "@/components/evidence/EvidenceFilterBar";
 import {
   DEFAULT_EVIDENCE_FILTERS,
   filterEvidenceItems,
+  isDefaultEvidenceFilters,
   sortEvidenceItems,
   type EvidenceFilterState,
   type EvidenceSort,
@@ -110,8 +111,8 @@ function DashboardEvidenceContent() {
   // (?q=&category=&defect=&zone=&sort=) so Back, refresh, and a shared
   // link restore the manager list. The add-form defect picker search stays local.
   const [urlFilters, updateUrlFilters] = useListUrlState(
-    { q: "", category: "All", defect: "all", zone: "all", sort: "gallery" },
-    { allowed: { sort: ["gallery", "newest", "oldest", "defect"] } },
+    { q: "", category: "All", defect: "all", zone: "all", sort: "gallery", mine: "" },
+    { allowed: { sort: ["gallery", "newest", "oldest", "defect"], mine: ["1"] } },
   );
   const filters: EvidenceFilterState = useMemo(
     () => ({
@@ -130,7 +131,12 @@ function DashboardEvidenceContent() {
       defect: next.defectId,
       zone: next.zoneId,
       sort: next.sort,
+      // Resetting to the defaults also clears Mine only, so the list goes
+      // back to the full view rather than a still-filtered one.
+      ...(isDefaultEvidenceFilters(next) ? { mine: "" } : {}),
     });
+  const mineOnly = urlFilters.mine === "1";
+  const setMineOnly = (value: boolean) => updateUrlFilters({ mine: value ? "1" : "" });
   const [newItemError, setNewItemError] = useState<string | null>(null);
   const [saveErrors, setSaveErrors] = useState<Record<string, string>>({});
 
@@ -195,8 +201,15 @@ function DashboardEvidenceContent() {
     [items, defectById],
   );
   const filteredItems = useMemo(
-    () => sortEvidenceItems(filterEvidenceItems(itemsWithDefect, filters), filters.sort),
-    [itemsWithDefect, filters],
+    () =>
+      sortEvidenceItems(
+        filterEvidenceItems(
+          mineOnly ? itemsWithDefect.filter((item) => item.created_by === userId) : itemsWithDefect,
+          filters,
+        ),
+        filters.sort,
+      ),
+    [itemsWithDefect, filters, mineOnly, userId],
   );
   const filterCategories = useMemo(
     () => ["All", ...Array.from(new Set(items.map((item) => item.category)))],
@@ -685,7 +698,7 @@ function DashboardEvidenceContent() {
             />
           </label>
           <label className="space-y-2">
-            <span className="text-xs font-mono uppercase tracking-wider text-text3">Sort order (optional)</span>
+            <span className="text-xs font-mono uppercase tracking-wider text-text3">Sort order — lower numbers show first</span>
             <input
               type="number"
               value={newItem.sort_order ?? ""}
@@ -739,6 +752,8 @@ function DashboardEvidenceContent() {
               options={{ categories: filterCategories, defects: filterDefects, zones: filterZones }}
               resultCount={0}
               totalCount={items.length}
+              mineOnly={mineOnly}
+              onMineOnlyChange={setMineOnly}
             />
           </div>
           <EmptyState
@@ -765,6 +780,8 @@ function DashboardEvidenceContent() {
               options={{ categories: filterCategories, defects: filterDefects, zones: filterZones }}
               resultCount={filteredItems.length}
               totalCount={items.length}
+              mineOnly={mineOnly}
+              onMineOnlyChange={setMineOnly}
             />
           </div>
           {([
@@ -890,7 +907,7 @@ function DashboardEvidenceContent() {
                         </select>
                       </label>
                       <label className="space-y-2">
-                        <span className="text-xs font-mono uppercase tracking-wider text-text3">Sort order</span>
+                        <span className="text-xs font-mono uppercase tracking-wider text-text3">Sort order — lower numbers show first</span>
                         <input
                           type="number"
                           value={item.sort_order ?? ""}

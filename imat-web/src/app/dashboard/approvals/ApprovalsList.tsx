@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import Image from "next/image";
 import {
@@ -279,6 +279,26 @@ export default function ApprovalsList({
 
   const keyOf = (item: QueueItem) => `${item.kind}-${item.id}`;
 
+  // Advance to the next item after a decision: when an expanded item
+  // disappears from the queue (approved/rejected, list revalidated), the
+  // item now at that position opens automatically, so the reviewer keeps
+  // moving down the queue instead of landing back at the top.
+  const prevKeysRef = useRef<Set<string> | null>(null);
+  useEffect(() => {
+    const prevKeys = prevKeysRef.current;
+    const nextKeys = new Set(filtered.map((item) => keyOf(item)));
+    prevKeysRef.current = nextKeys;
+    if (!prevKeys) return;
+    for (const key of prevKeys) {
+      if (expandedKeys.has(key) && !nextKeys.has(key)) {
+        const index = [...prevKeys].indexOf(key);
+        const nextItem = filtered[Math.min(index, filtered.length - 1)];
+        setExpandedKeys(nextItem ? new Set([keyOf(nextItem)]) : new Set());
+        break;
+      }
+    }
+  }, [filtered, expandedKeys]);
+
   function toggleExpanded(item: QueueItem) {
     const key = keyOf(item);
     setExpandedKeys((prev) => {
@@ -369,9 +389,10 @@ export default function ApprovalsList({
         <div className="empty-state mt-6">Nothing matches this filter — try another.</div>
       ) : (
         <div className="mt-6 grid gap-4">
-          {filtered.map((item) => {
+          {filtered.map((item, index) => {
             const key = keyOf(item);
             const expanded = expandedKeys.has(key);
+            const position = index + 1;
             // An empty wiki page has nothing to approve.
             const isEmptyWiki =
               item.kind === "wiki" &&
@@ -423,8 +444,7 @@ export default function ApprovalsList({
                         </span>
                       ) : null}
                       <span className="mt-0.5 block text-xs text-text3">
-                        {item.authorName} ·{" "}
-                        {formatDistanceToNow(new Date(item.updatedAt), { addSuffix: true })} ·{" "}
+                        {item.authorName} · Waiting {formatDistanceToNow(new Date(item.updatedAt), { addSuffix: true })} · Item {position} of {filtered.length} ·{" "}
                         {item.kind === "announcement"
                           ? `Topic: ${item.detail}`
                           : item.kind === "report"

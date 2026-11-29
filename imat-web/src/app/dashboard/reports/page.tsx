@@ -39,10 +39,11 @@ function ReportsMasterlistContent() {
   const [userId, setUserId] = useState<string | null>(null);
   const [isApprover, setIsApprover] = useState(false);
   // Search + status live in the URL (?q=&status=) so Back, refresh, and a
-  // shared link restore the list.
-  const [urlFilters, updateUrlFilters] = useListUrlState(
+  // shared link restore the list. "my_drafts" is the author's own drafts
+  // and pending items — the quick filter for "where is the thing I saved".
+  const [urlFilters, updateUrlFilters, resetUrlFilters] = useListUrlState(
     { q: "", status: "all" },
-    { allowed: { status: ["all", "published", "pending", "draft"] } },
+    { allowed: { status: ["all", "published", "pending", "draft", "my_drafts"] } },
   );
   const query = urlFilters.q;
   const setQuery = (value: string) => updateUrlFilters({ q: value });
@@ -131,6 +132,7 @@ function ReportsMasterlistContent() {
         <FilterChips
           chips={[
             { id: "all", label: "All", count: reports.length },
+            { id: "my_drafts", label: "My drafts", count: reports.filter((r) => r.author_id === userId && r.status !== "published").length },
             { id: "published", label: "Published", count: reports.filter((r) => r.status === "published").length },
             { id: "pending", label: "Pending approval", count: reports.filter((r) => r.status === "pending_approval").length },
             { id: "draft", label: "Draft", count: reports.filter((r) => r.status !== "published" && r.status !== "pending_approval").length },
@@ -157,12 +159,25 @@ function ReportsMasterlistContent() {
           if (activeStatus === "published" && r.status !== "published") return false;
           if (activeStatus === "pending" && r.status !== "pending_approval") return false;
           if (activeStatus === "draft" && (r.status === "published" || r.status === "pending_approval")) return false;
+          if (activeStatus === "my_drafts" && (r.author_id !== userId || r.status === "published")) return false;
           if (!q) return true;
           return r.title.toLowerCase().includes(q) || (r.authored_by?.full_name ?? "").toLowerCase().includes(q);
         });
         if (filtered.length === 0) {
           return (
-            <EmptyState title="No reports match these filters" body="Try a different search or status." />
+            <EmptyState
+              title="No reports match these filters"
+              body="Try a different search or status."
+              action={
+                <button
+                  type="button"
+                  onClick={() => resetUrlFilters()}
+                  className="text-sm font-semibold text-primary hover:underline"
+                >
+                  Clear filters
+                </button>
+              }
+            />
           );
         }
         return (

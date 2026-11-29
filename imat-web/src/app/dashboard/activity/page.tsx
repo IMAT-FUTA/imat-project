@@ -5,7 +5,7 @@ import { createSupabaseClient } from "@/lib/supabase/server";
 import { Activity } from "lucide-react";
 import { canModerateActivity } from "@/lib/access";
 import ActivityTimelineClient, { type EntityLink } from "./ActivityTimelineClient";
-import Link from "next/link";
+import LoadMoreButton from "./LoadMoreButton";
 import { Breadcrumbs } from "@/components/layout/Breadcrumbs";
 import { SkListRows } from "@/components/ui/skeleton";
 
@@ -174,12 +174,7 @@ export default async function ActivityPage({
           </Suspense>
           {total > logs.length && (
             <div className="mt-6 text-center">
-              <Link
-                href={`/dashboard/activity?${loadMoreParams.toString()}`}
-                className="inline-flex items-center gap-2 rounded-lg border border-soft bg-bg2 px-4 py-2 text-sm font-semibold text-textDefault hover:border-primary hover:text-primary transition-colors"
-              >
-                Load 200 more
-              </Link>
+              <LoadMoreButton href={`/dashboard/activity?${loadMoreParams.toString()}`} lastLogId={logs[logs.length - 1].id} />
             </div>
           )}
         </>

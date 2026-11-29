@@ -219,6 +219,29 @@ export default function ContactMessagesList({
     setExpandedIds(new Set());
   };
 
+  // "Next unread": jump to the next unread message in the visible list,
+  // expanding it so the reviewer can work the inbox top to bottom.
+  const unreadCount = visibleMessages.filter((message) => !message.is_read).length;
+  const goToNextUnread = () => {
+    const next = visibleMessages.find((message) => !message.is_read);
+    if (!next) {
+      toast.success("No unread messages.");
+      return;
+    }
+    setExpandedIds((current) => new Set(current).add(next.id));
+    requestAnimationFrame(() => {
+      document.getElementById(`contact-message-${next.id}`)?.scrollIntoView({ block: "start" });
+    });
+  };
+
+  // A DEF- reference mentioned in the subject or body links straight to
+  // that defect — the message is usually about one. Without one, an
+  // infrastructure concern links to a tracker search on the subject.
+  const defectIdFor = (message: ContactMessageRow) => {
+    const match = `${message.subject} ${message.message}`.match(/DEF-[0-9A-Fa-f]{6}/);
+    return match ? match[0].toUpperCase() : null;
+  };
+
   if (messages.length === 0) {
     return (
     <EmptyState
@@ -288,6 +311,11 @@ export default function ContactMessagesList({
         <button type="button" onClick={collapseAll} className="btn btn-outline btn-sm">
           Collapse all
         </button>
+        {unreadCount > 0 && (
+          <button type="button" onClick={goToNextUnread} className="btn btn-outline btn-sm">
+            Next unread ({unreadCount}) →
+          </button>
+        )}
         <span className="ml-auto text-xs font-mono text-text3">
           {visibleMessages.length} message{visibleMessages.length === 1 ? "" : "s"}
         </span>
@@ -296,8 +324,9 @@ export default function ContactMessagesList({
       <div className="space-y-4">
         {visibleMessages.map((message) => {
           const isExpanded = expandedIds.has(message.id);
+          const linkedDefectId = defectIdFor(message);
           return (
-            <article key={message.id} className="glass-panel rounded-xl overflow-hidden">
+            <article key={message.id} id={`contact-message-${message.id}`} className="glass-panel rounded-xl overflow-hidden scroll-mt-24">
               <button
                 type="button"
                 onClick={() => toggleExpanded(message.id)}
@@ -349,6 +378,24 @@ export default function ContactMessagesList({
                   <p className="mt-3 whitespace-pre-wrap break-words text-sm text-text2">
                     {message.message}
                   </p>
+
+                  <div className="mt-3 flex flex-wrap gap-3">
+                    {linkedDefectId ? (
+                      <a
+                        href={`/dashboard/defects/${linkedDefectId}`}
+                        className="text-sm font-semibold text-primary hover:underline"
+                      >
+                        View defect {linkedDefectId} →
+                      </a>
+                    ) : message.purpose === "infrastructure_related_concern" ? (
+                      <a
+                        href={`/issues?q=${encodeURIComponent(message.subject)}`}
+                        className="text-sm font-semibold text-primary hover:underline"
+                      >
+                        Search the tracker →
+                      </a>
+                    ) : null}
+                  </div>
 
                   {message.reply_text && (
                     <div className="mt-4 rounded-lg border border-primary/20 bg-primary/5 px-4 py-3">

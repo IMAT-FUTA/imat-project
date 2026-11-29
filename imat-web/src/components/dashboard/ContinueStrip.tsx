@@ -39,12 +39,15 @@ function statusLabel(status: string): string {
 
 export default function ContinueStrip({ userId }: { userId: string | null }) {
   const [fullName, setFullName] = useState<string | null>(null);
+  const [role, setRole] = useState<string | null>(null);
   const [myDefects, setMyDefects] = useState<
     { id: string; title: string; status: string; updated_at: string }[]
   >([]);
   const [myDefectsCount, setMyDefectsCount] = useState(0);
   const [drafts, setDrafts] = useState<DraftItem[]>([]);
+  const [draftsCount, setDraftsCount] = useState(0);
   const [returned, setReturned] = useState<DraftItem[]>([]);
+  const [returnedCount, setReturnedCount] = useState(0);
   const [loaded, setLoaded] = useState(false);
 
   useEffect(() => {
@@ -53,7 +56,7 @@ export default function ContinueStrip({ userId }: { userId: string | null }) {
     const fetchAll = async () => {
       const supabase = createSupabaseClient();
       const [profile, defects, news, wiki, evidence, reports] = await Promise.all([
-        supabase.from("users").select("full_name").eq("id", userId).single(),
+        supabase.from("users").select("full_name, role").eq("id", userId).single(),
         supabase
           .from("defects")
           .select("id, title, status, updated_at", { count: "exact" })
@@ -66,32 +69,29 @@ export default function ContinueStrip({ userId }: { userId: string | null }) {
           .select("id, title, status, review_note, updated_at")
           .in("status", ["draft", "pending_approval"])
           .or(`author_id.eq.${userId},submitted_by.eq.${userId}`)
-          .order("updated_at", { ascending: false })
-          .limit(4),
+          .order("updated_at", { ascending: false }),
         supabase
           .from("wiki_pages")
           .select("slug, title, status, review_note, updated_at")
           .in("status", ["draft", "pending_approval"])
           .eq("author_id", userId)
-          .order("updated_at", { ascending: false })
-          .limit(4),
+          .order("updated_at", { ascending: false }),
         supabase
           .from("evidence_gallery")
           .select("id, title, status, review_note, updated_at")
           .in("status", ["draft", "pending_approval"])
           .eq("created_by", userId)
-          .order("updated_at", { ascending: false })
-          .limit(4),
+          .order("updated_at", { ascending: false }),
         supabase
           .from("reports")
           .select("id, title, status, review_note, updated_at")
           .in("status", ["draft", "pending_approval"])
           .eq("authored_by", userId)
-          .order("updated_at", { ascending: false })
-          .limit(4),
+          .order("updated_at", { ascending: false }),
       ]);
       if (cancelled) return;
       if (profile.data?.full_name) setFullName(profile.data.full_name);
+      if (profile.data?.role) setRole(profile.data.role);
       setMyDefects(defects.data ?? []);
       setMyDefectsCount(defects.count ?? 0);
       // Drafts and "returned for changes" are the same rows split by
@@ -119,8 +119,14 @@ export default function ContinueStrip({ userId }: { userId: string | null }) {
         }
       }
       all.sort((a, b) => +new Date(b.updatedAt) - +new Date(a.updatedAt));
-      setDrafts(all.filter((item) => !item.reviewNote).slice(0, 5));
-      setReturned(all.filter((item) => item.reviewNote).slice(0, 3));
+      const draftsOnly = all.filter((item) => !item.reviewNote);
+      const returnedOnly = all.filter((item) => item.reviewNote);
+      setDrafts(draftsOnly.slice(0, 5));
+      setReturned(returnedOnly.slice(0, 3));
+      // Exact counts: the four content queries are uncapped (a member's
+      // own drafts are few), so the split lists are the true totals.
+      setDraftsCount(draftsOnly.length);
+      setReturnedCount(returnedOnly.length);
       setLoaded(true);
     };
     void fetchAll();
@@ -131,13 +137,22 @@ export default function ContinueStrip({ userId }: { userId: string | null }) {
 
   if (!userId || !loaded) return null;
 
-  const hasAnything = myDefectsCount > 0 || drafts.length > 0 || returned.length > 0;
+  const hasAnything = myDefectsCount > 0 || draftsCount > 0 || returnedCount > 0;
+  const isApprover = role === "owner" || role === "admin";
+  const pendingTotal = myDefectsCount + draftsCount + returnedCount;
 
   return (
     <section aria-label="Continue where you left off" className="card p-5 sm:p-6">
       <h2 className="text-lg font-black text-textDefault">
         {fullName ? `Welcome back, ${fullName}` : "Welcome back"} — continue where you left off
       </h2>
+      {!isApprover && pendingTotal > 0 && (
+        <p className="mt-2 text-sm font-semibold text-textDefault">
+          You have {pendingTotal} item{pendingTotal === 1 ? "" : "s"} waiting —{" "}
+          {draftsCount} draft{draftsCount === 1 ? "" : "s"} or pending, {returnedCount} returned,{" "}
+          {myDefectsCount} open defect{myDefectsCount === 1 ? "" : "s"}.
+        </p>
+      )}
       {!hasAnything ? (
         <p className="mt-2 text-sm text-text2">
           Nothing waiting for you — you&apos;re all caught up. New defects, drafts and returned items will
@@ -175,7 +190,9 @@ export default function ContinueStrip({ userId }: { userId: string | null }) {
           </div>
 
           <div>
-            <h3 className="text-xs font-black uppercase tracking-wider text-text3">My drafts</h3>
+            <h3 className="text-xs font-black uppercase tracking-wider text-text3">
+              My drafts {draftsCount > 0 ? `(${draftsCount})` : ""}
+            </h3>
             {drafts.length === 0 ? (
               <p className="mt-2 text-sm text-text3">No draft or pending news, wiki pages, evidence or reports.</p>
             ) : (
@@ -198,7 +215,7 @@ export default function ContinueStrip({ userId }: { userId: string | null }) {
 
           <div>
             <h3 className="text-xs font-black uppercase tracking-wider text-text3">
-              Returned for changes {returned.length > 0 ? `(${returned.length})` : ""}
+              Returned for changes {returnedCount > 0 ? `(${returnedCount})` : ""}
             </h3>
             {returned.length === 0 ? (
               <p className="mt-2 text-sm text-text3">Nothing sent back — your submissions are in good shape.</p>

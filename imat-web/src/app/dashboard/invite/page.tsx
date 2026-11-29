@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
+import Link from "next/link";
 import { createSupabaseClient } from "@/lib/supabase/client";
 import { toast } from "react-hot-toast";
 import { Loader2, MailPlus } from "lucide-react";
@@ -42,6 +43,9 @@ export default function InviteMemberPage() {
   const [manualLink, setManualLink] = useState<string | null>(null);
   const [linkCopied, setLinkCopied] = useState(false);
   const [history, setHistory] = useState<{ id: string; recipient: string; status: string; created_at: string }[]>([]);
+  // Member status per invited email (active = joined and set a password).
+  const [joinedByEmail, setJoinedByEmail] = useState<Record<string, string>>({});
+  const [resendingEmail, setResendingEmail] = useState<string | null>(null);
 
   const draftValue = useMemo<InviteDraft>(
     () => ({ name, email, role }),
@@ -84,6 +88,8 @@ export default function InviteMemberPage() {
 
   // Recent direct invites, from the mail log — so a sent invite is
   // checkable (recipient, date, sent/failed) instead of only a toast.
+  // Each row also carries whether the person has joined (active member)
+  // or still has not set a password, with a Resend for the latter.
   useEffect(() => {
     if (!callerRole || !["owner", "admin"].includes(callerRole)) return;
     const loadHistory = async () => {
@@ -93,10 +99,40 @@ export default function InviteMemberPage() {
         .eq("type", "invite")
         .order("created_at", { ascending: false })
         .limit(10);
-      if (data) setHistory(data);
+      if (!data) return;
+      setHistory(data);
+      const recipients = [...new Set(data.map((row) => row.recipient))];
+      if (recipients.length > 0) {
+        const { data: usersData } = await supabase
+          .from("users")
+          .select("email, status")
+          .in("email", recipients);
+        const map: Record<string, string> = {};
+        for (const user of (usersData ?? []) as Array<{ email: string; status: string }>) {
+          map[user.email.toLowerCase()] = user.status;
+        }
+        setJoinedByEmail(map);
+      }
     };
     void loadHistory();
   }, [callerRole, supabase, saving]);
+
+  const handleResendInvite = async (recipient: string) => {
+    setResendingEmail(recipient);
+    try {
+      const res = await fetch("/api/auth/resend-invite", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email: recipient }),
+      });
+      if (!res.ok) throw new Error("Could not resend the invite.");
+      toast.success(`Invite resent to ${recipient}.`);
+    } catch {
+      toast.error("Could not resend the invite.");
+    } finally {
+      setResendingEmail(null);
+    }
+  };
 
   const assignableRoles = INVITABLE_ROLES.filter((r) =>
     canAssignRole(callerRole, r)
@@ -284,17 +320,40 @@ export default function InviteMemberPage() {
         <div className="mt-8 rounded-xl border border-soft bg-bg2 p-6">
           <h2 className="text-sm font-bold uppercase tracking-wider text-textDefault">Recent invites</h2>
           <ul className="mt-3 divide-y divide-borderDark/50">
-            {history.map((row) => (
-              <li key={row.id} className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 py-2 text-sm">
-                <span className="min-w-0 break-all text-textDefault">{row.recipient}</span>
-                <span className="flex items-center gap-3 text-xs text-text3">
-                  <span className={row.status === "sent" ? "text-success" : "text-danger"}>
-                    {row.status === "sent" ? "Sent" : "Failed"}
+            {history.map((row) => {
+              const joined = joinedByEmail[row.recipient.toLowerCase()] === "active";
+              return (
+                <li key={row.id} className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 py-2 text-sm">
+                  <span className="min-w-0 break-all text-textDefault">{row.recipient}</span>
+                  <span className="flex items-center gap-3 text-xs text-text3">
+                    <span className={row.status === "sent" ? "text-success" : "text-danger"}>
+                      {row.status === "sent" ? "Sent" : "Failed"}
+                    </span>
+                    {joined ? (
+                      <Link
+                        href={`/dashboard/directory?q=${encodeURIComponent(row.recipient)}`}
+                        className="font-semibold text-success hover:underline"
+                      >
+                        Joined →
+                      </Link>
+                    ) : (
+                      <>
+                        <span className="text-warning">Sent — password not set yet</span>
+                        <button
+                          type="button"
+                          disabled={resendingEmail === row.recipient}
+                          onClick={() => void handleResendInvite(row.recipient)}
+                          className="font-semibold text-primary hover:underline disabled:opacity-50"
+                        >
+                          {resendingEmail === row.recipient ? "Resending…" : "Resend"}
+                        </button>
+                      </>
+                    )}
+                    <span>{new Date(row.created_at).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" })}</span>
                   </span>
-                  <span>{new Date(row.created_at).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" })}</span>
-                </span>
-              </li>
-            ))}
+                </li>
+              );
+            })}
           </ul>
           <p className="mt-2 text-xs text-text3">Only direct invites appear here. Accepted applications are in the mail log under Acceptance.</p>
         </div>

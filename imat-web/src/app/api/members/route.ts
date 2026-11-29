@@ -34,7 +34,7 @@ export async function GET() {
     const admin = createSupabaseAdminClient();
     const { data, error } = await admin
       .from("users")
-      .select("id, full_name, email, role, status, level, phone, joined_at, avatar_url")
+      .select("id, full_name, email, role, status, level, phone, joined_at, avatar_url, zone_id")
       .order("joined_at", { ascending: true })
       .limit(500);
 
