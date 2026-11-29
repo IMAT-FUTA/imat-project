@@ -8,6 +8,7 @@ import { publicStatusMeta } from "../../lib/defects";
 import { AlertTriangle, ArrowRight, CheckCircle, ChevronsLeftRight, Clock, ImageOff, Link2, X } from "lucide-react";
 import { motion } from "framer-motion";
 import ShareButton from "@/components/ui/ShareButton";
+import NewBadge from "@/components/lastVisit/NewBadge";
 
 export type EvidenceGalleryItem = {
   id: string;
@@ -223,6 +224,7 @@ export default function EvidenceGalleryGrid({
                         <span className="rounded border border-borderDark bg-bg px-2 py-1 font-mono text-[10px] font-black uppercase tracking-[0.16em] text-text3">
                           {getTicketId(item)}
                         </span>
+                        <NewBadge createdAt={item.created_at} />
                         <span className={`inline-flex items-center gap-1.5 rounded border px-2 py-1 font-mono text-[10px] font-black uppercase tracking-[0.12em] ${status.className}`}>
                           <StatusIcon size={12} />
                           {status.label}

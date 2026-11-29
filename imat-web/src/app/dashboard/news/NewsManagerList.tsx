@@ -11,6 +11,7 @@ import DeleteAnnouncementButton from "./DeleteAnnouncementButton";
 import FilterChips from "@/components/list/FilterChips";
 import EmptyState from "@/components/ui/EmptyState";
 import ConfirmDialog from "@/components/ui/ConfirmDialog";
+import ReturnedBadge from "@/components/lastVisit/ReturnedBadge";
 import { markdownToPlainText } from "@/lib/markdown";
 import { useListUrlState } from "@/lib/useListUrlState";
 
@@ -250,6 +251,9 @@ export default function NewsManagerList({
                       <div className="inline-flex items-center gap-1 rounded-full border border-accent/40 bg-accent/10 px-2.5 py-1 text-[10px] font-mono uppercase tracking-wider text-accent">
                         <Star size={12} /> Pinned
                       </div>
+                    )}
+                    {(item.status === "draft" || item.status === "pending_approval") && item.review_note && (
+                      <ReturnedBadge />
                     )}
                   </div>
                   <h2 className="text-xl font-bold text-textDefault line-clamp-2">{item.title}</h2>

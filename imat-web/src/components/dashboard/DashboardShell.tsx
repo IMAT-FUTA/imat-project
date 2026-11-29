@@ -12,7 +12,7 @@ import { OfflineBanner } from "@/components/OfflineBanner";
 import { Navbar } from "@/components/layout/Navbar";
 import { Footer } from "@/components/layout/Footer";
 import { AnimatePresence, motion } from "framer-motion";
-import { canApproveContent, canManageSocialLinks, isMemberAuthor } from "@/lib/access";
+import { canApproveContent, canManageSocialLinks, canReviewApplications, isAdminOrOwner, isMemberAuthor } from "@/lib/access";
 import ThemeToggle from "@/components/ThemeToggle";
 import NotificationBell from "@/components/dashboard/NotificationBell";
 
@@ -60,6 +60,11 @@ export default function DashboardShell({
   const [hasSession, setHasSession] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const [pendingCounts, setPendingCounts] = useState({ news: 0, evidence: 0, wiki: 0, reports: 0 });
+  // The four "waiting on you" queues that had no count anywhere:
+  // submitted applications, unread contact messages, failed email sends,
+  // volunteer entries pending verification. Real counts from the same
+  // tables the pages already query, shown only to roles that can act.
+  const [queueCounts, setQueueCounts] = useState({ applications: 0, contactUnread: 0, emailFailed: 0, volunteerPending: 0 });
   const router = useRouter();
   const supabase = useMemo(() => createSupabaseClient(), []);
   const pathname = usePathname();
@@ -157,23 +162,60 @@ export default function DashboardShell({
     };
   }, [router, supabase, requireAuth]);
 
-  // Pending-approval counts for approvers, so the review queues are findable.
-  // Refetched on navigation (the layout persists across dashboard pages).
+  // Pending-approval counts for approvers, plus the four "waiting on
+  // you" queue counts. Refetched on navigation (the layout persists
+  // across dashboard pages). Contact-unread is for every member (any
+  // member can mark a message read); the other three are owner/admin
+  // work, so they are only fetched — and only shown — for those roles.
   useEffect(() => {
-    if (!profile || !canApproveContent(profile.role)) {
+    if (!profile) {
       setPendingCounts({ news: 0, evidence: 0, wiki: 0, reports: 0 });
+      setQueueCounts({ applications: 0, contactUnread: 0, emailFailed: 0, volunteerPending: 0 });
       return;
     }
     let cancelled = false;
     const loadCounts = async () => {
-      const [news, evidence, wiki, reports] = await Promise.all([
-        supabase.from("announcements").select("id", { count: "exact", head: true }).eq("status", "pending_approval"),
-        supabase.from("evidence_gallery").select("id", { count: "exact", head: true }).eq("status", "pending_approval"),
-        supabase.from("wiki_pages").select("id", { count: "exact", head: true }).eq("status", "pending_approval"),
-        supabase.from("reports").select("id", { count: "exact", head: true }).eq("status", "pending_approval"),
-      ]);
+      const isApprover = canApproveContent(profile.role);
+      const isReviewer = canReviewApplications(profile.role);
+      const isOwnerOrAdmin = isAdminOrOwner(profile.role);
+      const [news, evidence, wiki, reports, applications, contactUnread, emailFailed, volunteerPending] =
+        await Promise.all([
+          isApprover
+            ? supabase.from("announcements").select("id", { count: "exact", head: true }).eq("status", "pending_approval")
+            : Promise.resolve({ count: 0 as number | null }),
+          isApprover
+            ? supabase.from("evidence_gallery").select("id", { count: "exact", head: true }).eq("status", "pending_approval")
+            : Promise.resolve({ count: 0 as number | null }),
+          isApprover
+            ? supabase.from("wiki_pages").select("id", { count: "exact", head: true }).eq("status", "pending_approval")
+            : Promise.resolve({ count: 0 as number | null }),
+          isApprover
+            ? supabase.from("reports").select("id", { count: "exact", head: true }).eq("status", "pending_approval")
+            : Promise.resolve({ count: 0 as number | null }),
+          isReviewer
+            ? supabase.from("applications").select("id", { count: "exact", head: true }).eq("status", "submitted")
+            : Promise.resolve({ count: 0 as number | null }),
+          supabase.from("contact_messages").select("id", { count: "exact", head: true }).eq("is_read", false),
+          isOwnerOrAdmin
+            ? supabase.from("email_logs").select("id", { count: "exact", head: true }).eq("status", "failed")
+            : Promise.resolve({ count: 0 as number | null }),
+          isOwnerOrAdmin
+            ? supabase.from("volunteer_logs").select("id", { count: "exact", head: true }).is("verified_at", null)
+            : Promise.resolve({ count: 0 as number | null }),
+        ]);
       if (!cancelled) {
-        setPendingCounts({ news: news.count ?? 0, evidence: evidence.count ?? 0, wiki: wiki.count ?? 0, reports: reports.count ?? 0 });
+        setPendingCounts({
+          news: news.count ?? 0,
+          evidence: evidence.count ?? 0,
+          wiki: wiki.count ?? 0,
+          reports: reports.count ?? 0,
+        });
+        setQueueCounts({
+          applications: applications.count ?? 0,
+          contactUnread: contactUnread.count ?? 0,
+          emailFailed: emailFailed.count ?? 0,
+          volunteerPending: volunteerPending.count ?? 0,
+        });
       }
     };
     void loadCounts();
@@ -266,16 +308,16 @@ export default function DashboardShell({
     ...(canApproveContent(profile?.role) ? [{ href: "/dashboard/approvals", label: "Approvals", icon: ClipboardCheck, classes: "text-text2 hover:bg-bg3 hover:text-textDefault", badge: pendingCounts.news + pendingCounts.evidence + pendingCounts.wiki + pendingCounts.reports }] : []),
     ...(canManageSocialLinks(profile?.role) ? [{ href: "/dashboard/social-links", label: "Social Links", icon: Share2, classes: "text-text2 hover:bg-bg3 hover:text-textDefault" }] : []),
     { href: "/dashboard/directory", label: "Member Directory", icon: Users, classes: "text-text2 hover:bg-bg3 hover:text-textDefault" },
-    { href: "/dashboard/contact-messages", label: "Contact Inbox", icon: Mail, classes: "text-text2 hover:bg-bg3 hover:text-textDefault" },
-    { href: "/dashboard/applications", label: "Applications", icon: ClipboardList, classes: "text-text2 hover:bg-bg3 hover:text-textDefault" },
+    { href: "/dashboard/contact-messages", label: "Contact Inbox", icon: Mail, classes: "text-text2 hover:bg-bg3 hover:text-textDefault", badge: queueCounts.contactUnread },
+    { href: "/dashboard/applications", label: "Applications", icon: ClipboardList, classes: "text-text2 hover:bg-bg3 hover:text-textDefault", badge: canReviewApplications(profile?.role) ? queueCounts.applications : 0 },
     ...(["owner", "admin"].includes(profile?.role || "") ? [{ href: "/dashboard/intake", label: "Intake Cycles", icon: CalendarDays, classes: "text-text2 hover:bg-bg3 hover:text-textDefault" }] : []),
     ...(["owner", "admin"].includes(profile?.role || "") ? [{ href: "/dashboard/zones", label: "Campus Zones", icon: MapPin, classes: "text-text2 hover:bg-bg3 hover:text-textDefault" }] : []),
     ...(["owner", "admin"].includes(profile?.role || "") ? [{ href: "/dashboard/invite", label: "Invite Member", icon: UserPlus, classes: "text-text2 hover:bg-bg3 hover:text-textDefault" }] : []),
-    ...(["owner", "admin"].includes(profile?.role || "") ? [{ href: "/dashboard/email-logs", label: "Mail Log", icon: Mail, classes: "text-text2 hover:bg-bg3 hover:text-textDefault" }] : []),
+    ...(["owner", "admin"].includes(profile?.role || "") ? [{ href: "/dashboard/email-logs", label: "Mail Log", icon: Mail, classes: "text-text2 hover:bg-bg3 hover:text-textDefault", badge: queueCounts.emailFailed }] : []),
     { href: "/dashboard/profile", label: "My Profile", icon: User, classes: "text-text2 hover:bg-bg3 hover:text-textDefault" },
     { href: "/dashboard/wiki", label: "Knowledge Base", icon: BookOpen, classes: "text-text2 hover:bg-bg3 hover:text-textDefault", badge: pendingCounts.wiki },
     { href: "/dashboard/activity", label: "Activity Timeline", icon: Activity, classes: "text-text2 hover:bg-bg3 hover:text-textDefault" },
-    { href: "/dashboard/volunteer", label: "Volunteer Hours", icon: Clock, classes: "text-text2 hover:bg-bg3 hover:text-textDefault" },
+    { href: "/dashboard/volunteer", label: "Volunteer Hours", icon: Clock, classes: "text-text2 hover:bg-bg3 hover:text-textDefault", badge: isAdminOrOwner(profile?.role) ? queueCounts.volunteerPending : 0 },
   ];
 
   return (

@@ -3,6 +3,7 @@
 import dynamic from "next/dynamic";
 import { Loader2 } from "lucide-react";
 import { Breadcrumbs } from "@/components/layout/Breadcrumbs";
+import SinceLastVisitLine from "@/components/lastVisit/SinceLastVisitLine";
 
 // Charts use window/ResizeObserver — disable SSR
 const AnalyticsCharts = dynamic(() => import("./AnalyticsCharts"), {
@@ -18,6 +19,7 @@ export default function AnalyticsPage() {
   return (
     <>
       <Breadcrumbs className="mb-8" />
+      <SinceLastVisitLine variant="public" />
       <AnalyticsCharts />
     </>
   );

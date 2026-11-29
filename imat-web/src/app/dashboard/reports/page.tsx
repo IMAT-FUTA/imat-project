@@ -9,6 +9,8 @@ import { Breadcrumbs } from "@/components/layout/Breadcrumbs";
 import FilterChips from "@/components/list/FilterChips";
 import EmptyState from "@/components/ui/EmptyState";
 import { useListUrlState } from "@/lib/useListUrlState";
+import ReturnedBadge from "@/components/lastVisit/ReturnedBadge";
+import { canApproveContent } from "@/lib/access";
 
 type ReportRecord = {
   id: string;
@@ -18,6 +20,8 @@ type ReportRecord = {
   status: string;
   created_at: string;
   authored_by: { full_name: string } | null;
+  author_id: string | null;
+  review_note: string | null;
   defects_included: string[];
 };
 
@@ -32,6 +36,8 @@ export default function ReportsMasterlist() {
 function ReportsMasterlistContent() {
   const [reports, setReports] = useState<ReportRecord[]>([]);
   const [loading, setLoading] = useState(true);
+  const [userId, setUserId] = useState<string | null>(null);
+  const [isApprover, setIsApprover] = useState(false);
   // Search + status live in the URL (?q=&status=) so Back, refresh, and a
   // shared link restore the list.
   const [urlFilters, updateUrlFilters] = useListUrlState(
@@ -46,6 +52,18 @@ function ReportsMasterlistContent() {
   useEffect(() => {
     const fetchReports = async () => {
       const supabase = createSupabaseClient();
+      const {
+        data: { session },
+      } = await supabase.auth.getSession();
+      if (session?.user.id) {
+        setUserId(session.user.id);
+        const { data: profile } = await supabase
+          .from("users")
+          .select("role")
+          .eq("id", session.user.id)
+          .maybeSingle();
+        setIsApprover(canApproveContent(profile?.role));
+      }
       const { data, error } = await supabase
         .from("reports")
         .select(`
@@ -55,6 +73,8 @@ function ReportsMasterlistContent() {
           period_end, 
           status, 
           created_at, 
+          author_id:authored_by,
+          review_note,
           defects_included,
           authored_by:users!reports_authored_by_fkey(full_name)
         `)
@@ -165,6 +185,12 @@ function ReportsMasterlistContent() {
                 <tr key={report.id} className="hover:bg-bg/50 transition-colors">
                   <td className="p-4">
                     <div className="font-bold text-textDefault">{report.title}</div>
+                    {report.status === "draft" && report.review_note && (report.author_id === userId || isApprover) && (
+                      <div className="mt-2 flex flex-wrap items-center gap-2">
+                        <ReturnedBadge />
+                        <span className="text-xs text-text2">{report.review_note}</span>
+                      </div>
+                    )}
                     <div className="text-[10px] text-text3 mt-1 uppercase">{formatDistanceToNow(new Date(report.created_at))} ago</div>
                   </td>
                   <td className="p-4 text-text2 text-xs">
@@ -212,6 +238,12 @@ function ReportsMasterlistContent() {
                 <span className="bg-warningDim text-warning border border-warning/30 px-2 py-0.5 rounded font-bold font-mono text-xs">DRAFT</span>
               )}
             </div>
+            {report.status === "draft" && report.review_note && (report.author_id === userId || isApprover) && (
+              <div className="mt-3 flex flex-wrap items-center gap-2">
+                <ReturnedBadge />
+                <span className="text-xs text-text2">{report.review_note}</span>
+              </div>
+            )}
             <dl className="mt-3 space-y-1 text-xs text-text2">
               <div className="flex gap-2"><dt className="w-16 shrink-0 font-semibold text-text3">Period</dt><dd>{format(new Date(report.period_start), "MMM d, yyyy")} – {format(new Date(report.period_end), "MMM d, yyyy")}</dd></div>
               <div className="flex gap-2"><dt className="w-16 shrink-0 font-semibold text-text3">Author</dt><dd>{report.authored_by?.full_name || "Unknown Author"}</dd></div>

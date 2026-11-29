@@ -6,6 +6,8 @@ import { Breadcrumbs } from "@/components/layout/Breadcrumbs";
 import { canApproveContent, isMemberAuthor } from "@/lib/access";
 import { markdownToPlainText } from "@/lib/markdown";
 import EmptyState from "@/components/ui/EmptyState";
+import WikiNewBadge from "@/components/lastVisit/WikiNewBadge";
+import ReturnedBadge from "@/components/lastVisit/ReturnedBadge";
 
 export const dynamic = "force-dynamic";
 
@@ -14,6 +16,7 @@ type WikiPage = {
   title: string;
   slug: string;
   category: string;
+  created_at: string;
   updated_at: string;
   status: "draft" | "pending_approval" | "published" | null;
   review_note: string | null;
@@ -55,7 +58,7 @@ export default async function WikiIndexPage({
   // drafts/pending for authors and everything for approvers.
   const { data, error } = await supabase
     .from("wiki_pages")
-    .select("id, title, slug, category, updated_at, status, review_note, author_id, content_markdown, author:users!wiki_pages_author_id_fkey(full_name)")
+    .select("id, title, slug, category, created_at, updated_at, status, review_note, author_id, content_markdown, author:users!wiki_pages_author_id_fkey(full_name)")
     .order("updated_at", { ascending: false });
 
   const allPages = (data ?? []) as unknown as WikiPage[];
@@ -180,6 +183,10 @@ export default async function WikiIndexPage({
                 <Link href={`/dashboard/wiki/${page.slug}`} className="flex flex-1 flex-col">
                   <div className="text-xs font-mono uppercase tracking-wider text-text3 mb-3 flex flex-wrap items-center gap-2">
                     <span>{page.category}</span>
+                    <WikiNewBadge createdAt={page.created_at} updatedAt={page.updated_at} />
+                    {page.status === "draft" && page.review_note && (page.author_id === user?.id || isApprover) && (
+                      <ReturnedBadge />
+                    )}
                     {page.status === "pending_approval" && (
                       <span className="rounded-full border border-warning/40 bg-warning/10 px-2 py-0.5 text-[10px] font-semibold text-warning">Pending approval</span>
                     )}

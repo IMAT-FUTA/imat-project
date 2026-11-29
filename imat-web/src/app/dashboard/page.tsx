@@ -8,12 +8,15 @@ import { canEditContent, canApproveContent, canReviewApplications } from "@/lib/
 import { toRoleLabel } from "@/lib/roleHierarchy";
 import { useSiteStats } from "@/hooks/useSiteStats";
 import { Breadcrumbs } from "@/components/layout/Breadcrumbs";
+import SinceLastVisitLine from "@/components/lastVisit/SinceLastVisitLine";
 
 export default function DashboardPage() {
   // No default role: starting as "admin" flashed admin-only cards to every
   // member for a beat before the real role loaded.
   const [role, setRole] = useState<string | null>(null);
+  const [userId, setUserId] = useState<string | null>(null);
   const [pendingApprovals, setPendingApprovals] = useState(0);
+  const [returnedCounts, setReturnedCounts] = useState({ news: 0, wiki: 0, evidence: 0, reports: 0 });
   const [recentActivity, setRecentActivity] = useState<{ id: string; title: string; created_at: string }[]>([]);
   const { stats, loading } = useSiteStats(15000);
   
@@ -23,12 +26,62 @@ export default function DashboardPage() {
       const { data: { session } } = await supabase.auth.getSession();
       
       if (session) {
+        setUserId(session.user.id);
         const { data } = await supabase.from("users").select("role").eq("id", session.user.id).single();
         if (data) setRole(data.role);
       }
     };
     fetchUserAndStats();
   }, []);
+
+  // "Returned for changes" for the AUTHOR, not just approvers: the
+  // member's own drafts that an approver sent back with a note. Each
+  // count links to the manager where the item waits to be fixed.
+  useEffect(() => {
+    if (!userId) return;
+    let cancelled = false;
+    const fetchReturned = async () => {
+      const supabase = createSupabaseClient();
+      const [news, wiki, evidence, reports] = await Promise.all([
+        supabase
+          .from("announcements")
+          .select("id", { count: "exact", head: true })
+          .eq("status", "draft")
+          .not("review_note", "is", null)
+          .or(`author_id.eq.${userId},submitted_by.eq.${userId}`),
+        supabase
+          .from("wiki_pages")
+          .select("id", { count: "exact", head: true })
+          .eq("status", "draft")
+          .not("review_note", "is", null)
+          .eq("author_id", userId),
+        supabase
+          .from("evidence_gallery")
+          .select("id", { count: "exact", head: true })
+          .eq("status", "draft")
+          .not("review_note", "is", null)
+          .eq("created_by", userId),
+        supabase
+          .from("reports")
+          .select("id", { count: "exact", head: true })
+          .eq("status", "draft")
+          .not("review_note", "is", null)
+          .eq("authored_by", userId),
+      ]);
+      if (!cancelled) {
+        setReturnedCounts({
+          news: news.count ?? 0,
+          wiki: wiki.count ?? 0,
+          evidence: evidence.count ?? 0,
+          reports: reports.count ?? 0,
+        });
+      }
+    };
+    void fetchReturned();
+    return () => {
+      cancelled = true;
+    };
+  }, [userId]);
 
   // Pending approvals (approvers only) and the latest activity, for the
   // quick-action cards and the recent-activity strip below.
@@ -66,6 +119,34 @@ export default function DashboardPage() {
       </div>
 
       <p className="text-xs text-text3">All counts are all-time totals. Tap a tile to open the matching list.</p>
+      <SinceLastVisitLine variant="dashboard" />
+      {(() => {
+        const returnedTotal =
+          returnedCounts.news + returnedCounts.wiki + returnedCounts.evidence + returnedCounts.reports;
+        if (returnedTotal === 0) return null;
+        const links = [
+          returnedCounts.news > 0 && { href: "/dashboard/news", label: `${returnedCounts.news} broadcast${returnedCounts.news === 1 ? "" : "s"}` },
+          returnedCounts.wiki > 0 && { href: "/dashboard/wiki", label: `${returnedCounts.wiki} wiki page${returnedCounts.wiki === 1 ? "" : "s"}` },
+          returnedCounts.evidence > 0 && { href: "/dashboard/evidence", label: `${returnedCounts.evidence} evidence item${returnedCounts.evidence === 1 ? "" : "s"}` },
+          returnedCounts.reports > 0 && { href: "/dashboard/reports", label: `${returnedCounts.reports} report${returnedCounts.reports === 1 ? "" : "s"}` },
+        ].filter((entry): entry is { href: string; label: string } => Boolean(entry));
+        return (
+          <div className="rounded-xl border border-warning/40 bg-warning/10 px-4 py-3 text-sm text-textDefault">
+            <span className="font-bold">
+              {returnedTotal} of your item{returnedTotal === 1 ? " was" : "s were"} returned for changes —{" "}
+            </span>
+            fix {returnedTotal === 1 ? "it" : "them"} and resubmit:{" "}
+            {links.map((entry, index) => (
+              <span key={entry.href}>
+                {index > 0 && ", "}
+                <Link href={entry.href} className="font-semibold text-primary hover:underline">
+                  {entry.label}
+                </Link>
+              </span>
+            ))}
+          </div>
+        );
+      })()}
       <div className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4 md:gap-6">
         <Link href="/dashboard/defects?status=reported" className="kpi-tile flex flex-col items-center rounded-lg p-3 text-center transition-transform hover:-translate-y-0.5 sm:p-4 md:p-6">
           <div className="mb-2 flex h-8 w-8 items-center justify-center rounded-md border border-danger/25 bg-danger/10 text-danger md:mb-4 md:h-12 md:w-12"><Clock size={16} className="md:hidden" /><Clock size={24} className="hidden md:block" /></div>

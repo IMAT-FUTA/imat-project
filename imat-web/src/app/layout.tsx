@@ -67,6 +67,7 @@ import { SiteShell } from "@/components/layout/SiteShell";
 import AnalyticsGate from "@/components/AnalyticsGate";
 import CookieConsent from "@/components/CookieConsent";
 import DirectionsHost from "@/components/directions/DirectionsHost";
+import { LastVisitProvider } from "@/components/lastVisit/LastVisitProvider";
 
 export default function RootLayout({
   children,
@@ -109,7 +110,9 @@ export default function RootLayout({
           dangerouslySetInnerHTML={{ __html: JSON.stringify(websiteSchema) }}
         />
         <ThemeProvider defaultTheme="light">
-          <SiteShell>{children}</SiteShell>
+          <LastVisitProvider>
+            <SiteShell>{children}</SiteShell>
+          </LastVisitProvider>
           <CookieConsent />
           <ClientToaster />
           <DirectionsHost />

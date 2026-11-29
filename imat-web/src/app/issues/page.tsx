@@ -10,6 +10,7 @@ import { ExpandableSearch } from "@/components/ExpandableSearch";
 import FilterChips from "@/components/list/FilterChips";
 import DefectStatusBadge from "@/components/defects/DefectStatusBadge";
 import { publicStatusGroup } from "@/lib/defects";
+import NewBadge from "@/components/lastVisit/NewBadge";
 import EmptyState from "@/components/ui/EmptyState";
 import { markdownToPlainText } from "@/lib/markdown";
 import { Breadcrumbs } from "@/components/layout/Breadcrumbs";
@@ -317,7 +318,10 @@ function IssuesTrackerContent() {
                             </span>
                           )}
                           <span>
-                            <span className="mb-1 block font-mono text-xs text-text3">{defect.id}</span>
+                            <span className="mb-1 flex flex-wrap items-center gap-2 font-mono text-xs text-text3">
+                              {defect.id}
+                              <NewBadge createdAt={defect.created_at} />
+                            </span>
                             <span className="block max-w-sm font-medium text-textDefault hover:text-primary hover:underline">{defect.title}</span>
                             {defect.description && (
                               <span className="mt-1 block max-w-sm truncate text-xs text-text2">
@@ -370,7 +374,10 @@ function IssuesTrackerContent() {
                     <h2 className="min-w-0 flex-1 text-base font-bold leading-snug text-textDefault">
                       {defect.title}
                     </h2>
-                    {getStatusBadge(defect.status)}
+                    <span className="flex items-center gap-2">
+                      <NewBadge createdAt={defect.created_at} />
+                      {getStatusBadge(defect.status)}
+                    </span>
                   </div>
                   <dl className="mt-2 grid grid-cols-2 gap-x-4 gap-y-1 text-xs text-text2">
                     <div><dt className="font-mono uppercase tracking-wider text-text3">ID</dt><dd className="font-mono">{defect.id}</dd></div>

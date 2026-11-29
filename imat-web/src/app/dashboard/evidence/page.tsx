@@ -26,6 +26,7 @@ import ConfirmDialog from "@/components/ui/ConfirmDialog";
 import { sanitizeMarkdown, sanitizePlainText, sanitizeUrl } from "@/lib/inputSanitizer";
 import DraftResumeBanner from "@/components/ui/DraftResumeBanner";
 import { useFormDraft } from "@/lib/drafts";
+import ReturnedBadge from "@/components/lastVisit/ReturnedBadge";
 import { approveEvidence, rejectEvidence, submitEvidenceForApproval } from "./actions";
 import {
   EVIDENCE_UNLINKED_MESSAGE,
@@ -800,6 +801,9 @@ function DashboardEvidenceContent() {
                   )}
                   {item.status === "published" && (
                     <span className="rounded-full border border-primary/40 bg-primary/10 px-2 py-0.5 text-[10px] font-semibold text-primary">Published</span>
+                  )}
+                  {item.status === "draft" && item.review_note && (
+                    <ReturnedBadge />
                   )}
                 </div>
                 {item.status === "draft" && item.review_note && item.created_by === userId && (

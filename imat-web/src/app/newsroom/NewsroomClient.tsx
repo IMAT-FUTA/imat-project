@@ -19,6 +19,7 @@ import NewsroomNotificationSettings from "./NewsroomNotificationSettings";
 import FilterChips from "@/components/list/FilterChips";
 import EmptyState from "@/components/ui/EmptyState";
 import NotificationsHistoryPanel from "./NotificationsHistoryPanel";
+import NewBadge from "@/components/lastVisit/NewBadge";
 import { markdownToPlainText } from "@/lib/markdown";
 import { useListUrlState } from "@/lib/useListUrlState";
 
@@ -295,6 +296,7 @@ export default function NewsroomClient() {
                     </h3>
 
                     <div className="mb-4 flex flex-wrap items-center gap-2">
+                      <NewBadge createdAt={item.published_at} />
                       {item.topic && (
                         <span className="inline-flex w-fit items-center rounded-full border border-accent/40 bg-accent/10 px-2.5 py-1 font-mono text-[10px] uppercase tracking-wider text-accent">
                           {item.topic}

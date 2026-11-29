@@ -8,6 +8,8 @@ import { Breadcrumbs } from "@/components/layout/Breadcrumbs";
 import BackLink from "@/components/layout/BackLink";
 import { canApproveContent, canEditWiki } from "@/lib/access";
 import ArticleBody from "@/components/news/ArticleBody";
+import UpdatedSinceNote from "@/components/lastVisit/UpdatedSinceNote";
+import NewBadge from "@/components/lastVisit/NewBadge";
 import { restoreWikiVersion } from "../actions";
 
 export const dynamic = "force-dynamic";
@@ -133,6 +135,7 @@ export default async function WikiPageDetail({ params }: { params: Promise<{ slu
         <div className="inline-flex items-center gap-2 text-primary font-mono text-xs uppercase tracking-wider bg-primary/10 px-3 py-1 rounded-full border border-primary/20 mb-5 w-fit">
           <BookOpen size={14} /> {page.category}
         </div>
+        <UpdatedSinceNote updatedAt={page.updated_at} />
         {page.status === "pending_approval" && (
           <div className="mb-4 inline-flex items-center gap-2 rounded-full border border-warning/40 bg-warning/10 px-3 py-1 text-xs font-semibold text-warning">
             Pending approval — not live yet
@@ -187,7 +190,10 @@ export default async function WikiPageDetail({ params }: { params: Promise<{ slu
               {versions.map((version) => (
                 <li key={version.id} className="flex flex-wrap items-center gap-3 rounded-lg border border-soft bg-bg2 px-4 py-3">
                   <div className="min-w-0 flex-1">
-                    <p className="text-sm font-semibold text-textDefault">{version.title}</p>
+                    <p className="flex flex-wrap items-center gap-2 text-sm font-semibold text-textDefault">
+                      {version.title}
+                      <NewBadge createdAt={version.created_at} />
+                    </p>
                     <p className="text-xs text-text3">
                       {format(new Date(version.created_at), "MMM d, yyyy h:mm a")}
                       {version.edited_by ? ` · ${editorNames[version.edited_by] ?? "Unknown editor"}` : ""}
