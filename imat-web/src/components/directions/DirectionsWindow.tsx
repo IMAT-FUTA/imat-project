@@ -55,6 +55,10 @@ export default function DirectionsWindow({ request, onClose }: DirectionsWindowP
   const { choice, lat, lng, label } = request;
   const [minimized, setMinimized] = useState(false);
   const [pos, setPos] = useState<{ x: number; y: number } | null>(null);
+  // The minimized pill docks at the top-centre by default, but the visitor
+  // can drag it anywhere — same pointer pattern as the window header.
+  const [pillPos, setPillPos] = useState<{ x: number; y: number } | null>(null);
+  const pillMovedRef = useRef(false);
   const [origin, setOrigin] = useState<Origin | null>(null);
   const [originStatus, setOriginStatus] = useState<"locating" | "pick" | "ready">("locating");
   const [originNote, setOriginNote] = useState<string | null>(null);
@@ -242,6 +246,37 @@ export default function DirectionsWindow({ request, onClose }: DirectionsWindowP
       // near-full-screen size on phones — never off-screen.
       { left: "50%", top: "50%", transform: "translate(-50%, -50%)" };
 
+  const onPillDragStart = (e: React.PointerEvent) => {
+    if (e.pointerType === "mouse" && e.button !== 0) return;
+    const el = e.currentTarget as HTMLElement;
+    const rect = el.getBoundingClientRect();
+    const startX = e.clientX;
+    const startY = e.clientY;
+    const startLeft = rect.left;
+    const startTop = rect.top;
+    pillMovedRef.current = false;
+    const onMove = (ev: PointerEvent) => {
+      const dx = ev.clientX - startX;
+      const dy = ev.clientY - startY;
+      if (Math.abs(dx) + Math.abs(dy) > 6) pillMovedRef.current = true;
+      const vw = window.innerWidth;
+      const vh = window.innerHeight;
+      const x = Math.min(Math.max(startLeft + dx, 8), Math.max(8, vw - rect.width - 8));
+      const y = Math.min(Math.max(startTop + dy, 8), Math.max(8, vh - rect.height - 8));
+      setPillPos({ x, y });
+    };
+    const onUp = () => {
+      window.removeEventListener("pointermove", onMove);
+      window.removeEventListener("pointerup", onUp);
+    };
+    window.addEventListener("pointermove", onMove);
+    window.addEventListener("pointerup", onUp);
+  };
+
+  const pillStyle: React.CSSProperties = pillPos
+    ? { left: pillPos.x, top: pillPos.y }
+    : { left: "50%", top: 12, transform: "translateX(-50%)" };
+
   /** Restore from minimized: the window was hidden, not unmounted, so
    * the route, steps and map position are exactly where they were —
    * Leaflet just needs a re-measure after being hidden. */
@@ -260,13 +295,14 @@ export default function DirectionsWindow({ request, onClose }: DirectionsWindowP
   // steps, origin and Leaflet map all stay exactly where they were,
   // so restoring never re-fetches or restarts (the old iframe window
   // remounted on restore and dropped the visitor back at the start).
-  // The pill docks at the TOP of the screen, fixed and immediately
-  // visible, not the bottom.
+  // The pill docks at the TOP of the screen by default, fixed and
+  // immediately visible, not the bottom — and it can be dragged
+  // anywhere from there. A drag must not count as a tap to restore.
   return (
     <>
       <section
         aria-label={`Directions to ${label ?? "defect"}`}
-        className={`fixed z-[60] flex h-[94vh] w-[94vw] flex-col overflow-hidden rounded-xl border border-soft bg-bg2 shadow-2xl shadow-black/40 sm:h-[min(680px,92vh)] sm:w-[min(560px,94vw)] ${
+        className={`fixed z-[60] flex h-[94vh] w-[94vw] flex-col overflow-hidden rounded-xl border border-soft bg-bg2 shadow-2xl shadow-black/40 sm:h-[min(680px,92vh)] sm:w-[min(720px,94vw)] ${
           minimized ? "hidden" : ""
         }`}
         style={panelStyle}
@@ -438,15 +474,21 @@ export default function DirectionsWindow({ request, onClose }: DirectionsWindowP
       {minimized ? (
         <button
           type="button"
-          onClick={restore}
+          onPointerDown={onPillDragStart}
+          onClick={() => {
+            if (pillMovedRef.current) return;
+            restore();
+          }}
           aria-label="Restore directions window"
-          className="fixed left-1/2 top-3 z-[60] inline-flex -translate-x-1/2 select-none items-center gap-2 rounded-full bg-primary px-4 py-2.5 text-sm font-bold text-white shadow-xl shadow-black/30 transition hover:brightness-110"
+          className="fixed z-[60] inline-flex cursor-grab touch-none select-none items-center gap-2 rounded-full bg-primary px-4 py-2.5 text-sm font-bold text-white shadow-xl shadow-black/30 transition hover:brightness-110 active:cursor-grabbing"
+          style={pillStyle}
         >
           <Navigation size={15} />
           Directions
           <span
             role="button"
             aria-label="Close directions"
+            onPointerDown={(e) => e.stopPropagation()}
             onClick={(e) => {
               e.stopPropagation();
               onClose();

@@ -4,6 +4,7 @@ import { Camera, Clock, History, ImageOff, MapPin, Ruler } from "lucide-react";
 import Link from "next/link";
 import { formatDistanceToNow } from "date-fns";
 import { Breadcrumbs } from "@/components/layout/Breadcrumbs";
+import BackLink from "@/components/layout/BackLink";
 import DefectStatusBadge from "@/components/defects/DefectStatusBadge";
 import DefectTimeline, { type TimelineEntry } from "@/components/defects/DefectTimeline";
 import ShareButton from "@/components/ui/ShareButton";
@@ -57,7 +58,11 @@ export default function PublicDefectDetail({
     typeof window !== "undefined" ? `${window.location.origin}/issues/${defect.id}` : `/issues/${defect.id}`;
   return (
     <div className="mx-auto min-h-screen max-w-4xl px-4 py-12 sm:px-6">
-      <Breadcrumbs className="mb-8" />
+      <BackLink href="/issues" label="Issue Tracker" className="mb-4" />
+      <Breadcrumbs
+        items={[{ label: "Issue Tracker", href: "/issues" }, { label: defect.id }]}
+        className="mb-8"
+      />
 
       <div className="card overflow-hidden">
         <div className="border-b border-soft p-5 sm:p-7">

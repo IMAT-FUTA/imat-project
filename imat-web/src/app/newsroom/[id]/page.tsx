@@ -2,7 +2,7 @@ import { createSupabaseClient } from "@/lib/supabase/server";
 import { createClient } from "@supabase/supabase-js";
 import { format } from "date-fns";
 import Link from "next/link";
-import { ArrowLeft, Calendar, RefreshCw, User } from "lucide-react";
+import { Calendar, RefreshCw, User } from "lucide-react";
 import Image from "next/image";
 import optimizeCloudinaryUrl from "@/lib/cloudinary";
 import { notFound, redirect } from "next/navigation";
@@ -13,6 +13,7 @@ import { buildPageMetadata, OG_IMAGE_PATH } from "@/lib/seo";
 import ArticleBody from "@/components/news/ArticleBody";
 import CopyLinkButton from "./CopyLinkButton";
 import { Breadcrumbs } from "@/components/layout/Breadcrumbs";
+import BackLink from "@/components/layout/BackLink";
 
 export const dynamic = "force-dynamic";
 export const revalidate = 60;
@@ -256,7 +257,11 @@ export default async function NewsPostPage({ params }: { params: Promise<{ id: s
       {/* Hero */}
       <div className="bg-bg2 border-b border-borderDark pt-6 pb-10 sm:pt-10 sm:pb-16">
         <div className="mx-auto w-full max-w-3xl px-4 sm:px-6 lg:px-8">
-          <Breadcrumbs className="mb-5 sm:mb-8" />
+          <BackLink href="/newsroom" label="Newsroom" className="mb-4" />
+          <Breadcrumbs
+            items={[{ label: "Newsroom", href: "/newsroom" }, { label: post.title }]}
+            className="mb-5 sm:mb-8"
+          />
 
           <div className="mb-3 flex items-center gap-3 sm:mb-4">
             <span className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-borderLit/40 bg-bg shadow-sm">
@@ -371,12 +376,7 @@ export default async function NewsPostPage({ params }: { params: Promise<{ id: s
           </div>
         )}
 
-        <Link
-          href="/newsroom"
-          className="mt-10 inline-flex items-center gap-2 text-sm font-semibold text-primary hover:underline"
-        >
-          <ArrowLeft size={16} /> Back to the newsroom
-        </Link>
+        <BackLink href="/newsroom" label="the newsroom" className="mt-10" />
       </div>
     </div>
   );

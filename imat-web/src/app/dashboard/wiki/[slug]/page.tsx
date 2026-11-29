@@ -5,6 +5,7 @@ import Link from "next/link";
 import { BookOpen, History, RotateCcw, User } from "lucide-react";
 import { format } from "date-fns";
 import { Breadcrumbs } from "@/components/layout/Breadcrumbs";
+import BackLink from "@/components/layout/BackLink";
 import { canApproveContent, canEditWiki } from "@/lib/access";
 import ArticleBody from "@/components/news/ArticleBody";
 import { restoreWikiVersion } from "../actions";
@@ -223,9 +224,7 @@ export default async function WikiPageDetail({ params }: { params: Promise<{ slu
             </ul>
           </div>
         )}
-        <Link href="/dashboard/wiki" className="w-fit text-sm font-semibold text-primary hover:underline">
-          ← Back to all wiki pages
-        </Link>
+        <BackLink href="/dashboard/wiki" label="all wiki pages" className="w-fit" />
       </div>
     </div>
   );

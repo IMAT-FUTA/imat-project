@@ -12,6 +12,7 @@ import { ANNOUNCEMENT_TOPICS } from "@/lib/announcements";
 import { toast } from "react-hot-toast";
 import { Check, Image as ImageIcon, Loader2, Save, Send, Trash2, FileText, Globe, Lock, AlertTriangle, Upload, Video, X } from "lucide-react";
 import { Breadcrumbs } from "@/components/layout/Breadcrumbs";
+import BackLink from "@/components/layout/BackLink";
 import MarkdownEditor from "@/components/content/MarkdownEditor";
 import DraftResumeBanner from "@/components/ui/DraftResumeBanner";
 import { useFormDraft } from "@/lib/drafts";
@@ -445,6 +446,7 @@ export default function AnnouncementEditor({
 
   return (
     <div className="max-w-4xl mx-auto animate-in fade-in duration-500 pb-16">
+      <BackLink href="/dashboard/news" label="News" className="mb-4" />
       <Breadcrumbs className="mb-8" />
 
       <div className="mb-8">

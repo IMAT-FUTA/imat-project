@@ -9,6 +9,7 @@ import { formatDistanceToNow } from "date-fns";
 import { toast } from "react-hot-toast";
 import { useParams } from "next/navigation";
 import { Breadcrumbs } from "@/components/layout/Breadcrumbs";
+import BackLink from "@/components/layout/BackLink";
 import ConfirmDialog from "@/components/ui/ConfirmDialog";
 import RoleBadge from "@/components/RoleBadge";
 import Link from "next/link";
@@ -578,6 +579,7 @@ export default function DefectDetailsPage() {
 
   return (
     <div className="max-w-4xl mx-auto animate-in fade-in duration-500 pb-20">
+      <BackLink href="/dashboard/defects" label="Defects" className="mb-4" />
       <Breadcrumbs className="mb-8" />
       
       <div className="bg-bg2 border border-soft rounded-xl overflow-hidden">

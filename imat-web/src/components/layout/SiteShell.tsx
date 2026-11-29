@@ -1,18 +1,23 @@
 "use client";
 
-import { useSyncExternalStore } from "react";
 import { usePathname } from "next/navigation";
 import { motion, useReducedMotion } from "framer-motion";
 import type { Transition } from "framer-motion";
 import { Navbar } from "@/components/layout/Navbar";
 import { Footer } from "@/components/layout/Footer";
 import BrowserNewsNotifier from "@/components/notifications/BrowserNewsNotifier";
-import { hasSupabaseAuthCookie, subscribeToAuthCookieChange } from "@/lib/supabase/authCookie";
+import { NavigationTracker } from "@/components/layout/NavigationTracker";
 
 // Sidebar-linked public pages: they live outside /dashboard, but a signed-in
 // member sees them inside the dashboard shell (DashboardShell), so the
 // public navbar/footer must stay out of the way — exactly like /dashboard.
-// Signed-out visitors see the public chrome as before.
+// That decision belongs to DashboardShell alone: it checks the REAL session,
+// while this shell only sees a cookie snapshot. When the two disagreed
+// (stale/expired auth cookie, no valid session) a visitor got neither the
+// sidebar NOR the public top bar — just the page and its lone "Home"
+// breadcrumb. So SiteShell never renders chrome on portal routes at all;
+// DashboardShell renders the sidebar for members and the public top bar
+// (Navbar + Footer) for visitors, from the same session check.
 const PORTAL_ROUTES = ["/portal/analytics", "/issues", "/map", "/evidence", "/newsroom"];
 
 function isPortalRoute(pathname: string) {
@@ -22,11 +27,7 @@ function isPortalRoute(pathname: string) {
 export function SiteShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const isDashboardRoute = pathname.startsWith("/dashboard");
-  // Cookie snapshot first (correct on first paint in the common case),
-  // then the live auth subscription keeps it right across sign-in/out.
-  // Server snapshot is false: visitors always get the public chrome.
-  const signedIn = useSyncExternalStore(subscribeToAuthCookieChange, hasSupabaseAuthCookie, () => false);
-  const hideChrome = isDashboardRoute || (isPortalRoute(pathname) && signedIn);
+  const hideChrome = isDashboardRoute || isPortalRoute(pathname);
   const prefersReducedMotion = useReducedMotion();
   const easingCurve = [0.22, 1, 0.36, 1] as const;
 
@@ -39,6 +40,7 @@ export function SiteShell({ children }: { children: React.ReactNode }) {
   return (
     <>
       <BrowserNewsNotifier />
+      <NavigationTracker />
       {!hideChrome && <Navbar />}
       <motion.main
         key={pathname}

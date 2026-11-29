@@ -7,6 +7,7 @@ import { PDFViewer, PDFDownloadLink } from "@react-pdf/renderer";
 import { ReportDocument } from "@/components/pdf/ReportDocument";
 import Link from "next/link";
 import { format } from "date-fns";
+import BackLink from "@/components/layout/BackLink";
 
 // The inline PDF preview needs a wide viewport — touch alone does not make
 // a device "mobile" (a touch laptop still previews fine).
@@ -225,6 +226,8 @@ export default function ExistingReportViewer({ reportId }: { reportId: string })
            </div>
          )}
       </div>
+
+      <BackLink href="/dashboard/reports" label="Reports" className="mt-6" />
     </div>
   );
 }

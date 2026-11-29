@@ -9,6 +9,8 @@ import Image from "next/image";
 import optimizeCloudinaryUrl from "@/lib/cloudinary";
 import { toast } from "react-hot-toast";
 import { OfflineBanner } from "@/components/OfflineBanner";
+import { Navbar } from "@/components/layout/Navbar";
+import { Footer } from "@/components/layout/Footer";
 import { AnimatePresence, motion } from "framer-motion";
 import { canApproveContent, canManageSocialLinks, isMemberAuthor } from "@/lib/access";
 import ThemeToggle from "@/components/ThemeToggle";
@@ -188,6 +190,19 @@ export default function DashboardShell({
   };
 
   if (loading) {
+    // Public pages must not keep a visitor waiting behind a bare spinner:
+    // the top bar is already there while the session check runs.
+    if (!requireAuth) {
+      return (
+        <div className="flex min-h-screen flex-col">
+          <Navbar />
+          <div className="flex flex-grow flex-col items-center justify-center gap-3 bg-bg">
+            <Loader2 className="animate-spin text-primary" size={48} />
+            <p className="text-sm text-text3">Loading…</p>
+          </div>
+        </div>
+      );
+    }
     return (
       <div className="min-h-screen flex flex-col items-center justify-center gap-3 bg-bg">
         <Loader2 className="animate-spin text-primary" size={48} />
@@ -196,10 +211,18 @@ export default function DashboardShell({
     );
   }
 
-  // Public page, signed-out visitor: the page renders exactly as before,
-  // with the public navbar/footer from SiteShell.
+  // Public page, signed-out visitor: the standard public top bar and
+  // footer, from this same session check — SiteShell renders no chrome
+  // on portal routes, so a stale cookie can no longer leave a visitor
+  // with neither the sidebar nor the top bar.
   if (!requireAuth && !hasSession) {
-    return <>{children}</>;
+    return (
+      <div className="flex min-h-screen flex-col">
+        <Navbar />
+        <main className="flex-grow">{children}</main>
+        <Footer />
+      </div>
+    );
   }
 
   const initials = (profile?.full_name || profile?.email || "M").slice(0, 1).toUpperCase();
