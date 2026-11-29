@@ -13,6 +13,7 @@ import { ROLE_DESCRIPTIONS } from "@/lib/roleHierarchy";
 import { TURNSTILE_DEV_BYPASS_TOKEN, isTurnstileDevBypassEnabled } from "@/lib/turnstile";
 import { createSupabaseClient } from "@/lib/supabase/client";
 import { FormSkeleton } from "@/components/ui/skeleton";
+import ApplicationStatusLookup from "@/components/apply/ApplicationStatusLookup";
 
 const APPLY_DRAFT_STORAGE_KEY = "imat_apply_form_draft_v1";
 
@@ -383,6 +384,9 @@ export default function ApplyPage() {
            you applied with. If you are accepted, you will get an invite link to set your password — the
            link is valid for 24 hours.
          </p>
+         <div className="mb-8 text-left">
+           <ApplicationStatusLookup initialReference={reference} />
+         </div>
          <Link href="/" className="px-8 py-4 bg-primary text-white font-bold rounded-lg hover:brightness-110 transition-colors">
            Return Home
          </Link>
@@ -399,6 +403,8 @@ export default function ApplyPage() {
         <p className="text-lg sm:text-xl text-primary font-bold mb-2">Infrastructure Maintenance Awareness Team (IMAT-FUTA)</p>
         <p className="text-text3 italic">&quot;Building a Culture of Care for Campus Infrastructure&quot;</p>
       </div>
+
+      <ApplicationStatusLookup />
 
       <div className="mb-8 rounded border-l-4 border-warning bg-warningDim p-4 text-sm text-textDefault">
         <strong>INSTRUCTIONS:</strong> Please fill out this form completely. All fields marked with <span className="text-danger">*</span> are mandatory.

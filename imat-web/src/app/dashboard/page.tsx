@@ -9,6 +9,7 @@ import { toRoleLabel } from "@/lib/roleHierarchy";
 import { useSiteStats } from "@/hooks/useSiteStats";
 import { Breadcrumbs } from "@/components/layout/Breadcrumbs";
 import SinceLastVisitLine from "@/components/lastVisit/SinceLastVisitLine";
+import ContinueStrip from "@/components/dashboard/ContinueStrip";
 
 export default function DashboardPage() {
   // No default role: starting as "admin" flashed admin-only cards to every
@@ -120,6 +121,7 @@ export default function DashboardPage() {
 
       <p className="text-xs text-text3">All counts are all-time totals. Tap a tile to open the matching list.</p>
       <SinceLastVisitLine variant="dashboard" />
+      <ContinueStrip userId={userId} />
       {(() => {
         const returnedTotal =
           returnedCounts.news + returnedCounts.wiki + returnedCounts.evidence + returnedCounts.reports;
