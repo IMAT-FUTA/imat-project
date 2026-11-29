@@ -26,7 +26,7 @@ export default function FilterChips({
     <div
       role="tablist"
       aria-label={ariaLabel}
-      className="flex gap-2 overflow-x-auto pb-1 [mask-image:linear-gradient(to_right,black_calc(100%-2rem),transparent)]"
+      className="scrollbar-thin flex gap-2 overflow-x-auto pb-1 [mask-image:linear-gradient(to_right,black_calc(100%-2rem),transparent)]"
     >
       {chips.map((chip) => {
         const isActive = activeId === chip.id;

@@ -13,6 +13,7 @@
   }
 
   :root {
+    color-scheme: light;
     --bg: #faf7f2;
     --bg2: #f0ece6;
     --bg3: #e4ded2;
@@ -42,6 +43,7 @@
   }
 
   .dark {
+    color-scheme: dark;
     --bg: #0b1117;
     --bg2: #111a22;
     --bg3: #1b2731;

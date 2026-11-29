@@ -7,6 +7,7 @@ import { toast } from "react-hot-toast";
 import { Breadcrumbs } from "@/components/layout/Breadcrumbs";
 import { sanitizeMultilineText, sanitizePlainText, sanitizeEmail, sanitizePhoneNumber, sanitizeNumericText } from "@/lib/inputSanitizer";
 import TurnstileWidget from "@/components/security/TurnstileWidget";
+import { useTheme } from "@/components/ThemeProvider";
 import ConfirmDialog from "@/components/ui/ConfirmDialog";
 import { TURNSTILE_DEV_BYPASS_TOKEN, isTurnstileDevBypassEnabled } from "@/lib/turnstile";
 
@@ -65,6 +66,10 @@ export default function ApplyPage() {
   const [reference, setReference] = useState("");
   const [confirmResetOpen, setConfirmResetOpen] = useState(false);
   const [turnstileKey, setTurnstileKey] = useState(0);
+  // The Turnstile widget's own "auto" theme follows the OS, not the site's
+  // theme toggle — pass the site's resolved theme so the widget goes dark
+  // when the site does (and switches live with the toggle).
+  const { resolvedTheme } = useTheme();
   const [turnstileToken, setTurnstileToken] = useState("");
   const [honeypot, setHoneypot] = useState("");
   const formRef = useRef<HTMLFormElement | null>(null);
@@ -526,6 +531,7 @@ export default function ApplyPage() {
           <p className="mt-1 text-xs text-text3">This simple check protects the form from spam and should only take a moment.</p>
           <TurnstileWidget
             key={turnstileKey}
+            theme={resolvedTheme}
             onTokenChange={setTurnstileToken}
             onError={() => toast.error("Security check unavailable. Please refresh and try again.")}
             className="mt-3"

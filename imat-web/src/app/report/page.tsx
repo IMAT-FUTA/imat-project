@@ -11,6 +11,7 @@ import { Breadcrumbs } from "@/components/layout/Breadcrumbs";
 import { sanitizeMultilineText, sanitizePlainText } from "@/lib/inputSanitizer";
 import { findSimilarDefects, type SimilarCandidate, type SimilarMatch } from "@/lib/defects/findSimilar";
 import TurnstileWidget from "@/components/security/TurnstileWidget";
+import { useTheme } from "@/components/ThemeProvider";
 import ConfirmDialog from "@/components/ui/ConfirmDialog";
 import { TURNSTILE_DEV_BYPASS_TOKEN, isTurnstileDevBypassEnabled } from "@/lib/turnstile";
 
@@ -66,6 +67,10 @@ export default function ReportPage() {
   const [zonesError, setZonesError] = useState(false);
   const [confirmClearOpen, setConfirmClearOpen] = useState(false);
   const [turnstileKey, setTurnstileKey] = useState(0);
+  // The Turnstile widget's own "auto" theme follows the OS, not the site's
+  // theme toggle — pass the site's resolved theme so the widget goes dark
+  // when the site does (and switches live with the toggle).
+  const { resolvedTheme } = useTheme();
   const [draft, setDraft] = useState<ReportDraft>(DEFAULT_DRAFT);
   const [locating, setLocating] = useState(false);
   const [selectedPhotos, setSelectedPhotos] = useState<File[]>([]);
@@ -944,6 +949,7 @@ export default function ReportPage() {
               <p className="mt-1 text-xs text-text3">One quick click helps block spam reports while keeping real reports easy to submit.</p>
               <TurnstileWidget
                 key={turnstileKey}
+                theme={resolvedTheme}
                 onTokenChange={setTurnstileToken}
                 onError={() => toast.error("Security check unavailable. Please refresh and try again.")}
                 className="mt-3"

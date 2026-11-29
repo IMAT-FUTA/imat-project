@@ -199,7 +199,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
               <div className="truncate font-mono text-[10px] uppercase tracking-[0.16em] text-slate-400">{profile?.role.replace("_", " ")}</div>
             </div>
          </div>
-         <nav className="min-h-0 flex-grow space-y-2 overflow-y-auto p-4">
+         <nav className="scrollbar-thin min-h-0 flex-grow space-y-2 overflow-y-auto p-4">
             {navItems.map((item) => (
               <Link
                 key={item.href}
@@ -291,7 +291,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
                 onClick={() => setMenuOpen(false)}
               />
               <motion.aside
-                className="fixed left-0 top-16 z-30 h-[calc(100dvh-4rem)] w-80 max-w-[88vw] overflow-y-auto overscroll-contain border-r border-white/10 bg-asphalt p-4 pb-24 text-white shadow-2xl md:hidden"
+                className="scrollbar-thin fixed left-0 top-16 z-30 h-[calc(100dvh-4rem)] w-80 max-w-[88vw] overflow-y-auto overscroll-contain border-r border-white/10 bg-asphalt p-4 pb-24 text-white shadow-2xl md:hidden"
                 style={{ WebkitOverflowScrolling: "touch" }}
                 initial={{ x: -24, opacity: 0 }}
                 animate={{ x: 0, opacity: 1 }}
