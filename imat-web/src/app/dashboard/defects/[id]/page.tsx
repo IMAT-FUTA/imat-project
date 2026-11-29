@@ -14,7 +14,7 @@ import { severityBadgeText, severityLabel } from "@/lib/severity";
 import { STATUS_LABEL } from "@/lib/defects";
 import { DEFECT_TYPES, DEFECT_CATEGORIES } from "@/lib/defectOptions";
 import { boardCategory } from "@/lib/defects";
-import { canAssessDefect, canEditDefect, canReassignDefect, canUpdateDefectStatus } from "@/lib/access";
+import { canAssessDefect, canEditDefect, canReassignDefect, canUpdateDefectStatus, isAdminOrOwner } from "@/lib/access";
 import DefectTimeline, { type TimelineEntry } from "@/components/defects/DefectTimeline";
 import {
   addAssessment,
@@ -39,6 +39,11 @@ type DetailedDefect = {
   location_lng: number | null;
   campus_zone_id: string | null;
   reported_by: string | null;
+  // Optional contact details from a public report — owner/admin only,
+  // never shown on any public page.
+  reporter_name: string | null;
+  reporter_email: string | null;
+  reporter_phone: string | null;
   assigned_to: string | null;
   campus_zones: { name: string } | null;
   assignee: { full_name: string, role: string } | null;
@@ -554,6 +559,28 @@ export default function DefectDetailsPage() {
                          {defect.reporter?.full_name || "Unknown"}
                        </div>
                      </div>
+                     {isAdminOrOwner(viewerRole) && (defect.reporter_name || defect.reporter_email || defect.reporter_phone) && (
+                       <div className="rounded-lg border border-primary/25 bg-primary/5 p-3">
+                         <div className="text-[10px] text-text3 uppercase tracking-wider mb-2">Reporter contact — owner/admin only</div>
+                         <div className="space-y-1 text-sm text-textDefault">
+                           {defect.reporter_name && <div className="font-semibold">{defect.reporter_name}</div>}
+                           {defect.reporter_email && (
+                             <div>
+                               <a href={`mailto:${defect.reporter_email}`} className="text-primary hover:underline break-all">
+                                 {defect.reporter_email}
+                               </a>
+                             </div>
+                           )}
+                           {defect.reporter_phone && (
+                             <div>
+                               <a href={`tel:${defect.reporter_phone.replace(/[^+0-9]/g, "")}`} className="text-primary hover:underline">
+                                 {defect.reporter_phone}
+                               </a>
+                             </div>
+                           )}
+                         </div>
+                       </div>
+                     )}
                      <div>
                        <div className="text-[10px] text-text3 uppercase tracking-wider mb-1">Assigned Supervising Officer</div>
                        <div className="flex items-center gap-2">

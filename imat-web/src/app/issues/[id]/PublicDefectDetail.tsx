@@ -6,6 +6,7 @@ import { formatDistanceToNow } from "date-fns";
 import { Breadcrumbs } from "@/components/layout/Breadcrumbs";
 import DefectStatusBadge from "@/components/defects/DefectStatusBadge";
 import DefectTimeline, { type TimelineEntry } from "@/components/defects/DefectTimeline";
+import ShareButton from "@/components/ui/ShareButton";
 import optimizeCloudinaryUrl from "@/lib/cloudinary";
 
 // Public read-only defect detail view. Shows only public information:
@@ -47,6 +48,8 @@ export default function PublicDefectDetail({
   linkedEvidence: LinkedEvidence[];
   history: TimelineEntry[];
 }) {
+  const canonicalUrl =
+    typeof window !== "undefined" ? `${window.location.origin}/issues/${defect.id}` : `/issues/${defect.id}`;
   return (
     <div className="mx-auto min-h-screen max-w-4xl px-4 py-12 sm:px-6">
       <Breadcrumbs className="mb-8" />
@@ -60,6 +63,9 @@ export default function PublicDefectDetail({
             {getStatusBadge(defect.status)}
             <span className="rounded border border-soft bg-bg px-2 py-1 text-[10px] font-bold uppercase tracking-wider text-text2">
               {defect.category}
+            </span>
+            <span className="ml-auto">
+              <ShareButton url={canonicalUrl} title={defect.title} text={defect.description} />
             </span>
           </div>
           <h1 className="text-2xl font-black leading-tight text-textDefault sm:text-3xl">

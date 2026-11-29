@@ -25,6 +25,25 @@ function extractWikiText(node: unknown): string[] {
   return lines;
 }
 
+// Collapsed queue cards show the excerpt, so a wiki item needs one too.
+// Take the first non-empty line of the Markdown body (headings, list
+// markers and emphasis stripped), truncated to ~140 chars.
+function wikiExcerpt(markdown: string | null, contentLines: string[]): string {
+  const lines = (markdown ?? "")
+    .split(/\r?\n/)
+    .map((line) =>
+      line
+        .replace(/^#{1,6}\s+/, "")
+        .replace(/^[-*]\s+/, "")
+        .replace(/^\d+[.)]\s+/, "")
+        .replace(/[*_`]/g, "")
+        .trim(),
+    )
+    .filter(Boolean);
+  const first = lines[0] ?? contentLines[0] ?? "";
+  return first.length > 140 ? `${first.slice(0, 137).trimEnd()}…` : first;
+}
+
 export default async function ApprovalsPage() {
   const supabase = await createSupabaseClient();
 
@@ -147,7 +166,7 @@ export default async function ApprovalsPage() {
       kind: "wiki" as const,
       id: row.id,
       title: row.title,
-      excerpt: "",
+      excerpt: wikiExcerpt(row.content_markdown, extractWikiText(row.content_tiptap_json)),
       detail: row.category,
       authorName: row.author_id ? authorNames.get(row.author_id) ?? "Unknown author" : "Unknown author",
       updatedAt: row.updated_at,

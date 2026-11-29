@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { ImageOff, SearchX } from "lucide-react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { createSupabaseClient } from "@/lib/supabase/client";
 import { formatDistanceToNow } from "date-fns";
 import { ExpandableSearch } from "@/components/ExpandableSearch";
@@ -28,6 +29,7 @@ type Defect = {
 };
 
 export default function IssuesTrackerPage() {
+  const router = useRouter();
   const [defects, setDefects] = useState<Defect[]>([]);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState("");
@@ -35,6 +37,16 @@ export default function IssuesTrackerPage() {
   const [filterCategory, setFilterCategory] = useState("all");
   const [filterZone, setFilterZone] = useState("all");
   const [zones, setZones] = useState<Array<{ id: string; name: string }>>([]);
+  // "Track your report" — a visitor types the DEF id from their
+  // confirmation and jumps straight to that issue. No sign-in needed.
+  const [trackId, setTrackId] = useState("");
+
+  const submitTrackLookup = (e: React.FormEvent<HTMLFormElement>) => {
+    e.preventDefault();
+    const id = trackId.trim().toUpperCase();
+    if (!id) return;
+    router.push(`/issues/${encodeURIComponent(id)}`);
+  };
 
   useEffect(() => {
     const fetchDefects = async () => {
@@ -128,6 +140,35 @@ export default function IssuesTrackerPage() {
             Live tracking of all reported infrastructural issues on campus. To protect student privacy and field operations, internal severity metrics and officer assignments are hidden.
           </p>
         </div>
+
+        <form
+          onSubmit={submitTrackLookup}
+          className="mb-8 flex flex-col gap-3 rounded-lg border border-soft bg-bg2 p-4 sm:flex-row sm:items-end"
+        >
+          <div className="min-w-0 flex-1">
+            <label htmlFor="track-report-id" className="mb-1.5 block text-xs font-bold uppercase tracking-wider text-text2">
+              Track your report
+            </label>
+            <input
+              id="track-report-id"
+              type="text"
+              value={trackId}
+              onChange={(e) => setTrackId(e.target.value)}
+              placeholder="Enter your report ID, e.g. DEF-ABC123"
+              className="w-full rounded-lg border border-soft bg-bg px-3 py-2 font-mono text-sm text-textDefault placeholder:text-text3 focus:border-primary focus:outline-none"
+            />
+          </div>
+          <button
+            type="submit"
+            className="shrink-0 rounded-lg bg-primary px-4 py-2 text-sm font-bold text-white transition-colors hover:bg-primary/85 disabled:cursor-not-allowed disabled:opacity-50"
+            disabled={!trackId.trim()}
+          >
+            Track report
+          </button>
+          <p className="text-xs text-text3 sm:self-center">
+            No sign-in needed — the ID is on your confirmation after reporting.
+          </p>
+        </form>
 
         <div className="mb-8 flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
           <div className="sm:max-w-[34rem]">

@@ -7,6 +7,7 @@ import optimizeCloudinaryUrl from "../../lib/cloudinary";
 import { publicStatusMeta } from "../../lib/defects";
 import { AlertTriangle, ArrowRight, CheckCircle, ChevronsLeftRight, Clock, ImageOff, Link2, X } from "lucide-react";
 import { motion } from "framer-motion";
+import ShareButton from "@/components/ui/ShareButton";
 
 export type EvidenceGalleryItem = {
   id: string;
@@ -127,6 +128,10 @@ export default function EvidenceGalleryGrid({
   const [selectedItem, setSelectedItem] = useState<EvidenceGalleryItem | null>(null);
   const [expandedDescriptions, setExpandedDescriptions] = useState<Set<string>>(new Set());
 
+  // Canonical link for an evidence item — the gallery anchor for that card.
+  const evidenceShareUrl = (id: string) =>
+    typeof window !== "undefined" ? `${window.location.origin}/evidence#evidence-${id}` : `/evidence#evidence-${id}`;
+
   useEffect(() => {
     if (!mobileHorizontal) return;
 
@@ -216,8 +221,13 @@ export default function EvidenceGalleryGrid({
                         {item.title}
                       </h3>
                     </div>
-                    <span className="rounded border border-primary/30 bg-primary/10 px-2.5 py-1 text-[10px] font-mono font-black uppercase tracking-wider text-primary">
-                      {item.category}
+                    <span className="flex items-center gap-2">
+                      <span className="rounded border border-primary/30 bg-primary/10 px-2.5 py-1 text-[10px] font-mono font-black uppercase tracking-wider text-primary">
+                        {item.category}
+                      </span>
+                      <span onClick={(event) => event.stopPropagation()}>
+                        <ShareButton url={evidenceShareUrl(item.id)} title={item.title} text={item.description} />
+                      </span>
                     </span>
                   </div>
 
@@ -334,14 +344,17 @@ export default function EvidenceGalleryGrid({
                 </div>
                 <h3 className="text-xl font-bold text-textDefault sm:text-2xl">{selectedItem.title}</h3>
               </div>
-              <button
-                type="button"
-                onClick={() => setSelectedItem(null)}
-                className="rounded-md border border-borderDark bg-bg p-2 text-text3 transition-colors hover:border-primary hover:text-primary"
-                aria-label="Close evidence details"
-              >
-                <X size={16} />
-              </button>
+              <div className="flex shrink-0 items-center gap-2">
+                <ShareButton url={evidenceShareUrl(selectedItem.id)} title={selectedItem.title} text={selectedItem.description} />
+                <button
+                  type="button"
+                  onClick={() => setSelectedItem(null)}
+                  className="rounded-md border border-borderDark bg-bg p-2 text-text3 transition-colors hover:border-primary hover:text-primary"
+                  aria-label="Close evidence details"
+                >
+                  <X size={16} />
+                </button>
+              </div>
             </div>
 
             <div className="max-h-[78vh] overflow-y-auto p-5 sm:p-6">

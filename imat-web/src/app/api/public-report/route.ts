@@ -56,6 +56,20 @@ const bodySchema = z.object({
   ),
   description: z.string().trim().min(10).max(3000),
   photos: z.array(z.string().url()).max(4),
+  // Optional reporter contact details, for follow-up only. Never shown
+  // on any public page; owner/admin only on the internal defect page.
+  reporter_name: z.preprocess(
+    (value) => (typeof value === "string" && value.trim().length === 0 ? undefined : value),
+    z.string().trim().max(120).optional()
+  ),
+  reporter_email: z.preprocess(
+    (value) => (typeof value === "string" && value.trim().length === 0 ? undefined : value),
+    z.string().trim().max(254).email().optional()
+  ),
+  reporter_phone: z.preprocess(
+    (value) => (typeof value === "string" && value.trim().length === 0 ? undefined : value),
+    z.string().trim().max(40).optional()
+  ),
   turnstileToken: z.string().trim().min(1),
   honeypot: z.string().optional().default(""),
 });
@@ -108,6 +122,9 @@ export async function POST(request: NextRequest) {
       defect_type: typeof payload.defect_type === "string" ? sanitizePlainText(payload.defect_type, 80) : payload.defect_type,
       description: typeof payload.description === "string" ? sanitizeMultilineText(payload.description, 3000) : payload.description,
       photos: Array.isArray(payload.photos) ? sanitizeUrlList(payload.photos, 4) : payload.photos,
+      reporter_name: typeof payload.reporter_name === "string" ? sanitizePlainText(payload.reporter_name, 120) : payload.reporter_name,
+      reporter_email: typeof payload.reporter_email === "string" ? sanitizePlainText(payload.reporter_email, 254) : payload.reporter_email,
+      reporter_phone: typeof payload.reporter_phone === "string" ? sanitizePlainText(payload.reporter_phone, 40) : payload.reporter_phone,
       honeypot: typeof payload.honeypot === "string" ? sanitizePlainText(payload.honeypot, 120) : "",
       turnstileToken: typeof payload.turnstileToken === "string" ? payload.turnstileToken : "",
     };
@@ -130,7 +147,7 @@ export async function POST(request: NextRequest) {
     }
 
     const supabase = getSupabaseAdminClient();
-    const { error } = await supabase.from("defects").insert([
+    const { data: inserted, error } = await supabase.from("defects").insert([
       {
         title: parsed.data.title,
         category: parsed.data.category,
@@ -142,15 +159,19 @@ export async function POST(request: NextRequest) {
         location_lng: parsed.data.location_lng,
         description: parsed.data.description,
         photos: parsed.data.photos,
+        reporter_name: parsed.data.reporter_name ?? null,
+        reporter_email: parsed.data.reporter_email ?? null,
+        reporter_phone: parsed.data.reporter_phone ?? null,
       },
-    ]);
+    ]).select("id").single();
 
     if (error) {
       console.error("Public report insert failed.");
       return NextResponse.json({ error: "Failed to save report." }, { status: 500 });
     }
 
-    return NextResponse.json({ ok: true }, { status: 201 });
+    // The caller shows this ID so the visitor can track the report.
+    return NextResponse.json({ ok: true, id: inserted.id }, { status: 201 });
   } catch {
     console.error("Public report API error.");
     return NextResponse.json({ error: "Unexpected server error." }, { status: 500 });

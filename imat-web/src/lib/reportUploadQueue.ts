@@ -14,6 +14,10 @@ export type QueuedReportPayload = {
   description: string;
   location_lat: number | null;
   location_lng: number | null;
+  // Optional reporter contact details (same as the API accepts).
+  reporter_name?: string;
+  reporter_email?: string;
+  reporter_phone?: string;
 };
 
 export type QueuedReportUpload = {

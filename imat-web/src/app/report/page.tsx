@@ -28,6 +28,10 @@ type ReportDraft = {
   description: string;
   location_lat: number | null;
   location_lng: number | null;
+  // Optional — only used so IMAT can follow up. Never shown publicly.
+  reporter_name: string;
+  reporter_email: string;
+  reporter_phone: string;
 };
 
 const DEFAULT_DRAFT: ReportDraft = {
@@ -40,6 +44,9 @@ const DEFAULT_DRAFT: ReportDraft = {
   description: "",
   location_lat: null,
   location_lng: null,
+  reporter_name: "",
+  reporter_email: "",
+  reporter_phone: "",
 };
 
 const DEFECT_TYPES: Record<string, string[]> = {
@@ -66,6 +73,9 @@ export default function ReportPage() {
   const [turnstileToken, setTurnstileToken] = useState("");
   const [honeypot, setHoneypot] = useState("");
   const prefillApplied = useRef(false);
+  // Set on a successful online submit — the panel below shows the report
+  // ID so the visitor can track it. It survives the form being cleared.
+  const [submittedDefectId, setSubmittedDefectId] = useState<string | null>(null);
 
   // Duplicate warning: similar open defects in the same category (+ zone).
   const [similar, setSimilar] = useState<SimilarMatch[]>([]);
@@ -464,7 +474,7 @@ export default function ReportPage() {
     }
   };
 
-  const submitReportImmediately = async (payload: QueuedReportPayload, photos: File[], token: string, honeypotValue: string) => {
+  const submitReportImmediately = async (payload: QueuedReportPayload, photos: File[], token: string, honeypotValue: string): Promise<string> => {
     const uploadedPhotoUrls = await uploadPhotos(photos);
 
     const response = await fetch("/api/public-report", {
@@ -496,6 +506,13 @@ export default function ReportPage() {
 
       throw new Error(errorMessage);
     }
+
+    // The API returns the created defect ID so the visitor can track it.
+    const created = (await response.json().catch(() => null)) as { id?: string } | null;
+    if (!created?.id) {
+      throw new Error("Report saved, but no tracking ID came back. Please check the issue tracker.");
+    }
+    return created.id;
   };
 
   const handleSubmit = async (e: FormEvent<HTMLFormElement>) => {
@@ -518,7 +535,17 @@ export default function ReportPage() {
       description: sanitizeMultilineText(formDataObj.get("description") as string, 3000),
       location_lat: draft.location_lat,
       location_lng: draft.location_lng,
+      reporter_name: sanitizePlainText(formDataObj.get("reporter_name") as string, 120) || undefined,
+      reporter_email: sanitizePlainText(formDataObj.get("reporter_email") as string, 254) || undefined,
+      reporter_phone: sanitizePlainText(formDataObj.get("reporter_phone") as string, 40) || undefined,
     };
+
+    // Client-side check for the optional email (the API validates too).
+    if (dataPayload.reporter_email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(dataPayload.reporter_email)) {
+      toast.error("That email address does not look valid — fix it or leave it blank.");
+      setIsSubmitting(false);
+      return;
+    }
 
     const bypassToken = isTurnstileDevBypassEnabled() ? TURNSTILE_DEV_BYPASS_TOKEN : "";
     const turnstileValue = turnstileToken.trim() || bypassToken;
@@ -539,7 +566,8 @@ export default function ReportPage() {
         return;
       }
 
-      await submitReportImmediately(dataPayload, selectedPhotos, turnstileValue, honeypotValue);
+      const defectId = await submitReportImmediately(dataPayload, selectedPhotos, turnstileValue, honeypotValue);
+      setSubmittedDefectId(defectId);
 
       toast.success("Defect successfully reported! Thank you for your vigilance.", { duration: 6000 });
       clearFormDraft();
@@ -628,6 +656,42 @@ export default function ReportPage() {
           {needsVerificationToResume && (
             <p className="mt-2 text-xs text-text3">Queued reports need a fresh Turnstile token before the server will accept them.</p>
           )}
+        </div>
+      )}
+
+      {submittedDefectId && (
+        <div role="status" className="mb-8 rounded-lg border border-success/40 bg-success/10 p-4 sm:p-5">
+          <div className="flex items-start justify-between gap-3">
+            <div>
+              <p className="flex items-center gap-2 font-black text-textDefault">
+                <CheckCircle size={18} className="shrink-0 text-success" />
+                Your report was received
+              </p>
+              <p className="mt-2 text-sm text-text2">
+                Your tracking ID is{" "}
+                <span className="rounded border border-soft bg-bg px-2 py-0.5 font-mono text-sm font-bold text-textDefault">
+                  {submittedDefectId}
+                </span>{" "}
+                — keep it to check the status later.
+              </p>
+              <div className="mt-3 flex flex-wrap gap-3">
+                <Link href={`/issues/${submittedDefectId}`} className="text-sm font-bold text-primary hover:underline">
+                  View your report →
+                </Link>
+                <Link href="/issues" className="text-sm font-bold text-text2 hover:text-primary hover:underline">
+                  Track a report
+                </Link>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => setSubmittedDefectId(null)}
+              className="rounded-md p-1 text-text3 transition-colors hover:text-textDefault"
+              aria-label="Dismiss confirmation"
+            >
+              <X size={16} />
+            </button>
+          </div>
         </div>
       )}
 
@@ -804,7 +868,32 @@ export default function ReportPage() {
 
         <section className="rounded-lg border border-borderDark bg-bg p-4 sm:p-5">
           <div className="mb-6 flex items-center gap-3">
-             <div className="flex h-9 w-9 items-center justify-center rounded-md border border-warning/40 bg-warning/10 font-mono font-black text-warning">03</div>
+             <div className="flex h-9 w-9 items-center justify-center rounded-md border border-primary/40 bg-primary/10 font-mono font-black text-primary">03</div>
+             <div>
+               <h2 className="text-xl font-black text-textDefault">Your Contact Details</h2>
+               <p className="text-xs text-text3">Optional — only so IMAT can follow up with you. Never shown publicly.</p>
+             </div>
+          </div>
+
+          <div className="grid gap-5 md:grid-cols-3">
+            <div>
+              <label htmlFor="report-reporter-name" className="mb-2 block text-sm font-black text-textDefault">Your name</label>
+              <input id="report-reporter-name" name="reporter_name" type="text" maxLength={120} placeholder="e.g. Adaeze O." value={draft.reporter_name} onChange={(e) => setDraft((prev) => ({ ...prev, reporter_name: e.target.value }))} className="field" />
+            </div>
+            <div>
+              <label htmlFor="report-reporter-email" className="mb-2 block text-sm font-black text-textDefault">Email</label>
+              <input id="report-reporter-email" name="reporter_email" type="email" maxLength={254} placeholder="you@example.com" value={draft.reporter_email} onChange={(e) => setDraft((prev) => ({ ...prev, reporter_email: e.target.value }))} className="field" />
+            </div>
+            <div>
+              <label htmlFor="report-reporter-phone" className="mb-2 block text-sm font-black text-textDefault">Phone</label>
+              <input id="report-reporter-phone" name="reporter_phone" type="tel" maxLength={40} placeholder="e.g. 0803 123 4567" value={draft.reporter_phone} onChange={(e) => setDraft((prev) => ({ ...prev, reporter_phone: e.target.value }))} className="field" />
+            </div>
+          </div>
+        </section>
+
+        <section className="rounded-lg border border-borderDark bg-bg p-4 sm:p-5">
+          <div className="mb-6 flex items-center gap-3">
+             <div className="flex h-9 w-9 items-center justify-center rounded-md border border-warning/40 bg-warning/10 font-mono font-black text-warning">04</div>
              <div>
                <h2 className="text-xl font-black text-textDefault">Photographic Evidence</h2>
                <p className="text-xs text-text3">Optional — upload up to four field images. You can submit without photos.</p>
