@@ -9,6 +9,7 @@ import { formatDistanceToNow } from "date-fns";
 import { toast } from "react-hot-toast";
 import { useParams } from "next/navigation";
 import { Breadcrumbs } from "@/components/layout/Breadcrumbs";
+import ConfirmDialog from "@/components/ui/ConfirmDialog";
 import RoleBadge from "@/components/RoleBadge";
 import Link from "next/link";
 import { sanitizeMultilineText } from "@/lib/inputSanitizer";
@@ -135,6 +136,8 @@ export default function DefectDetailsPage() {
   const [editingCommentId, setEditingCommentId] = useState<string | null>(null);
   const [editCommentBody, setEditCommentBody] = useState("");
   const [savingComment, setSavingComment] = useState(false);
+  const [commentToDelete, setCommentToDelete] = useState<string | null>(null);
+  const [deletingComment, setDeletingComment] = useState(false);
   const [following, setFollowing] = useState(false);
   const [followBusy, setFollowBusy] = useState(false);
 
@@ -532,16 +535,22 @@ export default function DefectDetailsPage() {
     setSavingComment(false);
   };
 
+  // Delete uses the in-app ConfirmDialog, NOT window.confirm: native
+  // confirm() dialogs are suppressed in headless/cloud browsers and in
+  // the Android in-app WebView, so confirm() returns false and the delete
+  // silently never runs (bug found 2026-11-29 on DEF-7A3762).
   const deleteComment = async (commentId: string) => {
-    if (!window.confirm("Delete this comment? This cannot be undone.")) return;
+    setDeletingComment(true);
     const supabase = createSupabaseClient();
     const { error } = await supabase.from("defect_comments").delete().eq("id", commentId);
     if (error) {
       toast.error("Failed to delete the comment.");
     } else {
+      setCommentToDelete(null);
       await loadComments(supabase);
       toast.success("Comment deleted.");
     }
+    setDeletingComment(false);
   };
 
   if (!defect) {
@@ -1086,7 +1095,7 @@ export default function DefectDetailsPage() {
                                         )}
                                         <button
                                           type="button"
-                                          onClick={() => deleteComment(c.id)}
+                                          onClick={() => setCommentToDelete(c.id)}
                                           className="inline-flex items-center gap-1 text-xs font-bold text-text3 hover:text-danger transition-colors"
                                         >
                                           <Trash2 size={12} /> Delete
@@ -1264,6 +1273,19 @@ export default function DefectDetailsPage() {
            )}
          </div>
       </div>
+
+      <ConfirmDialog
+        open={commentToDelete !== null}
+        title="Delete this comment?"
+        description="The comment will be removed from the discussion. This cannot be undone."
+        confirmLabel="Yes, delete"
+        busy={deletingComment}
+        onConfirm={() => {
+          const id = commentToDelete;
+          if (id) void deleteComment(id);
+        }}
+        onClose={() => setCommentToDelete(null)}
+      />
     </div>
   );
 }
