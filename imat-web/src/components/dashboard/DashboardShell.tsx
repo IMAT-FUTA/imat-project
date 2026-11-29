@@ -4,7 +4,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { createSupabaseClient } from "@/lib/supabase/client";
 import { usePathname, useRouter } from "next/navigation";
 import Link from "next/link";
-import { LayoutDashboard, Users, Map, MapPin, BookOpen, LogOut, Loader2, FileText, BarChart2, Megaphone, Activity, Menu, X, User, Share2, ClipboardList, Mail, Clock, UserPlus, ClipboardCheck, CalendarDays } from "lucide-react";
+import { LayoutDashboard, Users, Map, MapPin, BookOpen, LogOut, FileText, BarChart2, Megaphone, Activity, Menu, X, User, Share2, ClipboardList, Mail, Clock, UserPlus, ClipboardCheck, CalendarDays } from "lucide-react";
 import Image from "next/image";
 import optimizeCloudinaryUrl from "@/lib/cloudinary";
 import { toast } from "react-hot-toast";
@@ -15,6 +15,7 @@ import { AnimatePresence, motion } from "framer-motion";
 import { canApproveContent, canManageSocialLinks, canReviewApplications, isAdminOrOwner, isMemberAuthor } from "@/lib/access";
 import ThemeToggle from "@/components/ThemeToggle";
 import NotificationBell from "@/components/dashboard/NotificationBell";
+import { DashboardShellSkeleton, PublicListSkeleton } from "@/components/ui/skeleton";
 
 type UserProfile = {
   id: string;
@@ -232,25 +233,24 @@ export default function DashboardShell({
   };
 
   if (loading) {
-    // Public pages must not keep a visitor waiting behind a bare spinner:
-    // the top bar is already there while the session check runs.
+    // While the session check runs, show a skeleton shaped like the
+    // shell that is coming — the plain centered spinner used to be the
+    // only thing on the page here. The auth flow is unchanged: this
+    // branch still waits for getSession() before deciding sidebar vs
+    // top bar; only the visual changed. "Loading…" survives only as
+    // an aria-label inside the skeletons, never as visible text.
     if (!requireAuth) {
       return (
         <div className="flex min-h-screen flex-col">
           <Navbar />
-          <div className="flex flex-grow flex-col items-center justify-center gap-3 bg-bg">
-            <Loader2 className="animate-spin text-primary" size={48} />
-            <p className="text-sm text-text3">Loading…</p>
+          <div className="flex-grow">
+            <PublicListSkeleton />
           </div>
+          <Footer />
         </div>
       );
     }
-    return (
-      <div className="min-h-screen flex flex-col items-center justify-center gap-3 bg-bg">
-        <Loader2 className="animate-spin text-primary" size={48} />
-        <p className="text-sm text-text3">Loading…</p>
-      </div>
-    );
+    return <DashboardShellSkeleton />;
   }
 
   // Public page, signed-out visitor: the standard public top bar and
