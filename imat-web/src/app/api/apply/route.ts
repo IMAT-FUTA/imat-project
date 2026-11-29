@@ -16,13 +16,7 @@ const bodySchema = z.object({
   email: z.string().email(),
   phone: z.string().min(7).max(20),
   address: z.string().max(200).optional().default(""),
-  cgpa: z
-    .string()
-    .max(8)
-    .refine((v) => {
-      const n = Number.parseFloat(v);
-      return Number.isFinite(n) && n >= 0 && n <= 5;
-    }, "CGPA must be a number from 0 to 5."),
+  cgpaAbove3: z.enum(["Yes", "No"]),
   graduationYear: z.string().max(4).optional().default(""),
   leadership: z.string().max(10).optional().default(""),
   leadershipDetail: z.string().max(1000).optional().default(""),
@@ -97,7 +91,7 @@ export async function POST(request: NextRequest) {
       email: sanitizeEmail(payload.email ?? ""),
       phone: sanitizePhoneNumber(payload.phone ?? ""),
       address: sanitizePlainText(payload.address ?? "", 200),
-      cgpa: sanitizePlainText(payload.cgpa ?? "", 8),
+      cgpaAbove3: sanitizePlainText(payload.cgpaAbove3 ?? "", 8),
       graduationYear: sanitizeNumericText(payload.graduationYear ?? "", 4),
       leadership: sanitizePlainText(payload.leadership ?? "", 10),
       leadershipDetail: sanitizeMultilineText(payload.leadershipDetail ?? "", 1000),
@@ -175,7 +169,7 @@ export async function POST(request: NextRequest) {
       email: parsed.data.email,
       phone: parsed.data.phone,
       address: parsed.data.address,
-      cgpa: parsed.data.cgpa,
+      cgpa: parsed.data.cgpaAbove3,
       graduationYear: parsed.data.graduationYear,
       leadership: parsed.data.leadership,
       leadershipDetail: parsed.data.leadershipDetail,
@@ -204,17 +198,16 @@ export async function POST(request: NextRequest) {
       console.warn(`GAS submit returned non-OK (${gasResponse.status}).`);
     }
 
-    // The form collects the actual CGPA (out of 5.00); store it and
-    // derive eligibility from it instead of a Yes/No answer.
-    const cgpaValue = Number.parseFloat(parsed.data.cgpa);
+    // The form asks only whether the CGPA is above 3.00 — the exact
+    // number is never collected. Store the Yes/No answer only.
     const { data: inserted, error } = await supabase.from("applications").insert([
       {
         applicant_name: parsed.data.fullName,
         matric_no: parsed.data.matricNumber,
         email: parsed.data.email,
         level: Number.parseInt(parsed.data.level, 10) || 0,
-        cgpa: cgpaValue,
-        cgpa_above_3: cgpaValue > 3,
+        cgpa: null,
+        cgpa_above_3: parsed.data.cgpaAbove3 === "Yes",
         phone: parsed.data.phone,
         gender: parsed.data.gender,
         address: parsed.data.address || null,

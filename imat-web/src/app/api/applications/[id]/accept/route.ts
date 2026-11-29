@@ -116,7 +116,7 @@ export async function POST(
 
     const { data: application, error: applicationError } = await admin
       .from("applications")
-      .select("id, applicant_name, email, matric_no, phone, level, cgpa, status")
+      .select("id, applicant_name, email, matric_no, phone, level, status")
       .eq("id", applicationId)
       .single();
 
@@ -140,7 +140,6 @@ export async function POST(
       matricNo: application.matric_no,
       phone: application.phone,
       level: application.level,
-      cgpa: application.cgpa,
     });
 
     if (!result.ok) {

@@ -43,9 +43,12 @@ export async function GET() {
     );
   }
 
+  // The exact CGPA is never collected (the form asks Yes/No only), so
+  // strip the legacy numeric column from every row — reviewers included.
   const applications = (data ?? []).map((row) => {
-    if (isReviewer) return row;
-    const { phone: _phone, referee_name: _refereeName, referee_email: _refereeEmail, ...rest } = row;
+    const { cgpa: _cgpa, ...withoutCgpa } = row;
+    if (isReviewer) return withoutCgpa;
+    const { phone: _phone, referee_name: _refereeName, referee_email: _refereeEmail, ...rest } = withoutCgpa;
     return rest;
   });
 

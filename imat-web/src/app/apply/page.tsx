@@ -175,7 +175,7 @@ export default function ApplyPage() {
       email: sanitizeEmail(getVal("email")),
       phone: sanitizePhoneNumber(getVal("phone")),
       address: sanitizePlainText(getVal("address"), 200),
-      cgpa: sanitizePlainText(getVal("cgpa"), 8),
+      cgpaAbove3: sanitizePlainText(getVal("cgpaAbove3"), 8),
       graduationYear: sanitizeNumericText(getVal("graduationYear"), 4),
       leadership: sanitizePlainText(getVal("leadership"), 10),
       // Only keep the detail text when the applicant actually answered
@@ -360,8 +360,11 @@ export default function ApplyPage() {
           <h2 className="rounded-lg border border-primary/25 bg-primary/10 px-4 py-2.5 text-base font-black uppercase tracking-wide text-primary mb-6">Section B: Academic Information</h2>
           <div className="space-y-6">
             <div>
-              <label htmlFor="apply-cgpa" className="block font-bold text-textDefault mb-2">Your CGPA (out of 5.00) <span className="text-danger">*</span></label>
-              <input id="apply-cgpa" name="cgpa" type="number" min="0" max="5" step="0.01" placeholder="e.g., 4.20" required className="field" />
+              <span className="block font-bold text-textDefault mb-2">Is your CGPA above 3.00? <span className="text-danger">*</span></span>
+              <div className="flex gap-6 mt-3 text-textDefault">
+                <label className="flex items-center gap-2 cursor-pointer"><input type="radio" name="cgpaAbove3" value="Yes" required className="w-4 h-4 cursor-pointer" /> Yes</label>
+                <label className="flex items-center gap-2 cursor-pointer"><input type="radio" name="cgpaAbove3" value="No" required className="w-4 h-4 cursor-pointer" /> No</label>
+              </div>
               <span className="text-xs text-text3 mt-1 block">You need a CGPA above 3.00 to be eligible.</span>
             </div>
             <div>

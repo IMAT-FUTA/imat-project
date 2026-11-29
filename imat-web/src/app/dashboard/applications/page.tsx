@@ -47,7 +47,6 @@ type Application = {
   matric_no: string | null;
   level: number | null;
   department: string | null;
-  cgpa: number | null;
   cgpa_above_3: boolean | null;
   phone: string | null;
   gender: string | null;
@@ -558,7 +557,7 @@ export default function ApplicationsPage() {
                               <div className="flex gap-2"><dt className="w-24 shrink-0 font-semibold text-text3">Matric no.</dt><dd className="text-textDefault">{app.matric_no}</dd></div>
                             )}
                             <div className="flex gap-2"><dt className="w-24 shrink-0 font-semibold text-text3">Level</dt><dd className="text-textDefault">{app.level ? `${app.level}L` : "—"}</dd></div>
-                            <div className="flex gap-2"><dt className="w-24 shrink-0 font-semibold text-text3">CGPA</dt><dd className="text-textDefault">{app.cgpa !== null && app.cgpa !== undefined ? app.cgpa.toFixed(2) : app.cgpa_above_3 === null || app.cgpa_above_3 === undefined ? "—" : app.cgpa_above_3 ? "Above 3.00" : "3.00 or below"}</dd></div>
+                            <div className="flex gap-2"><dt className="w-24 shrink-0 font-semibold text-text3">CGPA above 3.00</dt><dd className="text-textDefault">{app.cgpa_above_3 === null || app.cgpa_above_3 === undefined ? "—" : app.cgpa_above_3 ? "Yes" : "No"}</dd></div>
                             {app.gender && (
                               <div className="flex gap-2"><dt className="w-24 shrink-0 font-semibold text-text3">Gender</dt><dd className="text-textDefault">{app.gender}</dd></div>
                             )}
