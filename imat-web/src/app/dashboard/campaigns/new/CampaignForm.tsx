@@ -13,6 +13,7 @@ import ArticleBody from "@/components/news/ArticleBody";
 import Image from "next/image";
 import {
   Bold,
+  Clock,
   Eye,
   FileText,
   Globe,
@@ -35,6 +36,7 @@ import {
 } from "lucide-react";
 import { toast } from "react-hot-toast";
 import ConfirmDialog from "@/components/ui/ConfirmDialog";
+import { format } from "date-fns";
 
 const SAMPLE_OUTLINE = `## What happened
 
@@ -103,6 +105,17 @@ export default function CampaignForm({ userId, authorName, canPublish }: { userI
   const [formError, setFormError] = useState<string | null>(null);
   const [confirmCancel, setConfirmCancel] = useState(false);
 
+  // Scheduling (approvers only): instead of publishing now, the broadcast
+  // stays a draft with scheduled_at set and publishes itself at that time.
+  const [scheduleEnabled, setScheduleEnabled] = useState(false);
+  const [scheduleValue, setScheduleValue] = useState("");
+  const [scheduleMin, setScheduleMin] = useState("");
+  useEffect(() => {
+    // Earliest pickable time, in the browser's local timezone (the
+    // datetime-local input takes a local value, not UTC).
+    setScheduleMin(new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 16));
+  }, []);
+
   const bodyRef = useRef<HTMLTextAreaElement | null>(null);
   const inlineImageInputRef = useRef<HTMLInputElement | null>(null);
 
@@ -170,7 +183,7 @@ export default function CampaignForm({ userId, authorName, canPublish }: { userI
     }
   };
 
-  const save = async (mode: "draft" | "submit" | "publish") => {
+  const save = async (mode: "draft" | "submit" | "publish" | "schedule") => {
     const safeTitle = sanitizePlainText(title, 120);
     const safeTopic = ANNOUNCEMENT_TOPICS.includes(topic as (typeof ANNOUNCEMENT_TOPICS)[number]) ? topic : "General";
     const safeExcerpt = sanitizePlainText(excerpt, 200);
@@ -187,6 +200,23 @@ export default function CampaignForm({ userId, authorName, canPublish }: { userI
     if (videoInvalid) {
       toast.error("That video link is not a YouTube or Vimeo URL.");
       return;
+    }
+
+    // A scheduled broadcast must have a future time.
+    let scheduledIso: string | null = null;
+    if (mode === "schedule") {
+      if (!scheduleValue) {
+        setFormError("Pick a date and time to schedule this broadcast.");
+        toast.error("Pick a date and time first");
+        return;
+      }
+      const parsed = new Date(scheduleValue);
+      if (Number.isNaN(parsed.getTime()) || parsed.getTime() <= Date.now()) {
+        setFormError("The scheduled time must be in the future.");
+        toast.error("The scheduled time must be in the future");
+        return;
+      }
+      scheduledIso = parsed.toISOString();
     }
 
     setIsSubmitting(true);
@@ -208,6 +238,7 @@ export default function CampaignForm({ userId, authorName, canPublish }: { userI
         excerpt: safeExcerpt || null,
         status: mode === "publish" ? "published" : mode === "submit" ? "pending_approval" : "draft",
         published_at: mode === "publish" ? now : null,
+        scheduled_at: mode === "schedule" ? scheduledIso : null,
         submitted_by: mode === "submit" ? userId : null,
         image_url: safeCoverUrl || null,
         video_url: safeVideoUrl || null,
@@ -217,8 +248,36 @@ export default function CampaignForm({ userId, authorName, canPublish }: { userI
 
     if (error || !announcement) {
       console.error("Broadcast save failed.", error);
-      toast.error(mode === "draft" ? "Failed to save draft." : mode === "submit" ? "Failed to submit for approval." : "Failed to publish broadcast.");
+      toast.error(
+        mode === "draft"
+          ? "Failed to save draft."
+          : mode === "submit"
+            ? "Failed to submit for approval."
+            : mode === "schedule"
+              ? "Failed to schedule broadcast."
+              : "Failed to publish broadcast.",
+      );
       setIsSubmitting(false);
+      return;
+    }
+
+    if (mode === "schedule") {
+      await logActivityEvent(supabase, {
+        eventType: "announcement_scheduled",
+        entityType: "announcement",
+        entityId: announcement.id,
+        title: `Scheduled broadcast: ${safeTitle}`,
+        actorId: userId,
+        details: { visibility, topic: safeTopic, scheduled_at: scheduledIso },
+        isRelevant: true,
+      });
+      toast.success(
+        scheduledIso
+          ? `Broadcast scheduled for ${format(new Date(scheduledIso), "MMM d, yyyy h:mm a")}.`
+          : "Broadcast scheduled.",
+      );
+      router.push("/dashboard/news");
+      router.refresh();
       return;
     }
 
@@ -613,6 +672,40 @@ export default function CampaignForm({ userId, authorName, canPublish }: { userI
               </label>
             </div>
           </div>
+          {/* Publish timing — approvers only */}
+          {canPublish && (
+            <div className="space-y-3 rounded-xl border border-soft bg-bg p-4 sm:p-5">
+              <label className="flex cursor-pointer items-start gap-3">
+                <input
+                  type="checkbox"
+                  checked={scheduleEnabled}
+                  onChange={(e) => setScheduleEnabled(e.target.checked)}
+                  className="mt-1 h-4 w-4 accent-[#0f766e]"
+                />
+                <span>
+                  <span className="block font-semibold text-textDefault">Schedule for later</span>
+                  <span className="mt-0.5 block text-xs leading-relaxed text-text3">
+                    Instead of publishing now, the broadcast stays a draft and goes live by itself at the time you pick. You can still edit it or cancel the schedule from the news manager.
+                  </span>
+                </span>
+              </label>
+              {scheduleEnabled && (
+                <div>
+                  <label htmlFor="broadcast-schedule" className="mb-1.5 block text-xs font-mono uppercase tracking-wider text-text3">
+                    Publish at
+                  </label>
+                  <input
+                    id="broadcast-schedule"
+                    type="datetime-local"
+                    value={scheduleValue}
+                    min={scheduleMin}
+                    onChange={(e) => setScheduleValue(e.target.value)}
+                    className="field"
+                  />
+                </div>
+              )}
+            </div>
+          )}
         </div>
       )}
 
@@ -769,15 +862,28 @@ export default function CampaignForm({ userId, authorName, canPublish }: { userI
           onClose={() => setConfirmCancel(false)}
         />
         {canPublish ? (
-          <button
-            type="button"
-            onClick={() => void save("publish")}
-            disabled={busy}
-            className="btn btn-primary inline-flex items-center justify-center gap-2 px-8 py-3"
-          >
-            {busy ? <Loader2 size={18} className="animate-spin" /> : <Send size={18} />}
-            {isUploadingCover ? "Uploading image…" : isSubmitting ? "Publishing…" : "Publish Broadcast"}
-          </button>
+          <>
+            {scheduleEnabled && (
+              <button
+                type="button"
+                onClick={() => void save("schedule")}
+                disabled={busy}
+                className="btn btn-primary inline-flex items-center justify-center gap-2 px-8 py-3"
+              >
+                {busy ? <Loader2 size={18} className="animate-spin" /> : <Clock size={18} />}
+                {isUploadingCover ? "Uploading image…" : isSubmitting ? "Scheduling…" : "Schedule broadcast"}
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => void save("publish")}
+              disabled={busy}
+              className="btn btn-primary inline-flex items-center justify-center gap-2 px-8 py-3"
+            >
+              {busy ? <Loader2 size={18} className="animate-spin" /> : <Send size={18} />}
+              {isUploadingCover ? "Uploading image…" : isSubmitting ? "Publishing…" : "Publish Broadcast"}
+            </button>
+          </>
         ) : (
           <button
             type="button"
@@ -793,7 +899,7 @@ export default function CampaignForm({ userId, authorName, canPublish }: { userI
       <p className="flex items-start gap-2 text-xs text-text3">
         <FileText size={14} className="mt-0.5 shrink-0" />
         {canPublish
-          ? "Publishing notifies members in-app, sends the announcement email and posts to the newsroom. A draft stays private until you publish it from the news manager."
+          ? "Publishing notifies members in-app, sends the announcement email and posts to the newsroom. A draft stays private until you publish it from the news manager, and a scheduled broadcast publishes itself at the time you pick."
           : "Submitting sends your post to an owner or admin for approval — it only publishes once they approve it. A draft stays private until then."}
       </p>
     </div>

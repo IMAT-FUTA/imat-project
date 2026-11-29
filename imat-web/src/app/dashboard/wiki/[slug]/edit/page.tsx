@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
+import Link from "next/link";
 import { Loader2, Save, Trash2 } from "lucide-react";
 import { createSupabaseClient } from "@/lib/supabase/client";
 import { logActivityEvent } from "@/lib/activity/logEvent";
@@ -264,6 +265,9 @@ export default function EditWikiPage() {
       <div className="mb-8">
         <h1 className="text-2xl md:text-3xl font-bold text-textDefault mb-2">Edit Knowledge Page</h1>
         <p className="text-text2">Update runbooks, decisions, and implementation notes.</p>
+        <Link href={`/dashboard/wiki/${params.slug}#versions`} className="mt-2 inline-block text-sm font-semibold text-primary hover:underline">
+          View version history →
+        </Link>
         {pageStatus === "pending_approval" && !canApproveContent(role) && (
           <p className="mt-4 rounded-xl border border-soft bg-bg px-4 py-3 text-sm text-text2">
             Waiting for an owner or admin to review this page. Your edits here stay in the queue — they will not publish on save.

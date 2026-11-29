@@ -6,7 +6,7 @@ import { createSupabaseClient } from "@/lib/supabase/server";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 import { canApproveContent } from "@/lib/access";
 import { logActivityEvent } from "@/lib/activity/logEvent";
-import { notifyApproversOfSubmission } from "@/lib/announcements/notify";
+import { notifyApproversOfSubmission, runPublishSideEffects } from "@/lib/announcements/notify";
 import { approvePendingItem, rejectPendingItem, requireApprover } from "@/lib/approvals/decide";
 
 /**
@@ -115,6 +115,86 @@ export async function rejectAnnouncement(formData: FormData) {
 
   const { ok } = await rejectPendingItem("announcement", announcementId, user.id, reviewNote);
   if (!ok) redirect("/dashboard/news");
+
+  revalidatePath("/dashboard/news");
+  redirect("/dashboard/news");
+}
+
+/**
+ * Scheduled broadcasts (approvers only — only approvers can schedule).
+ *
+ * Publish now: publishes a scheduled draft immediately, keeping its
+ * visibility, and runs the full publish fan-out.
+ */
+export async function publishScheduledAnnouncementNow(formData: FormData) {
+  const { user } = await requireApprover();
+
+  const announcementId = String(formData.get("announcement_id") ?? "").trim();
+  if (!announcementId) redirect("/dashboard/news");
+
+  const admin = createSupabaseAdminClient();
+  const { data: row } = await admin
+    .from("announcements")
+    .select("id, title, status, scheduled_at, author_id")
+    .eq("id", announcementId)
+    .maybeSingle();
+  const announcement = row as { id: string; title: string; status: string | null; scheduled_at: string | null; author_id: string | null } | null;
+  if (!announcement || announcement.status !== "draft" || !announcement.scheduled_at) redirect("/dashboard/news");
+
+  const now = new Date().toISOString();
+  const { error } = await admin
+    .from("announcements")
+    .update({ status: "published", published_at: now, scheduled_at: null, reviewed_by: user.id, updated_at: now })
+    .eq("id", announcementId);
+  if (error) redirect("/dashboard/news");
+
+  await runPublishSideEffects(announcementId, user.id);
+
+  await logActivityEvent(admin, {
+    eventType: "announcement_published",
+    entityType: "announcement",
+    entityId: announcementId,
+    title: `Published scheduled broadcast early: ${announcement.title}`,
+    actorId: user.id,
+    details: { scheduled: true },
+    isRelevant: true,
+  });
+
+  revalidatePath("/dashboard/news");
+  redirect("/dashboard/news");
+}
+
+/** Cancel the schedule on a draft — it stays a draft, just unpublished. */
+export async function cancelScheduledBroadcast(formData: FormData) {
+  const { user } = await requireApprover();
+
+  const announcementId = String(formData.get("announcement_id") ?? "").trim();
+  if (!announcementId) redirect("/dashboard/news");
+
+  const admin = createSupabaseAdminClient();
+  const { data: row } = await admin
+    .from("announcements")
+    .select("id, title, status, scheduled_at")
+    .eq("id", announcementId)
+    .maybeSingle();
+  const announcement = row as { id: string; title: string; status: string | null; scheduled_at: string | null } | null;
+  if (!announcement || announcement.status !== "draft" || !announcement.scheduled_at) redirect("/dashboard/news");
+
+  const { error } = await admin
+    .from("announcements")
+    .update({ scheduled_at: null, updated_at: new Date().toISOString() })
+    .eq("id", announcementId);
+  if (error) redirect("/dashboard/news");
+
+  await logActivityEvent(admin, {
+    eventType: "announcement_schedule_cancelled",
+    entityType: "announcement",
+    entityId: announcementId,
+    title: `Cancelled scheduled broadcast: ${announcement.title}`,
+    actorId: user.id,
+    details: {},
+    isRelevant: true,
+  });
 
   revalidatePath("/dashboard/news");
   redirect("/dashboard/news");

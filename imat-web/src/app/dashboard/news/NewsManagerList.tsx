@@ -3,7 +3,7 @@
 import { useMemo, useState } from "react";
 import Link from "next/link";
 import Image from "next/image";
-import { ArrowRight, Calendar, Check, Edit3, ImageOff, Megaphone, Play, Search, Star, X } from "lucide-react";
+import { ArrowRight, Calendar, Check, Clock, Edit3, ImageOff, Megaphone, Play, Search, Star, X } from "lucide-react";
 import { format } from "date-fns";
 import { getAnnouncementHref } from "@/lib/news";
 import optimizeCloudinaryUrl from "@/lib/cloudinary";
@@ -27,6 +27,7 @@ type AnnouncementRow = {
   excerpt: string | null;
   status: "draft" | "pending_approval" | "published" | null;
   video_url: string | null;
+  scheduled_at: string | null;
   author_id: string | null;
   submitted_by: string | null;
   reviewed_by: string | null;
@@ -77,6 +78,8 @@ export default function NewsManagerList({
   deleteAnnouncement,
   approveAnnouncement,
   rejectAnnouncement,
+  publishScheduledAnnouncementNow,
+  cancelScheduledBroadcast,
 }: {
   items: AnnouncementRow[];
   isApprover: boolean;
@@ -88,6 +91,8 @@ export default function NewsManagerList({
   deleteAnnouncement: ServerAction;
   approveAnnouncement: ServerAction;
   rejectAnnouncement: ServerAction;
+  publishScheduledAnnouncementNow: ServerAction;
+  cancelScheduledBroadcast: ServerAction;
 }) {
   const [activeStatus, setActiveStatus] = useState("all");
   const [query, setQuery] = useState("");
@@ -109,9 +114,11 @@ export default function NewsManagerList({
       draft: 0,
       pending_approval: 0,
       published: 0,
+      scheduled: 0,
     };
     for (const item of searched) {
       if (item.status && counts[item.status] !== undefined) counts[item.status] += 1;
+      if (item.status === "draft" && item.scheduled_at) counts.scheduled += 1;
     }
     return counts;
   }, [searched]);
@@ -120,7 +127,9 @@ export default function NewsManagerList({
     () =>
       activeStatus === "all"
         ? searched
-        : searched.filter((item) => item.status === activeStatus),
+        : activeStatus === "scheduled"
+          ? searched.filter((item) => item.status === "draft" && item.scheduled_at)
+          : searched.filter((item) => item.status === activeStatus),
     [searched, activeStatus],
   );
 
@@ -146,6 +155,7 @@ export default function NewsManagerList({
           chips={[
             { id: "all", label: "All", count: statusCounts.all },
             { id: "draft", label: "Draft", count: statusCounts.draft },
+            { id: "scheduled", label: "Scheduled", count: statusCounts.scheduled },
             { id: "pending_approval", label: "Pending approval", count: statusCounts.pending_approval },
             { id: "published", label: "Published", count: statusCounts.published },
           ]}
@@ -213,6 +223,11 @@ export default function NewsManagerList({
                     {item.status === "draft" && (
                       <div className="inline-flex items-center gap-2 rounded-full border border-warning/40 bg-warning/10 px-2.5 py-1 text-[10px] font-mono uppercase tracking-wider text-warning">
                         Draft
+                      </div>
+                    )}
+                    {item.status === "draft" && item.scheduled_at && (
+                      <div className="inline-flex items-center gap-1 rounded-full border border-primary/40 bg-primary/10 px-2.5 py-1 text-[10px] font-mono uppercase tracking-wider text-primary">
+                        <Clock size={12} /> Scheduled · {format(new Date(item.scheduled_at), "MMM d, yyyy h:mm a")}
                       </div>
                     )}
                     {item.status === "pending_approval" && (
@@ -306,6 +321,28 @@ export default function NewsManagerList({
                 <p className="mt-4 rounded-xl border border-soft bg-bg px-4 py-3 text-sm text-text2">
                   Waiting for an owner or admin to review this. You can still edit it — it stays in the queue.
                 </p>
+              )}
+
+              {item.status === "draft" && item.scheduled_at && isApprover && (
+                <div className="mt-4 space-y-3 rounded-xl border border-primary/40 bg-primary/5 p-4">
+                  <p className="text-sm text-text2">
+                    Scheduled to publish on {format(new Date(item.scheduled_at), "MMMM d, yyyy 'at' h:mm a")} — it goes live by itself, with the usual member notifications and email.
+                  </p>
+                  <div className="flex flex-wrap gap-2">
+                    <form action={publishScheduledAnnouncementNow}>
+                      <input type="hidden" name="announcement_id" value={item.id} />
+                      <button type="submit" className="inline-flex items-center gap-2 rounded-lg bg-primary px-4 py-2 text-sm font-semibold text-white hover:brightness-110 transition-colors">
+                        <Check size={16} /> Publish now
+                      </button>
+                    </form>
+                    <form action={cancelScheduledBroadcast}>
+                      <input type="hidden" name="announcement_id" value={item.id} />
+                      <button type="submit" className="inline-flex items-center gap-2 rounded-lg border border-soft px-4 py-2 text-sm font-semibold text-text3 hover:border-text3 hover:text-textDefault transition-colors">
+                        <X size={16} /> Cancel schedule
+                      </button>
+                    </form>
+                  </div>
+                </div>
               )}
 
               {canManage && (

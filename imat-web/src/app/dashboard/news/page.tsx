@@ -6,7 +6,8 @@ import { createSupabaseClient } from "@/lib/supabase/server";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 import { canApproveContent, canEditContent, isMemberAuthor } from "@/lib/access";
 import { runPublishSideEffects } from "@/lib/announcements/notify";
-import { approveAnnouncement, rejectAnnouncement } from "./actions";
+import { publishDueBroadcasts } from "@/lib/announcements/scheduled";
+import { approveAnnouncement, cancelScheduledBroadcast, publishScheduledAnnouncementNow, rejectAnnouncement } from "./actions";
 import { Breadcrumbs } from "@/components/layout/Breadcrumbs";
 import NewsManagerList from "./NewsManagerList";
 import {
@@ -31,6 +32,7 @@ type AnnouncementRow = {
   excerpt: string | null;
   status: "draft" | "pending_approval" | "published" | null;
   video_url: string | null;
+  scheduled_at: string | null;
   author_id: string | null;
   submitted_by: string | null;
   reviewed_by: string | null;
@@ -89,14 +91,16 @@ async function toggleAnnouncementVisibility(formData: FormData) {
 
   // Flipping a draft (or a pending item, by an approver) to public IS
   // publishing it: it must leave draft/pending status and get a real publish
-  // date, or the newsroom would still hide it.
-  const updates: { visibility: string; updated_at: string; status?: string; published_at?: string; reviewed_by?: string } = {
+  // date, or the newsroom would still hide it. A schedule on the same draft
+  // is spent — clear it so the row never reads as scheduled again.
+  const updates: { visibility: string; updated_at: string; status?: string; published_at?: string; scheduled_at?: string | null; reviewed_by?: string } = {
     visibility,
     updated_at: new Date().toISOString(),
   };
   if (visibility === "public" && (isDraft || isPending)) {
     updates.status = "published";
     updates.published_at = new Date().toISOString();
+    updates.scheduled_at = null;
     updates.reviewed_by = user.id;
   }
 
@@ -237,6 +241,15 @@ export default async function DashboardNewsPage() {
   const isApprover = canApproveContent(profile?.role);
   const canManage = isApprover || canEditContent(profile?.role);
 
+  // Opportunistic scheduled-publish sweep: a broadcast whose time has
+  // arrived goes out when an admin opens the manager, even if the cron
+  // has not run (or is not configured yet). Idempotent and never throws.
+  try {
+    await publishDueBroadcasts();
+  } catch (error) {
+    console.warn("Scheduled publish sweep failed.", error);
+  }
+
   let pinningAvailable = true;
   const pinnedResult = await supabase
     .from("announcements")
@@ -311,6 +324,8 @@ export default async function DashboardNewsPage() {
         deleteAnnouncement={deleteAnnouncement}
         approveAnnouncement={approveAnnouncement}
         rejectAnnouncement={rejectAnnouncement}
+        publishScheduledAnnouncementNow={publishScheduledAnnouncementNow}
+        cancelScheduledBroadcast={cancelScheduledBroadcast}
       />
     </div>
   );

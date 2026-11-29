@@ -63,7 +63,6 @@ export default function NewAssessmentPage() {
       const { data } = await supabase
         .from("defects")
         .select("id, title, category, defect_type, status, campus_zone_id, campus_zones(name)")
-        .eq("category", category)
         .eq("campus_zone_id", campusZoneId)
         .neq("status", "resolved")
         .order("created_at", { ascending: false })

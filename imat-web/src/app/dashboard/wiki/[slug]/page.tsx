@@ -1,11 +1,13 @@
 import { createSupabaseClient } from "@/lib/supabase/server";
+import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 import { notFound } from "next/navigation";
 import Link from "next/link";
-import { BookOpen, User } from "lucide-react";
+import { BookOpen, History, RotateCcw, User } from "lucide-react";
 import { format } from "date-fns";
 import { Breadcrumbs } from "@/components/layout/Breadcrumbs";
 import { canApproveContent, canEditWiki } from "@/lib/access";
 import ArticleBody from "@/components/news/ArticleBody";
+import { restoreWikiVersion } from "../actions";
 
 export const dynamic = "force-dynamic";
 
@@ -82,6 +84,38 @@ export default async function WikiPageDetail({ params }: { params: Promise<{ slu
     .order("updated_at", { ascending: false })
     .limit(3);
   const relatedPages = (relatedData ?? []) as { id: string; title: string; slug: string }[];
+
+  // Version history: every content-changing edit snapshots the previous
+  // state (see the snapshot_wiki_version trigger). Read server-side after
+  // the page-visibility check above — versions never leave the server
+  // for someone who cannot view this page.
+  type WikiVersion = {
+    id: string;
+    title: string;
+    slug: string;
+    category: string;
+    edited_by: string | null;
+    created_at: string;
+  };
+  const admin = createSupabaseAdminClient();
+  const { data: versionRows } = await admin
+    .from("wiki_versions")
+    .select("id, title, slug, category, edited_by, created_at")
+    .eq("wiki_page_id", page.id)
+    .order("created_at", { ascending: false })
+    .limit(20);
+  const versions = (versionRows ?? []) as WikiVersion[];
+  const editorIds = Array.from(
+    new Set(versions.map((v) => v.edited_by).filter((id): id is string => Boolean(id))),
+  );
+  const editorNames: Record<string, string> = {};
+  if (editorIds.length > 0) {
+    const { data: editors } = await admin.from("users").select("id, full_name").in("id", editorIds);
+    for (const editor of (editors ?? []) as { id: string; full_name: string | null }[]) {
+      editorNames[editor.id] = editor.full_name ?? "Unknown editor";
+    }
+  }
+
   const isPageAuthor = user?.id != null && page.author_id === user.id;
   // Authors may open the editor for their own pages at any status — editing
   // a published page sends it back for approval (see the edit page).
@@ -139,6 +173,42 @@ export default async function WikiPageDetail({ params }: { params: Promise<{ slu
       </div>
 
       <div className="mt-8 flex flex-col gap-6">
+        <div id="versions">
+          <h2 className="mb-3 flex items-center gap-2 text-sm font-mono uppercase tracking-wider text-text3">
+            <History size={14} /> Version history
+          </h2>
+          {versions.length === 0 ? (
+            <p className="rounded-lg border border-soft bg-bg2 px-4 py-3 text-sm text-text3">
+              No earlier versions yet — the first one is saved automatically the next time this page is edited.
+            </p>
+          ) : (
+            <ul className="space-y-2">
+              {versions.map((version) => (
+                <li key={version.id} className="flex flex-wrap items-center gap-3 rounded-lg border border-soft bg-bg2 px-4 py-3">
+                  <div className="min-w-0 flex-1">
+                    <p className="text-sm font-semibold text-textDefault">{version.title}</p>
+                    <p className="text-xs text-text3">
+                      {format(new Date(version.created_at), "MMM d, yyyy h:mm a")}
+                      {version.edited_by ? ` · ${editorNames[version.edited_by] ?? "Unknown editor"}` : ""}
+                      {` · ${version.category}`}
+                    </p>
+                  </div>
+                  {canEdit && (
+                    <form action={restoreWikiVersion}>
+                      <input type="hidden" name="wiki_version_id" value={version.id} />
+                      <button type="submit" className="inline-flex items-center gap-1.5 rounded-lg border border-soft px-3 py-1.5 text-xs font-semibold text-textDefault hover:border-primary hover:text-primary transition-colors">
+                        <RotateCcw size={14} /> Restore
+                      </button>
+                    </form>
+                  )}
+                </li>
+              ))}
+            </ul>
+          )}
+          <p className="mt-2 text-xs text-text3">
+            Restoring a version saves it as the current page — the text it replaces stays in history, so a restore can itself be undone.
+          </p>
+        </div>
         {relatedPages.length > 0 && (
           <div>
             <h2 className="mb-3 text-sm font-mono uppercase tracking-wider text-text3">More in {page.category}</h2>

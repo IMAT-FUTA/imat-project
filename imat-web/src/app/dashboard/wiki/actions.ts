@@ -4,7 +4,7 @@ import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { createSupabaseClient } from "@/lib/supabase/server";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
-import { canApproveContent } from "@/lib/access";
+import { canApproveContent, canEditWiki } from "@/lib/access";
 import { logActivityEvent } from "@/lib/activity/logEvent";
 import { notifyApproversOfSubmission } from "@/lib/announcements/notify";
 import { approvePendingItem, rejectPendingItem, requireApprover } from "@/lib/approvals/decide";
@@ -103,4 +103,82 @@ export async function rejectWikiPage(formData: FormData) {
 
   revalidatePath("/dashboard/wiki");
   redirect("/dashboard/wiki");
+}
+
+/**
+ * Restore an earlier version of a wiki page.
+ *
+ * Restoring is itself an edit: the database trigger snapshots the text being
+ * replaced first, so a restore can itself be undone from history. Same
+ * status rule as editing — an author-only restore of a published page sends
+ * it back for approval; approvers and wiki editors keep the status.
+ */
+export async function restoreWikiVersion(formData: FormData) {
+  const supabase = await createSupabaseClient();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+  if (!user) redirect("/login");
+
+  const versionId = String(formData.get("wiki_version_id") ?? "").trim();
+  if (!versionId) redirect("/dashboard/wiki");
+
+  const admin = createSupabaseAdminClient();
+  const { data: versionRow } = await admin
+    .from("wiki_versions")
+    .select("id, wiki_page_id, title, slug, category, content_markdown, content_tiptap_json")
+    .eq("id", versionId)
+    .single();
+  const version = versionRow as {
+    id: string;
+    wiki_page_id: string;
+    title: string;
+    slug: string;
+    category: string;
+    content_markdown: string | null;
+    content_tiptap_json: unknown;
+  } | null;
+  if (!version) redirect("/dashboard/wiki");
+
+  const page = await loadWikiPage(version.wiki_page_id);
+  if (!page) redirect("/dashboard/wiki");
+
+  const { data: profile } = await supabase.from("users").select("role").eq("id", user.id).single();
+  const isAuthor = page.author_id === user.id;
+  const isApprover = canApproveContent(profile?.role);
+  const isEditor = canEditWiki(profile?.role);
+  if (!isAuthor && !isApprover && !isEditor) redirect("/dashboard");
+
+  const flipsToPending = isAuthor && !isApprover && !isEditor && page.status === "published";
+
+  const { error } = await admin
+    .from("wiki_pages")
+    .update({
+      title: version.title,
+      slug: version.slug,
+      category: version.category,
+      content_markdown: version.content_markdown,
+      content_tiptap_json: version.content_tiptap_json ?? {},
+      last_edited_by: user.id,
+      ...(flipsToPending ? { status: "pending_approval", submitted_by: user.id, review_note: null } : {}),
+    })
+    .eq("id", page.id);
+  if (error) redirect(`/dashboard/wiki/${page.slug ?? ""}`);
+
+  if (flipsToPending) {
+    await notifyApproversOfSubmission({ kind: "wiki", itemId: page.id, title: version.title, actorId: user.id });
+  }
+
+  await logActivityEvent(admin, {
+    eventType: "wiki_restored",
+    entityType: "wiki_page",
+    entityId: page.id,
+    title: flipsToPending ? `Restored wiki version and submitted for approval: ${version.title}` : `Restored wiki version: ${version.title}`,
+    actorId: user.id,
+    details: { slug: version.slug },
+    isRelevant: true,
+  });
+
+  revalidatePath("/dashboard/wiki");
+  redirect(`/dashboard/wiki/${version.slug}`);
 }

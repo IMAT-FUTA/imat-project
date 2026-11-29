@@ -77,7 +77,9 @@ export default function ReportPage() {
   // ID so the visitor can track it. It survives the form being cleared.
   const [submittedDefectId, setSubmittedDefectId] = useState<string | null>(null);
 
-  // Duplicate warning: similar open defects in the same category (+ zone).
+  // Duplicate warning: similar open defects in the same zone — same
+  // category matches on type or title; a similar title also matches
+  // across categories (see lib/defects/findSimilar.ts).
   const [similar, setSimilar] = useState<SimilarMatch[]>([]);
   const [similarDismissed, setSimilarDismissed] = useState(false);
 
@@ -92,7 +94,6 @@ export default function ReportPage() {
       let query = supabase
         .from("defects")
         .select("id, title, category, defect_type, status, campus_zone_id, campus_zones(name)")
-        .eq("category", draft.category)
         .neq("status", "resolved")
         .order("created_at", { ascending: false })
         .limit(10);
