@@ -4,8 +4,9 @@ import { useEffect, useMemo, useState } from "react";
 import Image from "next/image";
 import optimizeCloudinaryUrl from "@/lib/cloudinary";
 import { createSupabaseClient } from "@/lib/supabase/client";
-import { sortByRoleHierarchy, toRoleLabel } from "@/lib/roleHierarchy";
+import { sortByRoleHierarchy } from "@/lib/roleHierarchy";
 import { Breadcrumbs } from "@/components/layout/Breadcrumbs";
+import RoleBadge from "@/components/RoleBadge";
 import { GooeyInput } from "@/components/ui/gooey-input";
 
 type Member = {
@@ -111,9 +112,7 @@ export default function MembersPage() {
                   </div>
                   <div className="min-w-0">
                     <h2 className="text-lg font-black text-textDefault truncate" title={member.full_name}>{member.full_name}</h2>
-                    <p className="text-[11px] font-mono uppercase tracking-wider text-primary/90 truncate mt-1">
-                      {toRoleLabel(member.role)}
-                    </p>
+                    <RoleBadge role={member.role} className="mt-1" />
                   </div>
                 </div>
 

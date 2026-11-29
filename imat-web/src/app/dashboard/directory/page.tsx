@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { createSupabaseClient } from "@/lib/supabase/client";
-import { Mail, Shield, User, GraduationCap, Copy, CalendarDays, Phone } from "lucide-react";
+import { Mail, GraduationCap, Copy, CalendarDays, Phone } from "lucide-react";
 import Image from "next/image";
 import optimizeCloudinaryUrl from "@/lib/cloudinary";
 import { Breadcrumbs } from "@/components/layout/Breadcrumbs";
@@ -10,6 +10,7 @@ import { GooeyInput } from "@/components/ui/gooey-input";
 import { toast } from "react-hot-toast";
 import { toRoleLabel, canAssignRole, ROLE_PRIORITY, sortByRoleHierarchy } from "@/lib/roleHierarchy";
 import ConfirmDialog from "@/components/ui/ConfirmDialog";
+import RoleBadge from "@/components/RoleBadge";
 import FilterChips from "@/components/list/FilterChips";
 
 type Member = {
@@ -232,17 +233,7 @@ export default function MemberDirectoryPage() {
     }
   };
 
-  const getRoleBadge = (role: string) => {
-    if (role === 'owner' || role === 'admin' || role === 'president' || role === 'vice_president') {
-      return <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-danger/10 text-danger text-xs font-bold uppercase tracking-wider border border-danger/20"><Shield size={10}/> {toRoleLabel(role)}</span>;
-    }
-    if (role === 'technical_officer' || role === 'documentation_officer') {
-      return <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-primary/10 text-primary text-xs font-bold uppercase tracking-wider border border-primary/20"><User size={10}/> {toRoleLabel(role)}</span>;
-    }
-    return <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-bg3 text-text2 text-xs font-bold uppercase tracking-wider border border-soft">{toRoleLabel(role)}</span>;
-  };
-
-   return (
+  return (
      <div className="mx-auto max-w-6xl animate-in fade-in duration-500 px-4 py-6 sm:px-6">
 
        <Breadcrumbs className="mb-8" />
@@ -328,7 +319,7 @@ export default function MemberDirectoryPage() {
                       ) : null}
                     </h3>
                     <div className="flex flex-wrap items-center gap-2 mt-1">
-                      {getRoleBadge(member.role)}
+                      <RoleBadge role={member.role} />
                       {member.status !== "active" && (
                         <span className={`inline-flex items-center px-2.5 py-1 rounded text-xs font-bold uppercase tracking-wider border ${STATUS_STYLES[member.status] ?? "bg-bg3 text-text2 border-soft"}`}>
                           {STATUS_LABELS[member.status] ?? member.status}

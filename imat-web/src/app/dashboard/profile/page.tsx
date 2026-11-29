@@ -8,8 +8,8 @@ import { Loader2, Trash2, Upload, Edit2, Check, X } from "lucide-react";
 import { toast } from "react-hot-toast";
 import { Breadcrumbs } from "@/components/layout/Breadcrumbs";
 import { sanitizePlainText, sanitizeNumericText } from "@/lib/inputSanitizer";
-import { toRoleLabel } from "@/lib/roleHierarchy";
 import ConfirmDialog from "@/components/ui/ConfirmDialog";
+import RoleBadge from "@/components/RoleBadge";
 
 type ProfileRow = {
   id: string;
@@ -390,9 +390,7 @@ export default function DashboardProfilePage() {
               </div>
             )}
             <p className="text-sm text-text2 mt-2 break-all">{profile.email}</p>
-            <p className="mt-1 inline-flex rounded-full border border-soft bg-bg px-2.5 py-1 text-xs font-bold uppercase tracking-wider text-text3">
-              {toRoleLabel(profile.role)}
-            </p>
+            <RoleBadge role={profile.role} className="mt-1" />
             <p className="mt-1 text-xs text-text3">Your email cannot be changed here. <a href="/auth/forgot-password" className="font-semibold text-primary hover:underline">Change your password</a></p>
           </div>
         </div>
