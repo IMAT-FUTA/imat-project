@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
-import { MessageCircleQuestion, Send, X } from "lucide-react";
+import { MessageCircleQuestion, Send, Trash2, X } from "lucide-react";
 import {
   CHAT_FALLBACK_ANSWER,
   CHAT_GREETING_ANSWER,
@@ -25,9 +25,14 @@ type ChatMessage = {
  * Floating help bot. Rule-based answers only (see chatbotAnswers.tsx) — no
  * LLM, no network calls. The button is draggable (same pointer pattern as
  * the directions pill: a drag over 6px does not count as a tap, position is
- * clamped to the viewport). The panel is roomy — near full-width on phones,
- * 420px on desktop — and open/closed lives in component state only, so it
- * lasts the current visit and resets on a fresh load.
+ * clamped to the viewport). Its initial spot sits 88px from the bottom so it
+ * clears the fixed History button on /newsroom and /issues (whose top edge
+ * is ~70px up on desktop, ~54px on phones); the panel sits 24px above the
+ * button's top edge, the same gap as before the move. The panel is roomy —
+ * near full-width on phones, 420px on desktop — and open/closed lives in
+ * component state only, so it lasts the current visit and resets on a fresh
+ * load. The header has a clear control that resets the conversation to the
+ * greeting + suggestion chips.
  *
  * Mounted in SiteShell, so it is visible on public pages, portal routes and
  * the dashboard alike — members need directions to things too, and the
@@ -90,6 +95,12 @@ export function Chatbot() {
     setInput("");
   };
 
+  // Start afresh: back to the greeting + suggestion chips. State-only, so
+  // nothing is lost beyond this visit's chat — no confirm needed.
+  const clearChat = () => {
+    setMessages([{ id: idRef.current++, role: "bot", content: CHAT_GREETING_ANSWER }]);
+  };
+
   const onButtonDragStart = (event: React.PointerEvent) => {
     if (event.pointerType === "mouse" && event.button !== 0) return;
     const el = event.currentTarget as HTMLElement;
@@ -122,9 +133,13 @@ export function Chatbot() {
     setOpen((current) => !current);
   };
 
+  // Initial spot: 88px from the bottom clears the fixed History button on
+  // /newsroom and /issues (top edge ~70px up on desktop, ~54px on phones),
+  // leaving an 18px+ gap. A dragged position overrides this and is kept
+  // exactly where the user put it.
   const buttonStyle: React.CSSProperties = pos
     ? { left: pos.x, top: pos.y }
-    : { right: 16, bottom: 16 };
+    : { right: 16, bottom: 88 };
 
   return (
     <>
@@ -144,7 +159,7 @@ export function Chatbot() {
         <section
           role="dialog"
           aria-label="Ask IMAT — help chatbot"
-          className="fixed inset-x-3 bottom-24 z-[55] flex h-[min(560px,68vh)] flex-col overflow-hidden rounded-xl border border-soft bg-bg2 shadow-2xl shadow-black/40 sm:inset-x-auto sm:right-4 sm:w-[min(420px,calc(100vw-2rem))]"
+          className="fixed inset-x-3 bottom-[168px] z-[55] flex h-[min(560px,68vh)] flex-col overflow-hidden rounded-xl border border-soft bg-bg2 shadow-2xl shadow-black/40 sm:inset-x-auto sm:right-4 sm:w-[min(420px,calc(100vw-2rem))]"
         >
           <header className="flex shrink-0 items-center gap-2 border-b border-soft bg-surfaceStrong px-3 py-2.5">
             <span className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md bg-primary/15 text-primary">
@@ -156,6 +171,16 @@ export function Chatbot() {
                 Answers from this site — no guessing
               </span>
             </span>
+            <button
+              type="button"
+              onClick={clearChat}
+              disabled={messages.length <= 1}
+              aria-label="Clear chat"
+              title="Clear chat"
+              className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-md text-text2 transition-colors hover:bg-bg3 hover:text-textDefault disabled:cursor-default disabled:opacity-40 disabled:hover:bg-transparent disabled:hover:text-text2"
+            >
+              <Trash2 size={16} />
+            </button>
             <button
               type="button"
               onClick={() => setOpen(false)}
