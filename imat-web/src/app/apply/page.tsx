@@ -11,6 +11,8 @@ import { useTheme } from "@/components/ThemeProvider";
 import ConfirmDialog from "@/components/ui/ConfirmDialog";
 import { ROLE_DESCRIPTIONS } from "@/lib/roleHierarchy";
 import { TURNSTILE_DEV_BYPASS_TOKEN, isTurnstileDevBypassEnabled } from "@/lib/turnstile";
+import { createSupabaseClient } from "@/lib/supabase/client";
+import { FormSkeleton } from "@/components/ui/skeleton";
 
 const APPLY_DRAFT_STORAGE_KEY = "imat_apply_form_draft_v1";
 
@@ -134,6 +136,27 @@ export default function ApplyPage() {
   const [selectedLevel, setSelectedLevel] = useState("");
   const [hasLeadership, setHasLeadership] = useState("");
   const [selectedWorkingGroups, setSelectedWorkingGroups] = useState<string[]>([]);
+  // A signed-in member is already in — they get a "you're already a
+  // member" panel instead of a blank application form.
+  const [memberEmail, setMemberEmail] = useState<string | null>(null);
+  const [sessionChecked, setSessionChecked] = useState(false);
+
+  useEffect(() => {
+    let cancelled = false;
+    createSupabaseClient()
+      .auth.getSession()
+      .then(({ data }) => {
+        if (cancelled) return;
+        setMemberEmail(data.session?.user.email ?? null);
+        setSessionChecked(true);
+      })
+      .catch(() => {
+        if (!cancelled) setSessionChecked(true);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   // Group-filtered positions shown for the picked working groups.
   const shownGroupPositions = GROUP_POSITION_ORDER.filter((value) =>
@@ -313,6 +336,33 @@ export default function ApplyPage() {
       setIsSubmitting(false);
     }
   };
+
+   if (!sessionChecked) {
+     return <FormSkeleton />;
+   }
+
+   if (memberEmail) {
+     return (
+       <div className="mx-auto max-w-xl px-4 py-16 text-center sm:px-6 sm:py-20">
+         <CheckCircle2 size={64} className="text-success mx-auto mb-6" />
+         <h1 className="text-3xl font-black text-textDefault mb-4">You&apos;re already a member</h1>
+         <p className="text-text2 mb-4">
+           You&apos;re signed in as <span className="font-bold text-textDefault">{memberEmail}</span> — you don&apos;t need to apply again.
+         </p>
+         <p className="text-text2 mb-8 text-sm leading-relaxed">
+           Head to your dashboard to see your defects, reports and the rest of the portal.
+         </p>
+         <div className="flex flex-col items-center justify-center gap-3 sm:flex-row">
+           <Link href="/dashboard" className="px-8 py-4 bg-primary text-white font-bold rounded-lg hover:brightness-110 transition-colors">
+             Go to your dashboard
+           </Link>
+           <Link href="/" className="px-8 py-4 bg-bg3 text-textDefault font-bold rounded-lg hover:bg-bg2 transition-colors">
+             Back to the site
+           </Link>
+         </div>
+       </div>
+     );
+   }
 
    if (submitSuccess) {
      return (

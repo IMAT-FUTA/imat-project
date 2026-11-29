@@ -1,12 +1,14 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { Suspense, useEffect, useMemo, useState } from "react";
 import { Lock } from "lucide-react";
 import Link from "next/link";
+import { useSearchParams } from "next/navigation";
 import { createSupabaseClient } from "@/lib/supabase/client";
 import { toast } from "react-hot-toast";
 import { Breadcrumbs } from "@/components/layout/Breadcrumbs";
 import { PasswordField } from "@/components/PasswordField";
+import { AuthSkeleton } from "@/components/ui/skeleton";
 
 function hasSupabaseAuthCookie() {
   return /(?:^|;\s*)sb-[^=;]+-auth-token(?:\.\d+)?=/i.test(document.cookie);
@@ -44,12 +46,64 @@ async function waitForStoredSession(supabase: ReturnType<typeof createSupabaseCl
   return null;
 }
 
-export default function LoginPage() {
+/**
+ * The post-login destination, from ?next=. Only a same-site path is ever
+ * honoured: it must start with a single "/" (never "//", which would be
+ * an open redirect to another host) and must not be the login page
+ * itself (which would loop). Anything else falls back to the dashboard.
+ */
+function resolveNext(raw: string | null): string {
+  if (
+    !raw ||
+    !raw.startsWith("/") ||
+    raw.startsWith("//") ||
+    raw === "/login" ||
+    raw.startsWith("/login?") ||
+    raw.startsWith("/login#")
+  ) {
+    return "/dashboard";
+  }
+  return raw;
+}
+
+function LoginForm() {
+  const searchParams = useSearchParams();
+  // Where the user was going when the proxy sent them here (?next=) —
+  // after a successful sign-in they land back there, not on dashboard
+  // home. Defaults to /dashboard when no destination was preserved.
+  const next = resolveNext(searchParams.get("next"));
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [isLoading, setIsLoading] = useState(false);
   const [formError, setFormError] = useState("");
+  const [signedInEmail, setSignedInEmail] = useState<string | null>(null);
+  const [checkingSession, setCheckingSession] = useState(true);
   const supabase = useMemo(() => createSupabaseClient(), []);
+
+  // A member who is already signed in gets a "you're already signed in"
+  // panel instead of a blank sign-in form.
+  useEffect(() => {
+    let cancelled = false;
+    supabase.auth
+      .getSession()
+      .then(({ data }) => {
+        if (cancelled) return;
+        setSignedInEmail(data.session?.user.email ?? null);
+        setCheckingSession(false);
+      })
+      .catch(() => {
+        if (!cancelled) setCheckingSession(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [supabase]);
+
+  const handleSignOut = async () => {
+    await supabase.auth.signOut();
+    setSignedInEmail(null);
+    toast.success("Signed out.");
+  };
 
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -109,7 +163,8 @@ export default function LoginPage() {
       }
 
       toast.success("Login successful!");
-      window.location.assign("/dashboard");
+      // Back to where the user was going (or the dashboard by default).
+      window.location.assign(next);
     } catch (error) {
       console.error("Login failed.");
       // A failed login used to show only a transient toast (with the raw
@@ -137,63 +192,109 @@ export default function LoginPage() {
        </div>
 
       <div className="relative z-10 w-full max-w-md">
-        <div className="text-center mb-10">
-          <div className="inline-flex items-center justify-center w-16 h-16 rounded-full bg-primary/10 text-primary mb-6">
-            <Lock size={32} />
-          </div>
-          <h1 className="text-3xl font-black text-textDefault mb-2">Member Portal</h1>
-          <p className="text-text2">Sign in to access your member dashboard.</p>
-        </div>
-
-        <form onSubmit={handleLogin} className="glass-panel rounded-xl p-8 space-y-6">
-          {formError ? (
-            <p role="alert" className="rounded-lg border border-danger/30 bg-danger/10 px-3 py-2.5 text-sm text-danger">
-              {formError}
-            </p>
-          ) : null}
-          <div>
-            {/* Accounts are created from the email the member applied
-                with (a personal address) — not a school address. */}
-            <label htmlFor="login-email" className="block text-sm font-bold text-textDefault mb-2">Email Address</label>
-            <input
-              id="login-email"
-              type="email"
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
-              placeholder="The email address you applied with"
-              required
-              className="field"
-            />
-          </div>
-
-          <div>
-            <PasswordField
-              id="password"
-              label="Password"
-              value={password}
-              onChange={setPassword}
-              placeholder="••••••••"
-              required
-            />
-            <div className="mt-2 text-right">
-              <Link href="/auth/forgot-password" className="text-sm text-primary hover:underline">Forgot password?</Link>
+        {checkingSession ? (
+          <AuthSkeleton />
+        ) : signedInEmail ? (
+          <>
+            <div className="text-center mb-10">
+              <div className="inline-flex items-center justify-center w-16 h-16 rounded-full bg-primary/10 text-primary mb-6">
+                <Lock size={32} />
+              </div>
+              <h1 className="text-3xl font-black text-textDefault mb-2">You&apos;re already signed in</h1>
+              <p className="text-text2">
+                Signed in as <span className="font-bold text-textDefault">{signedInEmail}</span>.
+              </p>
             </div>
-          </div>
 
-          <button 
-            type="submit" 
-            disabled={isLoading} 
-            className="w-full py-4 bg-primary hover:brightness-110 text-white font-bold rounded-lg transition-colors flex items-center justify-center gap-2"
-          >
-            {isLoading ? <span className="animate-pulse">Authenticating...</span> : "Member Login"}
-          </button>
-        </form>
+            <div className="glass-panel rounded-xl p-8 space-y-4 text-center">
+              <Link
+                href={next}
+                className="block w-full py-4 bg-primary hover:brightness-110 text-white font-bold rounded-lg transition-colors"
+              >
+                {next === "/dashboard" ? "Go to dashboard" : "Continue"}
+              </Link>
+              <button
+                type="button"
+                onClick={handleSignOut}
+                className="w-full py-4 bg-bg3 hover:bg-bg2 text-textDefault font-bold rounded-lg transition-colors"
+              >
+                Sign out
+              </button>
+              <p className="text-sm text-text3">
+                Signed in with the wrong account? Sign out, then sign in again.
+              </p>
+            </div>
+          </>
+        ) : (
+          <>
+            <div className="text-center mb-10">
+              <div className="inline-flex items-center justify-center w-16 h-16 rounded-full bg-primary/10 text-primary mb-6">
+                <Lock size={32} />
+              </div>
+              <h1 className="text-3xl font-black text-textDefault mb-2">Member Portal</h1>
+              <p className="text-text2">Sign in to access your member dashboard.</p>
+            </div>
 
-        <div className="mt-8 space-y-2 text-center text-sm text-text3">
-          <p>Don&apos;t have an account? <Link href="/apply" className="text-primary hover:underline">Apply to join</Link></p>
-          <p>Accepted but never set a password? <Link href="/auth/resend-invite" className="text-primary hover:underline">Resend your invite link</Link></p>
-        </div>
+            <form onSubmit={handleLogin} className="glass-panel rounded-xl p-8 space-y-6">
+              {formError ? (
+                <p role="alert" className="rounded-lg border border-danger/30 bg-danger/10 px-3 py-2.5 text-sm text-danger">
+                  {formError}
+                </p>
+              ) : null}
+              <div>
+                {/* Accounts are created from the email the member applied
+                    with (a personal address) — not a school address. */}
+                <label htmlFor="login-email" className="block text-sm font-bold text-textDefault mb-2">Email Address</label>
+                <input
+                  id="login-email"
+                  type="email"
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                  placeholder="The email address you applied with"
+                  required
+                  className="field"
+                />
+              </div>
+
+              <div>
+                <PasswordField
+                  id="password"
+                  label="Password"
+                  value={password}
+                  onChange={setPassword}
+                  placeholder="••••••••"
+                  required
+                />
+                <div className="mt-2 text-right">
+                  <Link href="/auth/forgot-password" className="text-sm text-primary hover:underline">Forgot password?</Link>
+                </div>
+              </div>
+
+              <button
+                type="submit"
+                disabled={isLoading}
+                className="w-full py-4 bg-primary hover:brightness-110 text-white font-bold rounded-lg transition-colors flex items-center justify-center gap-2"
+              >
+                {isLoading ? <span className="animate-pulse">Authenticating...</span> : "Member Login"}
+              </button>
+            </form>
+
+            <div className="mt-8 space-y-2 text-center text-sm text-text3">
+              <p>Don&apos;t have an account? <Link href="/apply" className="text-primary hover:underline">Apply to join</Link></p>
+              <p>Accepted but never set a password? <Link href="/auth/resend-invite" className="text-primary hover:underline">Resend your invite link</Link></p>
+            </div>
+          </>
+        )}
       </div>
     </div>
+  );
+}
+
+export default function LoginPage() {
+  // useSearchParams() needs a Suspense boundary (Next.js App Router).
+  return (
+    <Suspense fallback={<AuthSkeleton />}>
+      <LoginForm />
+    </Suspense>
   );
 }

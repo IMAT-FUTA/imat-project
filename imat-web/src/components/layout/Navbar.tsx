@@ -40,13 +40,36 @@ export function Navbar() {
   }, [isOpen]);
 
   useEffect(() => {
+    const supabase = createSupabaseClient();
     const checkAuth = async () => {
-      const supabase = createSupabaseClient();
       const { data } = await supabase.auth.getSession();
-      if (data.session) setIsLoggedIn(true);
+      setIsLoggedIn(Boolean(data.session));
     };
     checkAuth();
+    // Stay in step with sign-in/sign-out without a full page reload
+    // (e.g. after signing out from the dashboard shell, the public
+    // navbar must stop offering member actions).
+    const { data: listener } = supabase.auth.onAuthStateChange((_event, session) => {
+      setIsLoggedIn(Boolean(session));
+    });
+    return () => {
+      listener.subscription.unsubscribe();
+    };
   }, []);
+
+  // Signed-in members are not strangers: the navbar offers "My
+  // dashboard" instead of "Apply to Join".
+  const applyAction = isLoggedIn ? (
+    <Link href="/dashboard" className="btn-primary btn-sm">
+      <Gauge size={15} />
+      My dashboard
+    </Link>
+  ) : (
+    <Link href="/apply" className="btn-outline btn-sm">
+      Apply to Join
+      <ArrowUpRight size={15} />
+    </Link>
+  );
 
   return (
     <>
@@ -101,12 +124,7 @@ export function Navbar() {
           </Link>
           <ThemeToggle compact />
 
-          {isLoggedIn ? (
-            <Link href="/dashboard" className="btn-primary btn-sm">
-              <Gauge size={15} />
-              Dashboard
-            </Link>
-          ) : (
+          {isLoggedIn ? null : (
             <Link href="/login" className="btn-ghost btn-sm">
               Login
             </Link>
@@ -117,10 +135,7 @@ export function Navbar() {
             Report Issue
           </Link>
 
-          <Link href="/apply" className="btn-outline btn-sm">
-            Apply to Join
-            <ArrowUpRight size={15} />
-          </Link>
+          {applyAction}
         </div>
 
         <div className="flex items-center justify-end gap-2 xl:hidden">
@@ -183,7 +198,7 @@ export function Navbar() {
                 <div className="mt-4 grid grid-cols-1 gap-2">
                   {isLoggedIn ? (
                     <Link href="/dashboard" className="btn-primary w-full py-3">
-                      Dashboard
+                      My dashboard
                     </Link>
                   ) : (
                     <Link href="/login" className="btn-outline w-full py-3">
@@ -195,9 +210,11 @@ export function Navbar() {
                     Report Issue
                   </Link>
 
-                  <Link href="/apply" className="btn-outline w-full py-3">
-                    Apply to Join
-                  </Link>
+                  {isLoggedIn ? null : (
+                    <Link href="/apply" className="btn-outline w-full py-3">
+                      Apply to Join
+                    </Link>
+                  )}
                 </div>
               </div>
             </motion.div>

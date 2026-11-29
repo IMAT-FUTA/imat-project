@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createSupabaseClient } from "@/lib/supabase/client";
 import { usePathname, useRouter } from "next/navigation";
 import Link from "next/link";
@@ -71,6 +71,14 @@ export default function DashboardShell({
   const pathname = usePathname();
   const mainRef = useRef<HTMLElement | null>(null);
 
+  // Send a signed-out member to /login with ?next= so they land back on
+  // the page they were trying to open after signing in, instead of
+  // always landing on dashboard home.
+  const redirectToLogin = useCallback(() => {
+    const destination = `${window.location.pathname}${window.location.search}`;
+    router.replace(`/login?next=${encodeURIComponent(destination)}`);
+  }, [router]);
+
   // On desktop the main column is its own scroll container (the window does
   // not scroll), so reset it to the top when navigating between dashboard pages.
   useEffect(() => {
@@ -97,7 +105,7 @@ export default function DashboardShell({
         : (await supabase.auth.getSession()).data.session;
       if (!session) {
         if (requireAuth && !cancelled) {
-          router.replace("/login");
+          redirectToLogin();
         }
         if (!cancelled) {
           setHasSession(false);
@@ -125,7 +133,7 @@ export default function DashboardShell({
           await supabase.auth.signOut();
           if (!cancelled) {
             if (requireAuth) {
-              router.replace("/login");
+              redirectToLogin();
             } else {
               // On a public page they simply become a visitor again.
               setHasSession(false);
@@ -161,7 +169,7 @@ export default function DashboardShell({
     return () => {
       cancelled = true;
     };
-  }, [router, supabase, requireAuth]);
+  }, [router, supabase, requireAuth, redirectToLogin]);
 
   // Pending-approval counts for approvers, plus the four "waiting on
   // you" queue counts. Refetched on navigation (the layout persists

@@ -27,7 +27,16 @@ export async function proxy(request: NextRequest) {
   }
 
   if (!hasSupabaseAuthCookie) {
-    const loginUrl = new URL('/login', request.url)
+    // Remember where the user was going: the login page sends them back
+    // there after sign-in instead of always dumping them on dashboard
+    // home. The destination is the app's own path, so echoing it back
+    // is safe — the login page still validates it (single leading "/",
+    // never "//" or "/login") before using it.
+    const loginUrl = new URL("/login", request.url);
+    loginUrl.searchParams.set(
+      "next",
+      `${request.nextUrl.pathname}${request.nextUrl.search}`
+    );
     return NextResponse.redirect(loginUrl)
   }
 
