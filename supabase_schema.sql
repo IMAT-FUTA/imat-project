@@ -46,6 +46,9 @@ CREATE TABLE IF NOT EXISTS users (
   role TEXT NOT NULL DEFAULT 'applicant' CHECK (role IN ('applicant', 'field_officer', 'documentation_officer', 'advocacy_officer', 'technical_officer', 'president', 'vice_president', 'faculty_advisor', 'works_dept', 'admin', 'owner')),
   status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'inactive', 'graduated')),
   notifications_enabled BOOLEAN NOT NULL DEFAULT false,
+  notify_news BOOLEAN NOT NULL DEFAULT true,
+  notify_defects BOOLEAN NOT NULL DEFAULT true,
+  notify_approvals BOOLEAN NOT NULL DEFAULT true,
   zone_id UUID REFERENCES campus_zones(id),
   joined_at TIMESTAMPTZ DEFAULT now(),
   created_at TIMESTAMPTZ DEFAULT now()
@@ -486,7 +489,7 @@ CREATE TABLE IF NOT EXISTS notifications (
   recipient_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
   created_by UUID REFERENCES users(id) ON DELETE SET NULL,
   announcement_id UUID REFERENCES announcements(id) ON DELETE CASCADE,
-  type TEXT NOT NULL CHECK (type IN ('news_update', 'system')),
+  type TEXT NOT NULL CHECK (type IN ('news_update', 'system', 'defect_update', 'approval')),
   title TEXT NOT NULL,
   body TEXT NOT NULL,
   href TEXT NOT NULL,

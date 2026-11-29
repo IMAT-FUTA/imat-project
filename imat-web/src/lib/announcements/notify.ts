@@ -3,6 +3,7 @@ import { getAnnouncementHref } from "@/lib/news";
 import { markdownToPlainText } from "@/lib/markdown";
 import { sendAnnouncementEmails } from "@/lib/announcementEmail";
 import { sendAnnouncementPushNotifications } from "@/lib/push/server";
+import { deliverNotification } from "@/lib/notifications/deliver";
 
 // Server-side notification delivery for announcements.
 //
@@ -62,7 +63,7 @@ async function approverIds(): Promise<string[]> {
   return (data ?? []).map((row) => row.id);
 }
 
-/** Notify all owner/admin users that an item is waiting for review. */
+/** Notify all owner/admin users that an item is waiting for review — in-app + email + push for approvers who want approval updates. */
 export async function notifyApproversOfSubmission(input: {
   kind: ApprovalKind;
   itemId: string;
@@ -70,18 +71,20 @@ export async function notifyApproversOfSubmission(input: {
   actorId: string;
 }): Promise<{ inserted: number; error: string | null }> {
   const recipients = await approverIds();
-  return notifyUsers({
+  const result = await deliverNotification({
     recipientIds: recipients.filter((id) => id !== input.actorId),
     actorId: input.actorId,
     type: "system",
+    event: "approvals",
     title: `Needs review: ${input.title}`,
     body: `A ${input.kind} item was submitted for approval. Review it in the ${input.kind === "announcement" ? "Newsroom Manager" : input.kind === "wiki" ? "Knowledge Base" : "Evidence Gallery"}.`,
     href: APPROVAL_QUEUE_HREF[input.kind],
-    announcementId: input.kind === "announcement" ? input.itemId : null,
+    tag: `approval-${input.kind}-${input.itemId}`,
   });
+  return { inserted: result.inserted, error: result.error };
 }
 
-/** Notify an item's author of an approve/reject decision. */
+/** Notify an item's author of an approve/reject decision — in-app + email + push when the author wants approval updates. */
 export async function notifyAuthorOfDecision(input: {
   kind: ApprovalKind;
   itemId: string;
@@ -95,17 +98,19 @@ export async function notifyAuthorOfDecision(input: {
     input.kind === "announcement"
       ? getAnnouncementHref(input.itemId)
       : APPROVAL_QUEUE_HREF[input.kind];
-  return notifyUsers({
+  const result = await deliverNotification({
     recipientIds: [input.authorId],
     actorId: input.actorId,
     type: "system",
+    event: "approvals",
     title: input.approved ? `Approved: ${input.title}` : `Returned for changes: ${input.title}`,
     body: input.approved
       ? `Your ${input.kind} item was approved and is now live.`
       : `Your ${input.kind} item was returned for changes.${input.reviewNote ? ` Note from the reviewer: ${input.reviewNote}` : ""}`,
     href,
-    announcementId: input.kind === "announcement" ? input.itemId : null,
+    tag: `approval-${input.kind}-${input.itemId}`,
   });
+  return { inserted: result.inserted, error: result.error };
 }
 
 type AnnouncementRow = {
@@ -140,7 +145,8 @@ export async function fanOutNewsNotifications(announcementId: string, actorId: s
     .from("users")
     .select("id")
     .eq("status", "active")
-    .eq("notifications_enabled", true);
+    .eq("notifications_enabled", true)
+    .eq("notify_news", true);
   if (row.visibility === "members_only") {
     recipientsQuery = recipientsQuery.neq("role", "applicant");
   }

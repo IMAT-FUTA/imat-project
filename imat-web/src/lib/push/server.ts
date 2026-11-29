@@ -27,14 +27,85 @@ type PushPayload = {
   title: string;
   body: string;
   href: string;
-  announcementId: string;
-  visibility: AnnouncementRow["visibility"];
+  tag?: string;
+  announcementId?: string | null;
+  visibility?: AnnouncementRow["visibility"];
 };
 
 type PushResult = {
   sent: number;
   pruned: number;
 };
+
+/** Shared send loop: deliver one payload to a set of subscriptions, pruning dead endpoints. */
+async function sendPushToSubscriptions(
+  supabase: ReturnType<typeof createSupabaseAdminClient>,
+  targets: PushSubscriptionRow[],
+  payload: PushPayload,
+): Promise<PushResult> {
+  let sent = 0;
+  let pruned = 0;
+
+  await Promise.allSettled(
+    targets.map(async (row) => {
+      try {
+        await webpush.sendNotification(row.subscription, JSON.stringify(payload));
+        sent += 1;
+      } catch (error) {
+        if (isSubscriptionExpiredError(error)) {
+          pruned += 1;
+          await supabase.from("push_subscriptions").delete().eq("id", row.id);
+          return;
+        }
+
+        throw error;
+      }
+    }),
+  );
+
+  return { sent, pruned };
+}
+
+/**
+ * Generic push delivery for defect updates and approval decisions/requests.
+ * Only subscriptions owned by the given users are targeted (anonymous
+ * browser-key subscriptions belong to the public news flow only). The
+ * caller is responsible for preference filtering — pass only users who
+ * want this event type. Never throws for a missing key: configureWebPush
+ * throws when VAPID is unconfigured, and callers log that plainly.
+ */
+export async function sendPushNotifications(input: {
+  title: string;
+  body: string;
+  href: string;
+  userIds: string[];
+  tag?: string;
+}): Promise<PushResult> {
+  configureWebPush();
+
+  if (input.userIds.length === 0) return { sent: 0, pruned: 0 };
+
+  const supabase = createSupabaseAdminClient();
+  const { data: subscriptions, error: subscriptionError } = await supabase
+    .from("push_subscriptions")
+    .select("id, user_id, subscription")
+    .eq("is_enabled", true)
+    .in("user_id", input.userIds);
+
+  if (subscriptionError) {
+    throw new Error("Unable to load push subscriptions.");
+  }
+
+  const targets = (subscriptions ?? []) as PushSubscriptionRow[];
+  if (targets.length === 0) return { sent: 0, pruned: 0 };
+
+  return sendPushToSubscriptions(supabase, targets, {
+    title: input.title,
+    body: sanitizeNotificationBody(input.body, input.title),
+    href: input.href,
+    tag: input.tag,
+  });
+}
 
 let pushConfigured = false;
 
@@ -89,7 +160,8 @@ export async function sendAnnouncementPushNotifications(announcementId: string):
     .from("users")
     .select("id, role")
     .eq("status", "active")
-    .eq("notifications_enabled", true);
+    .eq("notifications_enabled", true)
+    .eq("notify_news", true);
 
   if (userError) {
     throw new Error("Unable to load eligible notification recipients.");
@@ -130,25 +202,5 @@ export async function sendAnnouncementPushNotifications(announcementId: string):
     visibility: announcement.visibility,
   };
 
-  let sent = 0;
-  let pruned = 0;
-
-  await Promise.allSettled(
-    targets.map(async (row) => {
-      try {
-        await webpush.sendNotification(row.subscription, JSON.stringify(payload));
-        sent += 1;
-      } catch (error) {
-        if (isSubscriptionExpiredError(error)) {
-          pruned += 1;
-          await supabase.from("push_subscriptions").delete().eq("id", row.id);
-          return;
-        }
-
-        throw error;
-      }
-    })
-  );
-
-  return { sent, pruned };
+  return sendPushToSubscriptions(supabase, targets, payload);
 }

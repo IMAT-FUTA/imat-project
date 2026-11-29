@@ -173,6 +173,28 @@ ${buttonHtml("Read the full post", opts.url)}
   return { subject, html, text };
 }
 
+/**
+ * Generic notification email: one per in-app notification row for defect
+ * updates and approval decisions/requests (the announcement email has its
+ * own richer template). Same branded wrapper, same "do not reply" footer.
+ */
+export function notificationEmail(opts: {
+  title: string;
+  body: string;
+  url: string;
+}): EmailTemplate {
+  const subject = `IMAT: ${opts.title}`;
+  const html = wrapEmail(
+    opts.title,
+    `<p>${escapeHtml(opts.body)}</p>
+${buttonHtml("View in IMAT", opts.url)}
+<p style="color: #666; font-size: 13px;">If the button does not work, copy and paste this link into your browser:<br /><a href="${escapeHtml(opts.url)}">${escapeHtml(opts.url)}</a></p>
+<p style="color: #666; font-size: 13px;">You are getting this because alerts are on for this kind of update. Change what you are notified about in Profile Settings &gt; Notification preferences.</p>`
+  );
+  const text = `${opts.title}\n\n${opts.body}\n\nView in IMAT: ${opts.url}\n\nYou are getting this because alerts are on for this kind of update. Change what you are notified about in Profile Settings > Notification preferences.`;
+  return { subject, html, text };
+}
+
 export function applicationReceivedEmail(name: string): EmailTemplate {
   const subject = "IMAT application received";
   const html = wrapEmail(

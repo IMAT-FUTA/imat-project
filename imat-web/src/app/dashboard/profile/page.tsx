@@ -21,6 +21,24 @@ type ProfileRow = {
   status: string | null;
   joined_at: string | null;
   avatar_url: string | null;
+  notifications_enabled: boolean | null;
+  notify_news: boolean | null;
+  notify_defects: boolean | null;
+  notify_approvals: boolean | null;
+};
+
+type PrefsState = {
+  master: boolean;
+  news: boolean;
+  defects: boolean;
+  approvals: boolean;
+};
+
+const PREF_COLUMNS: Record<keyof PrefsState, "notifications_enabled" | "notify_news" | "notify_defects" | "notify_approvals"> = {
+  master: "notifications_enabled",
+  news: "notify_news",
+  defects: "notify_defects",
+  approvals: "notify_approvals",
 };
 
 export default function DashboardProfilePage() {
@@ -37,6 +55,8 @@ export default function DashboardProfilePage() {
   const [editedPhone, setEditedPhone] = useState("");
   const [confirmRemovePicture, setConfirmRemovePicture] = useState(false);
   const [fieldError, setFieldError] = useState<{ name?: string; level?: string; phone?: string }>({});
+  const [prefs, setPrefs] = useState<PrefsState>({ master: false, news: true, defects: true, approvals: true });
+  const [prefsSaving, setPrefsSaving] = useState<keyof PrefsState | null>(null);
 
   useEffect(() => {
     const loadProfile = async () => {
@@ -51,7 +71,7 @@ export default function DashboardProfilePage() {
 
       const { data, error } = await supabase
         .from("users")
-        .select("id, full_name, email, role, phone, level, status, joined_at, avatar_url")
+        .select("id, full_name, email, role, phone, level, status, joined_at, avatar_url, notifications_enabled, notify_news, notify_defects, notify_approvals")
         .eq("id", session.user.id)
         .single();
 
@@ -62,6 +82,12 @@ export default function DashboardProfilePage() {
         setEditedName(data.full_name || "");
         setEditedPhone(data.phone || "");
         setEditedLevel(data.level ? String(data.level) : "");
+        setPrefs({
+          master: Boolean(data.notifications_enabled),
+          news: data.notify_news ?? true,
+          defects: data.notify_defects ?? true,
+          approvals: data.notify_approvals ?? true,
+        });
       }
 
       setLoading(false);
@@ -218,6 +244,24 @@ export default function DashboardProfilePage() {
   const cancelEditPhone = () => {
     setEditedPhone(profile?.phone || "");
     setEditingPhone(false);
+  };
+
+  const savePref = async (key: keyof PrefsState, value: boolean) => {
+    if (!profile || prefsSaving) return;
+    const previous = prefs;
+    setPrefs({ ...prefs, [key]: value });
+    setPrefsSaving(key);
+    const { error } = await supabase
+      .from("users")
+      .update({ [PREF_COLUMNS[key]]: value })
+      .eq("id", profile.id);
+    if (error) {
+      setPrefs(previous);
+      toast.error("Could not save that preference.");
+    } else {
+      toast.success("Preference saved.");
+    }
+    setPrefsSaving(null);
   };
 
   const onChooseFile = async (event: ChangeEvent<HTMLInputElement>) => {
@@ -504,6 +548,98 @@ export default function DashboardProfilePage() {
           <div className="mt-4 text-xs text-text3 font-mono uppercase tracking-wider">Saving changes...</div>
         )}
       </div>
+
+      <div className="glass-panel mt-6 rounded-xl p-6 md:p-8">
+        <h2 className="text-lg font-bold text-textDefault">Notification preferences</h2>
+        <p className="mt-1 text-sm text-text2">
+          Choose which updates reach you by email, in-app alert and browser notification. Turning alerts off stops
+          everything; the choices below refine what you get while alerts are on.
+        </p>
+
+        <div className="mt-5 space-y-4">
+          <PrefToggleRow
+            label="Alerts on"
+            description="Master switch — email and in-app alerts for every kind of update below."
+            checked={prefs.master}
+            busy={prefsSaving === "master"}
+            onToggle={() => void savePref("master", !prefs.master)}
+          />
+          <div className={!prefs.master ? "pointer-events-none opacity-50" : undefined}>
+            <PrefToggleRow
+              label="News broadcasts"
+              description="New posts published on the Newsroom — convocation, campus news, maintenance updates."
+              checked={prefs.news}
+              busy={prefsSaving === "news"}
+              onToggle={() => void savePref("news", !prefs.news)}
+            />
+          </div>
+          <div className={!prefs.master ? "pointer-events-none opacity-50" : undefined}>
+            <PrefToggleRow
+              label="Defect status updates"
+              description="When a defect you reported, are assigned to, or oversee changes status or gets reassigned."
+              checked={prefs.defects}
+              busy={prefsSaving === "defects"}
+              onToggle={() => void savePref("defects", !prefs.defects)}
+            />
+          </div>
+          <div className={!prefs.master ? "pointer-events-none opacity-50" : undefined}>
+            <PrefToggleRow
+              label="Approval decisions &amp; requests"
+              description="When your news, wiki or evidence item is approved or returned, and when an item waits for your review."
+              checked={prefs.approvals}
+              busy={prefsSaving === "approvals"}
+              onToggle={() => void savePref("approvals", !prefs.approvals)}
+            />
+          </div>
+        </div>
+
+        {!prefs.master && (
+          <p className="mt-4 text-xs text-text3">Alerts are off — turn them on above to choose which updates you get.</p>
+        )}
+        <p className="mt-2 text-xs text-text3">
+          Browser pop-up notifications are switched on per device from the alerts button on the Newsroom page.
+        </p>
+      </div>
+    </div>
+  );
+}
+
+function PrefToggleRow({
+  label,
+  description,
+  checked,
+  busy,
+  onToggle,
+}: {
+  label: string;
+  description: string;
+  checked: boolean;
+  busy: boolean;
+  onToggle: () => void;
+}) {
+  return (
+    <div className="flex items-center justify-between gap-4 rounded-xl border border-soft bg-bg p-4">
+      <div className="min-w-0">
+        <p className="text-sm font-semibold text-textDefault">{label}</p>
+        <p className="mt-0.5 text-xs text-text2">{description}</p>
+      </div>
+      <button
+        type="button"
+        role="switch"
+        aria-checked={checked}
+        aria-label={label}
+        onClick={onToggle}
+        disabled={busy}
+        className={`relative h-6 w-11 shrink-0 rounded-full transition-colors disabled:opacity-50 ${
+          checked ? "bg-primary" : "bg-borderDark"
+        }`}
+      >
+        <span
+          className={`absolute top-0.5 h-5 w-5 rounded-full bg-white shadow transition-all ${
+            checked ? "left-[22px]" : "left-0.5"
+          }`}
+        />
+      </button>
     </div>
   );
 }

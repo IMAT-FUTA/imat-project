@@ -208,12 +208,16 @@ self.addEventListener("push", (event) => {
       const href = payload.href || "/newsroom";
       const body = payload.body || "";
       const announcementId = payload.announcementId || "news-update";
+      // Defect/approval pushes carry their own tag (e.g. defect-DEF-XXXX)
+      // so a status update replaces the previous one for that defect
+      // instead of replacing a news notification.
+      const tag = payload.tag || `news-${announcementId}`;
 
       await self.registration.showNotification(title, {
         body,
         icon: DEFAULT_PUSH_ICON,
         badge: DEFAULT_PUSH_ICON,
-        tag: `news-${announcementId}`,
+        tag,
         data: {
           href,
           announcementId,

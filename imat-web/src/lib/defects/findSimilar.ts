@@ -3,9 +3,13 @@
  * reporter is warned when an already-open defect looks like the same issue,
  * so the same collapsed drain is not reported five times.
  *
- * Matching is deliberately simple and transparent: same category + same zone
- * + (same defect type OR a similar title). Title similarity is word-overlap
- * (Jaccard) over normalised words, ignoring short filler words.
+ * Matching is deliberately simple and transparent. Within the same
+ * category and zone, a match needs the same defect type or a similar title.
+ * A similar title (word-overlap >= 0.25) ALSO matches across categories:
+ * a reporter who files "Cracked walkway slab near Academic Block" under
+ * Structures should still be warned about the identical open report under
+ * Walkways. Title similarity is word-overlap (Jaccard) over normalised
+ * words, ignoring short filler words.
  */
 
 export type SimilarCandidate = {
@@ -46,11 +50,13 @@ export function titleSimilarity(a: string, b: string): number {
 export type SimilarMatch = SimilarCandidate & { score: number };
 
 /**
- * Rank open defects against a draft report. Only defects in the same
- * category and zone are considered; a match needs the same defect type or
- * a title score of at least 0.25. Returns at most `limit` matches, best
- * first. The zone is optional on the public form — without a zone, matches
- * on category + type/title only.
+ * Rank open defects against a draft report. Same-category defects in the
+ * same zone match on the same defect type or a title score of at least
+ * 0.25; a title score of at least 0.25 also matches across categories, so
+ * an exact-title duplicate filed under the wrong category still warns.
+ * The zone is optional on the public form — without a zone, matches on
+ * category + type/title only. Returns at most `limit` matches, best
+ * first.
  */
 export function findSimilarDefects(
   draft: { title: string; category: string; defect_type: string; campus_zone_id: string | null },
@@ -60,12 +66,18 @@ export function findSimilarDefects(
   const scored: SimilarMatch[] = [];
   for (const d of open) {
     if (d.status === "resolved") continue;
-    if (d.category !== draft.category) continue;
     if (draft.campus_zone_id && d.campus_zone_id && d.campus_zone_id !== draft.campus_zone_id) continue;
     const score = titleSimilarity(draft.title, d.title);
     const sameType = Boolean(draft.defect_type) && d.defect_type === draft.defect_type;
-    if (!sameType && score < 0.25) continue;
-    scored.push({ ...d, score: sameType ? Math.max(score, 0.5) : score });
+    if (d.category === draft.category) {
+      if (!sameType && score < 0.25) continue;
+      scored.push({ ...d, score: sameType ? Math.max(score, 0.5) : score });
+    } else {
+      // Cross-category: only a similar title counts — a matching defect
+      // type in another category is not the same issue.
+      if (score < 0.25) continue;
+      scored.push({ ...d, score });
+    }
   }
   scored.sort((a, b) => b.score - a.score);
   return scored.slice(0, limit);

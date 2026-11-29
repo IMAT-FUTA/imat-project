@@ -22,6 +22,7 @@ type RecipientRow = {
   email: string | null;
   status: string | null;
   notifications_enabled: boolean | null;
+  notify_news: boolean | null;
 };
 
 type NotificationRow = {
@@ -76,7 +77,7 @@ export async function sendAnnouncementEmails(announcementId: string): Promise<An
 
     const { data: rows, error: rowsError } = await supabase
       .from("notifications")
-      .select("id, type, recipient:users!notifications_recipient_id_fkey(email, status, notifications_enabled)")
+      .select("id, type, recipient:users!notifications_recipient_id_fkey(email, status, notifications_enabled, notify_news)")
       .eq("announcement_id", announcementId)
       .is("email_sent_at", null);
 
@@ -93,7 +94,12 @@ export async function sendAnnouncementEmails(announcementId: string): Promise<An
       }
 
       const recipient = normalizeJoined(row.recipient);
-      if (!recipient?.email || recipient.status !== "active" || recipient.notifications_enabled !== true) {
+      if (
+        !recipient?.email ||
+        recipient.status !== "active" ||
+        recipient.notifications_enabled !== true ||
+        recipient.notify_news !== true
+      ) {
         counts.skipped += 1;
         continue;
       }

@@ -16,6 +16,8 @@ import {
 } from "@/lib/access";
 import { DEFECT_STATUSES, DEFECT_TYPES } from "@/lib/defectOptions";
 import { sanitizeMultilineText, sanitizeNumericText, sanitizePlainText } from "@/lib/inputSanitizer";
+import { deliverNotification } from "@/lib/notifications/deliver";
+import { STATUS_LABEL } from "@/lib/defects";
 
 /**
  * Defect lifecycle mutations — the single enforcement point for status
@@ -56,6 +58,49 @@ function revalidateDefect(defectId: string) {
 
 const OFFICER_ROLES = ["field_officer", "technical_officer", "works_dept", "admin", "owner"];
 
+/**
+ * Notify the people who care about a defect — the reporter (when a member),
+ * the assigned officer, and owner/admin — on status changes and
+ * reassignments only (never on edits or photo adds). Delivery respects
+ * each recipient's defect-update preference and never throws, so a
+ * notification failure can never fail the lifecycle action itself.
+ */
+async function notifyDefectWatchers(input: {
+  defectId: string;
+  actorId: string;
+  title: string;
+  body: string;
+}): Promise<void> {
+  const admin = createSupabaseAdminClient();
+  const { data: defect } = await admin
+    .from("defects")
+    .select("reported_by, assigned_to")
+    .eq("id", input.defectId)
+    .maybeSingle();
+  const { data: approvers } = await admin
+    .from("users")
+    .select("id")
+    .eq("status", "active")
+    .in("role", ["owner", "admin"]);
+
+  const recipientIds = [
+    defect?.reported_by ?? null,
+    defect?.assigned_to ?? null,
+    ...(approvers ?? []).map((row) => row.id),
+  ].filter((id): id is string => Boolean(id));
+
+  await deliverNotification({
+    recipientIds,
+    actorId: input.actorId,
+    type: "defect_update",
+    event: "defects",
+    title: input.title,
+    body: input.body,
+    href: `/dashboard/defects/${input.defectId}`,
+    tag: `defect-${input.defectId}`,
+  });
+}
+
 export async function updateDefectStatus(
   defectId: string,
   newStatus: string,
@@ -78,7 +123,7 @@ export async function updateDefectStatus(
   const admin = createSupabaseAdminClient();
   const { data: defect } = await admin
     .from("defects")
-    .select("id, status")
+    .select("id, title, status")
     .eq("id", defectId)
     .maybeSingle();
   if (!defect) return { ok: false, error: "Defect not found." };
@@ -113,6 +158,15 @@ export async function updateDefectStatus(
     isRelevant: true,
   });
 
+  const statusLabel = STATUS_LABEL[newStatus] ?? newStatus.replace(/_/g, " ");
+  const oldLabel = STATUS_LABEL[defect.status] ?? defect.status.replace(/_/g, " ");
+  await notifyDefectWatchers({
+    defectId,
+    actorId: actor.id,
+    title: `Defect ${defectId} is now ${statusLabel}`,
+    body: `${defect.title} — status changed from ${oldLabel} to ${statusLabel}. Note: ${cleanNote}`,
+  });
+
   revalidateDefect(defectId);
   return { ok: true };
 }
@@ -139,7 +193,7 @@ export async function reassignDefect(defectId: string, assigneeId: string): Prom
 
   const { data: defect } = await admin
     .from("defects")
-    .select("id, status, assigned_to, assignee:users!defects_assigned_to_fkey(full_name)")
+    .select("id, title, status, assigned_to, assignee:users!defects_assigned_to_fkey(full_name)")
     .eq("id", defectId)
     .maybeSingle();
   if (!defect) return { ok: false, error: "Defect not found." };
@@ -171,6 +225,13 @@ export async function reassignDefect(defectId: string, assigneeId: string): Prom
     actorId: actor.id,
     details: { previousAssignee: previousName, newAssignee: target.full_name },
     isRelevant: true,
+  });
+
+  await notifyDefectWatchers({
+    defectId,
+    actorId: actor.id,
+    title: `Defect ${defectId} assigned to ${target.full_name}`,
+    body: `${defect.title} — reassigned from ${previousName} to ${target.full_name}.`,
   });
 
   revalidateDefect(defectId);
