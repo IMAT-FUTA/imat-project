@@ -34,6 +34,8 @@ export function Breadcrumbs({ items, className }: BreadcrumbsProps) {
       profile: "Profile",
       activity: "Activity",
       directory: "Directory",
+      intake: "Intake Cycles",
+      zones: "Campus Zones",
       new: "New",
       edit: "Edit",
     };

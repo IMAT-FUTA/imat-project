@@ -4,7 +4,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { createSupabaseClient } from "@/lib/supabase/client";
 import { usePathname, useRouter } from "next/navigation";
 import Link from "next/link";
-import { LayoutDashboard, Users, Map, BookOpen, LogOut, Loader2, FileText, BarChart2, Megaphone, Activity, Menu, X, User, Share2, ClipboardList, Mail, Clock, UserPlus, ClipboardCheck } from "lucide-react";
+import { LayoutDashboard, Users, Map, MapPin, BookOpen, LogOut, Loader2, FileText, BarChart2, Megaphone, Activity, Menu, X, User, Share2, ClipboardList, Mail, Clock, UserPlus, ClipboardCheck, CalendarDays } from "lucide-react";
 import Image from "next/image";
 import optimizeCloudinaryUrl from "@/lib/cloudinary";
 import { toast } from "react-hot-toast";
@@ -72,6 +72,26 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
           router.replace("/login");
         }
         return;
+      }
+
+      // A member deactivated or graduated while signed in must be signed
+      // out here too — otherwise the profile lookup below finds no row
+      // (RLS only exposes active members) and the dev fallback would
+      // wrongly treat them as an admin.
+      try {
+        const statusRes = await fetch("/api/auth/member-status");
+        const statusPayload = await statusRes.json().catch(() => ({}));
+        if (
+          statusRes.ok &&
+          (statusPayload.status === "inactive" || statusPayload.status === "graduated")
+        ) {
+          await supabase.auth.signOut();
+          if (!cancelled) router.replace("/login");
+          return;
+        }
+      } catch {
+        // A failed status check must not lock anyone out — the login
+        // page already enforces the block on sign-in.
       }
 
       // Fetch member profile details using the auth ID
@@ -170,6 +190,8 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
     { href: "/dashboard/directory", label: "Member Directory", icon: Users, classes: "text-slate-300 hover:bg-white/5 hover:text-white" },
     { href: "/dashboard/contact-messages", label: "Contact Inbox", icon: Mail, classes: "text-slate-300 hover:bg-white/5 hover:text-white" },
     { href: "/dashboard/applications", label: "Applications", icon: ClipboardList, classes: "text-slate-300 hover:bg-white/5 hover:text-white" },
+    ...(["owner", "admin"].includes(profile?.role || "") ? [{ href: "/dashboard/intake", label: "Intake Cycles", icon: CalendarDays, classes: "text-slate-300 hover:bg-white/5 hover:text-white" }] : []),
+    ...(["owner", "admin"].includes(profile?.role || "") ? [{ href: "/dashboard/zones", label: "Campus Zones", icon: MapPin, classes: "text-slate-300 hover:bg-white/5 hover:text-white" }] : []),
     ...(["owner", "admin"].includes(profile?.role || "") ? [{ href: "/dashboard/invite", label: "Invite Member", icon: UserPlus, classes: "text-slate-300 hover:bg-white/5 hover:text-white" }] : []),
     ...(["owner", "admin"].includes(profile?.role || "") ? [{ href: "/dashboard/email-logs", label: "Mail Log", icon: Mail, classes: "text-slate-300 hover:bg-white/5 hover:text-white" }] : []),
     { href: "/dashboard/profile", label: "My Profile", icon: User, classes: "text-slate-300 hover:bg-white/5 hover:text-white" },

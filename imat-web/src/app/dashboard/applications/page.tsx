@@ -4,7 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import { createSupabaseClient } from "@/lib/supabase/client";
 import { toast } from "react-hot-toast";
 import { Breadcrumbs } from "@/components/layout/Breadcrumbs";
-import { CheckCircle2, ChevronDown, Download, Eye, Search, XCircle } from "lucide-react";
+import { CheckCircle2, ChevronDown, Clock, Download, Eye, Search, XCircle } from "lucide-react";
 import { ROLE_LABELS } from "@/lib/roleHierarchy";
 import FilterChips from "@/components/list/FilterChips";
 import EmptyState from "@/components/ui/EmptyState";
@@ -84,7 +84,7 @@ export default function ApplicationsPage() {
   const [query, setQuery] = useState("");
   const [sortMode, setSortMode] = useState<"pending-first" | "newest" | "oldest">("pending-first");
   const [roleDefaultNote, setRoleDefaultNote] = useState<string | null>(null);
-  const [confirmDecision, setConfirmDecision] = useState<"accept" | "reject" | null>(null);
+  const [confirmDecision, setConfirmDecision] = useState<"accept" | "reject" | "waitlist" | null>(null);
 
   const supabase = useMemo(() => createSupabaseClient(), []);
 
@@ -248,7 +248,7 @@ export default function ApplicationsPage() {
     setReviewingId(app.id);
   };
 
-  const handleDecision = async (app: Application, decision: "accept" | "reject") => {
+  const handleDecision = async (app: Application, decision: "accept" | "reject" | "waitlist") => {
     if (decision === "accept" && !selectedRole) {
       toast.error("Choose a role for this applicant first.");
       return;
@@ -256,6 +256,28 @@ export default function ApplicationsPage() {
 
     setSubmitting(true);
     try {
+      if (decision === "waitlist") {
+        const res = await fetch(`/api/applications/${app.id}/waitlist`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ notes: notes.trim() }),
+        });
+        const payload = await res.json().catch(() => ({}));
+
+        if (!res.ok) {
+          throw new Error(payload.error || "Could not waitlist this application.");
+        }
+
+        toast.success(`${app.applicant_name} was waitlisted. They can still be accepted or rejected later.`);
+        setApplications((current) =>
+          current.map((item) =>
+            item.id === app.id ? { ...item, status: "waitlisted" } : item
+          )
+        );
+        setReviewingId(null);
+        return;
+      }
+
       const body =
         decision === "accept"
           ? { role: selectedRole, notes: notes.trim() }
@@ -693,6 +715,14 @@ export default function ApplicationsPage() {
                             <button
                               type="button"
                               disabled={submitting}
+                              onClick={() => setConfirmDecision("waitlist")}
+                              className="flex items-center gap-2 rounded-lg bg-accent px-4 py-2 text-sm font-bold text-white transition-colors hover:opacity-90 disabled:opacity-50"
+                            >
+                              <Clock size={16} /> Waitlist
+                            </button>
+                            <button
+                              type="button"
+                              disabled={submitting}
                               onClick={() => setConfirmDecision("reject")}
                               className="flex items-center gap-2 rounded-lg bg-danger px-4 py-2 text-sm font-bold text-white transition-colors hover:opacity-90 disabled:opacity-50"
                             >
@@ -712,13 +742,27 @@ export default function ApplicationsPage() {
 
                       <ConfirmDialog
                         open={confirmDecision !== null}
-                        title={confirmDecision === "accept" ? `Accept ${app.applicant_name}?` : `Reject ${app.applicant_name}?`}
+                        title={
+                          confirmDecision === "accept"
+                            ? `Accept ${app.applicant_name}?`
+                            : confirmDecision === "waitlist"
+                              ? `Waitlist ${app.applicant_name}?`
+                              : `Reject ${app.applicant_name}?`
+                        }
                         description={
                           confirmDecision === "accept"
                             ? `${app.applicant_name} will be accepted as ${ROLE_LABELS_WITH_OWNER[selectedRole] ?? selectedRole} and sent an invite link to set their password.`
-                            : `${app.applicant_name} will be rejected${notes.trim() ? " with your note" : ""}. This cannot be undone from this page.`
+                            : confirmDecision === "waitlist"
+                              ? `${app.applicant_name} will be waitlisted${notes.trim() ? " with your note" : ""}. They can still be accepted or rejected later, and no email is sent now.`
+                              : `${app.applicant_name} will be rejected${notes.trim() ? " with your note" : ""}. This cannot be undone from this page.`
                         }
-                        confirmLabel={confirmDecision === "accept" ? "Yes, accept" : "Yes, reject"}
+                        confirmLabel={
+                          confirmDecision === "accept"
+                            ? "Yes, accept"
+                            : confirmDecision === "waitlist"
+                              ? "Yes, waitlist"
+                              : "Yes, reject"
+                        }
                         busy={submitting}
                         onConfirm={() => {
                           const decision = confirmDecision;

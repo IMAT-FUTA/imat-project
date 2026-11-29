@@ -10,16 +10,30 @@ import { GooeyInput } from "@/components/ui/gooey-input";
 import { toast } from "react-hot-toast";
 import { toRoleLabel, canAssignRole, ROLE_PRIORITY, sortByRoleHierarchy } from "@/lib/roleHierarchy";
 import ConfirmDialog from "@/components/ui/ConfirmDialog";
+import FilterChips from "@/components/list/FilterChips";
 
 type Member = {
   id: string;
   full_name: string;
   email: string;
   role: string;
+  status: string;
   level: number;
   phone: string | null;
   joined_at: string;
   avatar_url: string | null;
+};
+
+const STATUS_STYLES: Record<string, string> = {
+  active: "bg-success/10 text-success border-success/20",
+  inactive: "bg-bg3 text-text2 border-soft",
+  graduated: "bg-primary/10 text-primary border-primary/20",
+};
+
+const STATUS_LABELS: Record<string, string> = {
+  active: "Active",
+  inactive: "Deactivated",
+  graduated: "Graduated",
 };
 
 // Display order for the role-change picker.
@@ -45,6 +59,10 @@ export default function MemberDirectoryPage() {
   const [roleDrafts, setRoleDrafts] = useState<Record<string, string>>({});
   const [savingRoleId, setSavingRoleId] = useState<string | null>(null);
   const [confirmRoleMember, setConfirmRoleMember] = useState<Member | null>(null);
+  // Owners/admins see every status; everyone else only ever sees active.
+  const [activeStatus, setActiveStatus] = useState("all");
+  const [confirmStatusChange, setConfirmStatusChange] = useState<{ member: Member; next: string } | null>(null);
+  const [savingStatusId, setSavingStatusId] = useState<string | null>(null);
 
   useEffect(() => {
     const fetchMembers = async () => {
@@ -53,6 +71,7 @@ export default function MemberDirectoryPage() {
       const {
         data: { session },
       } = await supabase.auth.getSession();
+      let role: string | null = null;
       if (session) {
         setCallerId(session.user.id);
         const { data: profile } = await supabase
@@ -60,7 +79,25 @@ export default function MemberDirectoryPage() {
           .select("role")
           .eq("id", session.user.id)
           .single();
-        if (profile) setCallerRole(profile.role);
+        if (profile) {
+          role = profile.role;
+          setCallerRole(profile.role);
+        }
+      }
+
+      // Owners/admins list every member in every status through the API
+      // (the users RLS policy only ever exposes active rows to the
+      // browser client). Everyone else keeps the active-only query.
+      if (role === "owner" || role === "admin") {
+        const res = await fetch("/api/members");
+        const payload = await res.json().catch(() => ({}));
+        if (res.ok && payload.members) {
+          setMembers(sortByRoleHierarchy(payload.members as Member[]));
+        } else {
+          toast.error(payload.error || "Could not load members.");
+        }
+        setLoading(false);
+        return;
       }
 
       // Because we are logged in, RLS allows us to fetch active 'users'
@@ -81,13 +118,27 @@ export default function MemberDirectoryPage() {
 
   const filteredMembers = members.filter(m => {
     const q = search.toLowerCase();
-    return (
+    const matchesSearch =
       m.full_name.toLowerCase().includes(q) ||
       m.email.toLowerCase().includes(q) ||
       m.role.toLowerCase().includes(q) ||
-      toRoleLabel(m.role).toLowerCase().includes(q)
-    );
+      toRoleLabel(m.role).toLowerCase().includes(q);
+    const matchesStatus = activeStatus === "all" || m.status === activeStatus;
+    return matchesSearch && matchesStatus;
   });
+
+  const statusCounts = useMemo(() => {
+    const counts: Record<string, number> = {
+      all: members.length,
+      active: 0,
+      inactive: 0,
+      graduated: 0,
+    };
+    for (const m of members) {
+      if (counts[m.status] !== undefined) counts[m.status] += 1;
+    }
+    return counts;
+  }, [members]);
 
   // Grouped by role (owners first), so the ordering is explained.
   const groupedMembers = useMemo(() => {
@@ -151,6 +202,36 @@ export default function MemberDirectoryPage() {
     }
   };
 
+  const handleStatusChange = async (member: Member, nextStatus: string) => {
+    setSavingStatusId(member.id);
+    try {
+      const res = await fetch(`/api/members/${member.id}/status`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ status: nextStatus }),
+      });
+      const payload = await res.json().catch(() => ({}));
+
+      if (!res.ok) {
+        throw new Error(payload.error || "Could not update this member's status.");
+      }
+
+      const label = STATUS_LABELS[nextStatus] ?? nextStatus;
+      toast.success(
+        nextStatus === "active"
+          ? `${member.full_name} is active again.`
+          : `${member.full_name} is now ${label.toLowerCase()}.`
+      );
+      setMembers((current) =>
+        current.map((item) => (item.id === member.id ? { ...item, status: nextStatus } : item))
+      );
+    } catch (error) {
+      toast.error((error as Error).message || "Something went wrong. Please try again.");
+    } finally {
+      setSavingStatusId(null);
+    }
+  };
+
   const getRoleBadge = (role: string) => {
     if (role === 'owner' || role === 'admin' || role === 'president' || role === 'vice_president') {
       return <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-danger/10 text-danger text-xs font-bold uppercase tracking-wider border border-danger/20"><Shield size={10}/> {toRoleLabel(role)}</span>;
@@ -170,9 +251,25 @@ export default function MemberDirectoryPage() {
         <h1 className="text-2xl md:text-3xl font-bold text-textDefault mb-2">Member Directory</h1>
         <p className="text-text2">Connect with active IMAT personnel and officers.</p>
         <p className="mt-1 text-sm text-text3">
-          {loading ? "Loading…" : search ? `${filteredMembers.length} of ${members.length} members` : `${members.length} member${members.length === 1 ? "" : "s"}`}
+          {loading ? "Loading…" : search || activeStatus !== "all" ? `${filteredMembers.length} of ${members.length} members` : `${members.length} member${members.length === 1 ? "" : "s"}`}
         </p>
       </div>
+
+      {canManageRoles && (
+        <div className="mb-4">
+          <FilterChips
+            chips={[
+              { id: "all", label: "All", count: statusCounts.all },
+              { id: "active", label: "Active", count: statusCounts.active },
+              { id: "inactive", label: "Deactivated", count: statusCounts.inactive },
+              { id: "graduated", label: "Graduated", count: statusCounts.graduated },
+            ]}
+            activeId={activeStatus}
+            onChange={setActiveStatus}
+            ariaLabel="Filter members by status"
+          />
+        </div>
+      )}
 
       <div className="mb-8">
          <GooeyInput
@@ -230,8 +327,13 @@ export default function MemberDirectoryPage() {
                         <span className="ml-2 rounded bg-primary/10 px-2 py-0.5 align-middle text-[10px] font-bold uppercase tracking-wider text-primary">You</span>
                       ) : null}
                     </h3>
-                    <div className="flex items-center gap-2 mt-1">
+                    <div className="flex flex-wrap items-center gap-2 mt-1">
                       {getRoleBadge(member.role)}
+                      {member.status !== "active" && (
+                        <span className={`inline-flex items-center px-2.5 py-1 rounded text-xs font-bold uppercase tracking-wider border ${STATUS_STYLES[member.status] ?? "bg-bg3 text-text2 border-soft"}`}>
+                          {STATUS_LABELS[member.status] ?? member.status}
+                        </span>
+                      )}
                     </div>
                   </div>
                   <div className="w-10 h-10 shrink-0 rounded-full text-primary flex items-center justify-center font-bold text-lg font-mono uppercase border border-primary/20 overflow-hidden bg-primary/10">
@@ -324,6 +426,52 @@ export default function MemberDirectoryPage() {
                        Last owner — assign another owner before changing this role.
                      </p>
                    )}
+                   {callerId !== member.id && (
+                     <div className="mt-3">
+                       <p className="mb-2 text-xs font-bold uppercase tracking-wider text-text3">
+                         Member status
+                       </p>
+                       <div className="flex flex-wrap gap-2">
+                         {member.status === "active" && (
+                           <>
+                             <button
+                               type="button"
+                               disabled={savingStatusId === member.id}
+                               onClick={() => setConfirmStatusChange({ member, next: "inactive" })}
+                               className="rounded-lg border border-warning/40 bg-warning/10 px-3 py-1.5 text-xs font-bold text-warning transition-colors hover:bg-warning/15 disabled:opacity-50"
+                             >
+                               Deactivate
+                             </button>
+                             <button
+                               type="button"
+                               disabled={savingStatusId === member.id}
+                               onClick={() => setConfirmStatusChange({ member, next: "graduated" })}
+                               className="rounded-lg border border-primary/40 bg-primary/10 px-3 py-1.5 text-xs font-bold text-primary transition-colors hover:bg-primary/15 disabled:opacity-50"
+                             >
+                               Mark graduated
+                             </button>
+                           </>
+                         )}
+                         {member.status !== "active" && (
+                           <button
+                             type="button"
+                             disabled={savingStatusId === member.id}
+                             onClick={() => setConfirmStatusChange({ member, next: "active" })}
+                             className="rounded-lg border border-success/40 bg-success/10 px-3 py-1.5 text-xs font-bold text-success transition-colors hover:bg-success/15 disabled:opacity-50"
+                           >
+                             {savingStatusId === member.id ? "Saving..." : "Reactivate"}
+                           </button>
+                         )}
+                       </div>
+                       {member.status !== "active" && (
+                         <p className="mt-2 text-xs text-text3">
+                           {member.status === "inactive"
+                             ? "Deactivated members cannot sign in and are not counted as active members."
+                             : "Graduated members keep their record but cannot sign in."}
+                         </p>
+                       )}
+                     </div>
+                   )}
                  </div>
                )}
             </div>
@@ -350,6 +498,42 @@ export default function MemberDirectoryPage() {
           if (member) void handleRoleSave(member);
         }}
         onClose={() => setConfirmRoleMember(null)}
+      />
+
+      <ConfirmDialog
+        open={confirmStatusChange !== null}
+        title={
+          confirmStatusChange
+            ? confirmStatusChange.next === "active"
+              ? `Reactivate ${confirmStatusChange.member.full_name}?`
+              : confirmStatusChange.next === "graduated"
+                ? `Mark ${confirmStatusChange.member.full_name} as graduated?`
+                : `Deactivate ${confirmStatusChange.member.full_name}?`
+            : "Change member status?"
+        }
+        description={
+          confirmStatusChange
+            ? confirmStatusChange.next === "active"
+              ? `${confirmStatusChange.member.full_name} will be able to sign in again and will count as an active member.`
+              : confirmStatusChange.next === "graduated"
+                ? `${confirmStatusChange.member.full_name} will no longer be able to sign in. Their record is kept for the school's history, and you can reactivate them later if needed.`
+                : `${confirmStatusChange.member.full_name} will no longer be able to sign in and will drop out of the active member count. You can reactivate them later if needed.`
+            : ""
+        }
+        confirmLabel={
+          confirmStatusChange?.next === "active"
+            ? "Yes, reactivate"
+            : confirmStatusChange?.next === "graduated"
+              ? "Yes, mark graduated"
+              : "Yes, deactivate"
+        }
+        busy={confirmStatusChange !== null && savingStatusId === confirmStatusChange.member.id}
+        onConfirm={() => {
+          const change = confirmStatusChange;
+          setConfirmStatusChange(null);
+          if (change) void handleStatusChange(change.member, change.next);
+        }}
+        onClose={() => setConfirmStatusChange(null)}
       />
 
     </div>
