@@ -303,10 +303,13 @@ CREATE TABLE IF NOT EXISTS reports (
   period_end DATE NOT NULL,
   authored_by UUID REFERENCES users(id),
   approved_by UUID REFERENCES users(id),
-  status TEXT DEFAULT 'draft' CHECK (status IN ('draft', 'review', 'approved', 'published')),
+  status TEXT DEFAULT 'draft' CHECK (status IN ('draft', 'review', 'approved', 'published', 'pending_approval')),
   pdf_url TEXT,
   defects_included JSONB DEFAULT '[]'::jsonb,
   summary_stats JSONB DEFAULT '{}'::jsonb,
+  reviewed_by UUID REFERENCES users(id),
+  review_note TEXT,
+  updated_at TIMESTAMPTZ DEFAULT now(),
   created_at TIMESTAMPTZ DEFAULT now()
 );
 

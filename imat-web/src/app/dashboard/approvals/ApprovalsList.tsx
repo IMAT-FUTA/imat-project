@@ -40,6 +40,8 @@ export type QueueItem = {
   beforeCaption?: string | null;
   afterCaption?: string | null;
   defect?: { id: string; title: string } | null;
+  // Report: period + included-defect count, shown in the expanded row.
+  reportMeta?: { periodStart: string; periodEnd: string; defectCount: number } | null;
 };
 
 type TypeFilter = "all" | ApprovalKind;
@@ -49,18 +51,21 @@ const TYPE_FILTERS: Array<{ id: TypeFilter; label: string }> = [
   { id: "announcement", label: "Broadcast" },
   { id: "wiki", label: "Wiki" },
   { id: "evidence", label: "Evidence" },
+  { id: "report", label: "Report" },
 ];
 
 const KIND_BADGE_CLASS: Record<ApprovalKind, string> = {
   announcement: "border-primary/40 bg-primary/10 text-primary",
   wiki: "border-accent/40 bg-accent/10 text-accent",
   evidence: "border-warning/40 bg-warning/10 text-warning",
+  report: "border-success/40 bg-success/10 text-success",
 };
 
 const KIND_LABEL: Record<ApprovalKind, string> = {
   announcement: "Broadcast",
   wiki: "Wiki",
   evidence: "Evidence",
+  report: "Report",
 };
 
 function cloudinaryUrl(url: string | null | undefined, width: number): string | null {
@@ -120,6 +125,32 @@ function ExpandedContent({ item }: { item: QueueItem }) {
         ) : (
           <p className="text-sm italic text-text3">This page does not yet have content.</p>
         )}
+      </div>
+    );
+  }
+
+  if (item.kind === "report") {
+    const meta = item.reportMeta;
+    return (
+      <div className="space-y-3">
+        {item.excerpt ? <p className="text-sm leading-relaxed text-textDefault">{item.excerpt}</p> : null}
+        {meta ? (
+          <dl className="space-y-1 text-sm text-text2">
+            <div className="flex gap-2">
+              <dt className="w-24 shrink-0 font-semibold text-text3">Period</dt>
+              <dd>{meta.periodStart} – {meta.periodEnd}</dd>
+            </div>
+            <div className="flex gap-2">
+              <dt className="w-24 shrink-0 font-semibold text-text3">Defects</dt>
+              <dd>{meta.defectCount} included in this report</dd>
+            </div>
+          </dl>
+        ) : null}
+        <p>
+          <Link href={item.managerHref} className="text-sm font-semibold text-accent hover:text-accent2">
+            Open the full report to check the PDF before deciding →
+          </Link>
+        </p>
       </div>
     );
   }
@@ -225,7 +256,7 @@ export default function ApprovalsList({
   }, [items, query]);
 
   const counts = useMemo(() => {
-    const result: Record<TypeFilter, number> = { all: searched.length, announcement: 0, wiki: 0, evidence: 0 };
+    const result: Record<TypeFilter, number> = { all: searched.length, announcement: 0, wiki: 0, evidence: 0, report: 0 };
     for (const item of searched) {
       result[item.kind] += 1;
     }
@@ -385,7 +416,11 @@ export default function ApprovalsList({
                       <span className="mt-0.5 block text-xs text-text3">
                         {item.authorName} ·{" "}
                         {formatDistanceToNow(new Date(item.updatedAt), { addSuffix: true })} ·{" "}
-                        {item.kind === "announcement" ? `Topic: ${item.detail}` : `Category: ${item.detail}`}
+                        {item.kind === "announcement"
+                          ? `Topic: ${item.detail}`
+                          : item.kind === "report"
+                            ? `Period: ${item.detail}`
+                            : `Category: ${item.detail}`}
                       </span>
                     </span>
                     <ChevronDown

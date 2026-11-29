@@ -21,11 +21,12 @@ const MANAGER_PATH: Record<ApprovalKind, string> = {
   announcement: "/dashboard/news",
   wiki: "/dashboard/wiki",
   evidence: "/dashboard/evidence",
+  report: "/dashboard/reports",
 };
 
 function parseKind(value: FormDataEntryValue | null): ApprovalKind | null {
   const kind = String(value ?? "").trim();
-  if (kind === "announcement" || kind === "wiki" || kind === "evidence") return kind;
+  if (kind === "announcement" || kind === "wiki" || kind === "evidence" || kind === "report") return kind;
   return null;
 }
 

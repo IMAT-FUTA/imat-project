@@ -95,7 +95,8 @@ export default function ReportsMasterlist() {
           chips={[
             { id: "all", label: "All", count: reports.length },
             { id: "published", label: "Published", count: reports.filter((r) => r.status === "published").length },
-            { id: "draft", label: "Draft", count: reports.filter((r) => r.status !== "published").length },
+            { id: "pending", label: "Pending approval", count: reports.filter((r) => r.status === "pending_approval").length },
+            { id: "draft", label: "Draft", count: reports.filter((r) => r.status !== "published" && r.status !== "pending_approval").length },
           ]}
           activeId={activeStatus}
           onChange={setActiveStatus}
@@ -116,7 +117,9 @@ export default function ReportsMasterlist() {
       {(() => {
         const q = query.trim().toLowerCase();
         const filtered = reports.filter((r) => {
-          if (activeStatus !== "all" && (activeStatus === "published" ? r.status !== "published" : r.status === "published")) return false;
+          if (activeStatus === "published" && r.status !== "published") return false;
+          if (activeStatus === "pending" && r.status !== "pending_approval") return false;
+          if (activeStatus === "draft" && (r.status === "published" || r.status === "pending_approval")) return false;
           if (!q) return true;
           return r.title.toLowerCase().includes(q) || (r.authored_by?.full_name ?? "").toLowerCase().includes(q);
         });
@@ -157,6 +160,8 @@ export default function ReportsMasterlist() {
                   <td className="p-4">
                      {report.status === 'published' ? (
                        <span className="bg-success/20 text-success border border-success/30 px-2 py-0.5 rounded font-bold font-mono text-xs">PUBLISHED</span>
+                     ) : report.status === 'pending_approval' ? (
+                       <span className="bg-accent/10 text-accent border border-accent/30 px-2 py-0.5 rounded font-bold font-mono text-xs">PENDING APPROVAL</span>
                      ) : (
                        <span className="bg-warningDim text-warning border border-warning/30 px-2 py-0.5 rounded font-bold font-mono text-xs">DRAFT</span>
                      )}
@@ -184,6 +189,8 @@ export default function ReportsMasterlist() {
               </h2>
               {report.status === "published" ? (
                 <span className="bg-success/20 text-success border border-success/30 px-2 py-0.5 rounded font-bold font-mono text-xs">PUBLISHED</span>
+              ) : report.status === "pending_approval" ? (
+                <span className="bg-accent/10 text-accent border border-accent/30 px-2 py-0.5 rounded font-bold font-mono text-xs">PENDING APPROVAL</span>
               ) : (
                 <span className="bg-warningDim text-warning border border-warning/30 px-2 py-0.5 rounded font-bold font-mono text-xs">DRAFT</span>
               )}

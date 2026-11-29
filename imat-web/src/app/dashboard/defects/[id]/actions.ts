@@ -167,6 +167,30 @@ export async function updateDefectStatus(
     body: `${defect.title} — status changed from ${oldLabel} to ${statusLabel}. Note: ${cleanNote}`,
   });
 
+  // Escalation goes to the Works Department, not just the watchers: every
+  // active works_dept member gets the in-app + email + push delivery
+  // (per-event preferences applied inside deliverNotification, actor excluded).
+  if (newStatus === "escalated") {
+    const { data: worksMembers } = await admin
+      .from("users")
+      .select("id")
+      .eq("role", "works_dept")
+      .eq("status", "active");
+    const worksIds = (worksMembers ?? []).map((member) => member.id);
+    if (worksIds.length > 0) {
+      await deliverNotification({
+        recipientIds: worksIds,
+        actorId: actor.id,
+        type: "defect_update",
+        event: "defects",
+        title: `Defect ${defectId} escalated to Works`,
+        body: `${defect.title} — escalated by ${actor.fullName}. Note: ${cleanNote}`,
+        href: `/dashboard/defects/${defectId}`,
+        tag: `defect-${defectId}-escalated`,
+      });
+    }
+  }
+
   revalidateDefect(defectId);
   return { ok: true };
 }

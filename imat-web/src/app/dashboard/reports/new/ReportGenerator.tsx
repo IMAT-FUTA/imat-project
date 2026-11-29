@@ -177,7 +177,7 @@ export default function ReportGenerator() {
     return null;
   };
 
-  const saveReportToDatabase = async (status: "draft" | "published") => {
+  const saveReportToDatabase = async (status: "draft" | "pending_approval") => {
     const problem = validate();
     if (problem) {
       setFormError(problem);
@@ -210,11 +210,24 @@ export default function ReportGenerator() {
       toast.error("Failed to save report to database.");
       console.error("Report generation failed.");
     } else {
+      if (status === "pending_approval") {
+        // Tell the approvers (server-side delivery — client inserts are RLS-blocked).
+        try {
+          await fetch("/api/approvals/notify", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ kind: "report", id: insertedReport?.id, mode: "submitted" }),
+          });
+        } catch (notifyError) {
+          console.warn("Approval notification failed.", notifyError);
+        }
+      }
+
       await logActivityEvent(supabase, {
-        eventType: status === "published" ? "report_published" : "report_created",
+        eventType: status === "pending_approval" ? "report_submitted" : "report_created",
         entityType: "report",
         entityId: insertedReport?.id ?? null,
-        title: `${status === "published" ? "Published" : "Saved draft"} report: ${effectiveTitle}`,
+        title: `${status === "pending_approval" ? "Submitted report for approval" : "Saved draft"} report: ${effectiveTitle}`,
         actorId: userId,
         details: {
           periodStart,
@@ -224,7 +237,11 @@ export default function ReportGenerator() {
         isRelevant: true,
       });
 
-      toast.success(status === "published" ? "Report published to the masterlist." : "Report saved as a draft.");
+      toast.success(
+        status === "pending_approval"
+          ? "Submitted for approval. An owner or admin will review it before it publishes."
+          : "Report saved as a draft.",
+      );
       router.push("/dashboard/reports");
     }
     setSaving(false);
@@ -325,7 +342,7 @@ export default function ReportGenerator() {
                       className="w-full px-4 py-3 bg-primary hover:brightness-110 text-white font-bold text-sm rounded-lg transition-colors flex justify-center items-center gap-2 disabled:opacity-50"
                     >
                       {saving ? <Loader2 size={16} className="animate-spin" /> : <FileText size={16} />}
-                      Publish to Masterlist
+                      Submit for approval
                     </button>
                   </div>
                </div>
@@ -427,13 +444,13 @@ export default function ReportGenerator() {
 
       <ConfirmDialog
         open={confirmPublish}
-        title="Publish this report?"
-        description={`"${effectiveTitle}" (${formatPeriodDate(periodStart)} to ${formatPeriodDate(periodEnd)}) will be published to the masterlist with ${includedDefects.length} defect${includedDefects.length === 1 ? "" : "s"} included. Published reports are visible to members.`}
-        confirmLabel="Yes, publish"
+        title="Submit this report for approval?"
+        description={`"${effectiveTitle}" (${formatPeriodDate(periodStart)} to ${formatPeriodDate(periodEnd)}) will be sent to the approvals queue with ${includedDefects.length} defect${includedDefects.length === 1 ? "" : "s"} included. An owner or admin reviews it before it appears on the masterlist for members.`}
+        confirmLabel="Yes, submit for approval"
         busy={saving}
         onConfirm={() => {
           setConfirmPublish(false);
-          void saveReportToDatabase("published");
+          void saveReportToDatabase("pending_approval");
         }}
         onClose={() => setConfirmPublish(false)}
       />

@@ -39,24 +39,28 @@ const KIND_TABLE: Record<ApprovalKind, string> = {
   announcement: "announcements",
   wiki: "wiki_pages",
   evidence: "evidence_gallery",
+  report: "reports",
 };
 
 const KIND_SELECT: Record<ApprovalKind, string> = {
   announcement: "id, slug, title, status, author_id",
   wiki: "id, slug, title, status, author_id",
   evidence: "id, title, status, created_by",
+  report: "id, title, status, authored_by",
 };
 
-const KIND_AUTHOR_COLUMN: Record<ApprovalKind, "author_id" | "created_by"> = {
+const KIND_AUTHOR_COLUMN: Record<ApprovalKind, "author_id" | "created_by" | "authored_by"> = {
   announcement: "author_id",
   wiki: "author_id",
   evidence: "created_by",
+  report: "authored_by",
 };
 
 const KIND_ENTITY_TYPE: Record<ApprovalKind, string> = {
   announcement: "announcement",
   wiki: "wiki_page",
   evidence: "evidence",
+  report: "report",
 };
 
 export async function requireApprover() {
@@ -108,6 +112,8 @@ export async function approvePendingItem(
     updated_at: now,
   };
   if (kind === "announcement") update.published_at = now;
+  // Reports keep their own approver column alongside the shared one.
+  if (kind === "report") update.approved_by = actorId;
   const { error } = await admin.from(KIND_TABLE[kind]).update(update).eq("id", itemId);
   if (error) return { ok: false };
 
@@ -131,11 +137,13 @@ export async function approvePendingItem(
     announcement: "announcement_published",
     wiki: "wiki_approved",
     evidence: "evidence_approved",
+    report: "report_approved",
   };
   const approveTitles: Record<ApprovalKind, string> = {
     announcement: `Approved and published broadcast: ${row.title}`,
     wiki: `Approved wiki page: ${row.title}`,
     evidence: `Approved evidence: ${row.title}`,
+    report: `Approved and published report: ${row.title}`,
   };
   await logActivityEvent(admin, {
     eventType: approveEvents[kind],
@@ -187,11 +195,13 @@ export async function rejectPendingItem(
     announcement: "announcement_updated",
     wiki: "wiki_rejected",
     evidence: "evidence_rejected",
+    report: "report_rejected",
   };
   const rejectTitles: Record<ApprovalKind, string> = {
     announcement: `Returned broadcast for changes: ${row.title}`,
     wiki: `Returned wiki page for changes: ${row.title}`,
     evidence: `Returned evidence for changes: ${row.title}`,
+    report: `Returned report for changes: ${row.title}`,
   };
   await logActivityEvent(admin, {
     eventType: rejectEvents[kind],

@@ -10,7 +10,7 @@ import {
 } from "@/lib/announcements/notify";
 
 const bodySchema = z.object({
-  kind: z.enum(["announcement", "wiki", "evidence"]),
+  kind: z.enum(["announcement", "wiki", "evidence", "report"]),
   id: z.string().uuid(),
   mode: z.enum(["submitted", "fanout", "sync"]),
   title: z.string().max(160).optional(),
@@ -21,6 +21,7 @@ const TABLE: Record<ApprovalKind, { table: string; authorColumn: string }> = {
   announcement: { table: "announcements", authorColumn: "author_id" },
   wiki: { table: "wiki_pages", authorColumn: "author_id" },
   evidence: { table: "evidence_gallery", authorColumn: "created_by" },
+  report: { table: "reports", authorColumn: "authored_by" },
 };
 
 /**

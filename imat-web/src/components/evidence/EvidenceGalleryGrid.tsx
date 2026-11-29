@@ -213,7 +213,11 @@ export default function EvidenceGalleryGrid({
               const StatusIcon = status.Icon;
               return (
                 <>
-                  <div className="mb-4 flex items-start justify-between gap-3 border-b border-borderDark pb-3">
+                  {/* Header stacks on phones: the ticket id, status and title
+                      take the first line(s); the category chip + Share sit on
+                      their own line below, so the chip is never clipped by
+                      the Share button at ~390px. Side by side from sm up. */}
+                  <div className="mb-4 flex flex-col items-start gap-3 border-b border-borderDark pb-3 sm:flex-row sm:items-start sm:justify-between">
                     <div className="min-w-0">
                       <div className="mb-2 flex flex-wrap items-center gap-2">
                         <span className="rounded border border-borderDark bg-bg px-2 py-1 font-mono text-[10px] font-black uppercase tracking-[0.16em] text-text3">
@@ -228,7 +232,7 @@ export default function EvidenceGalleryGrid({
                         {item.title}
                       </h3>
                     </div>
-                    <span className="flex items-center gap-2">
+                    <span className="flex shrink-0 items-center gap-2">
                       <span className="rounded border border-primary/30 bg-primary/10 px-2.5 py-1 text-[10px] font-mono font-black uppercase tracking-wider text-primary">
                         {item.category}
                       </span>

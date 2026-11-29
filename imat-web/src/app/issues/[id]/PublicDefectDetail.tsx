@@ -127,10 +127,13 @@ export default function PublicDefectDetail({
               </h2>
               <div className="space-y-3">
                 {linkedEvidence.map((item) => (
+                  // The card stacks on phones (thumbnails on top, text
+                  // below) so nothing runs off the right edge at ~390px;
+                  // side by side again from sm up.
                   <Link
                     key={item.id}
                     href={`/evidence#evidence-${item.id}`}
-                    className="flex items-center gap-3 rounded-lg border border-soft bg-bg p-3 transition-colors hover:border-accent/50"
+                    className="flex flex-col gap-3 rounded-lg border border-soft bg-bg p-3 transition-colors hover:border-accent/50 sm:flex-row sm:items-center"
                   >
                     <span className="flex shrink-0 gap-1.5">
                       {/* eslint-disable-next-line @next/next/no-img-element */}

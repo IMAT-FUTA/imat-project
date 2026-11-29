@@ -15,12 +15,13 @@ import { deliverNotification } from "@/lib/notifications/deliver";
 // through the service-role client and logs its outcome, like mail/push
 // already do. Callers must still check the caller's role themselves.
 
-export type ApprovalKind = "announcement" | "wiki" | "evidence";
+export type ApprovalKind = "announcement" | "wiki" | "evidence" | "report";
 
 const APPROVAL_QUEUE_HREF: Record<ApprovalKind, string> = {
   announcement: "/dashboard/news",
   wiki: "/dashboard/wiki",
   evidence: "/dashboard/evidence",
+  report: "/dashboard/reports",
 };
 
 export async function notifyUsers(input: {
@@ -77,7 +78,7 @@ export async function notifyApproversOfSubmission(input: {
     type: "system",
     event: "approvals",
     title: `Needs review: ${input.title}`,
-    body: `A ${input.kind} item was submitted for approval. Review it in the ${input.kind === "announcement" ? "Newsroom Manager" : input.kind === "wiki" ? "Knowledge Base" : "Evidence Gallery"}.`,
+    body: `A ${input.kind} item was submitted for approval. Review it in the ${input.kind === "announcement" ? "Newsroom Manager" : input.kind === "wiki" ? "Knowledge Base" : input.kind === "report" ? "Reports Masterlist" : "Evidence Gallery"}.`,
     href: APPROVAL_QUEUE_HREF[input.kind],
     tag: `approval-${input.kind}-${input.itemId}`,
   });
@@ -97,7 +98,9 @@ export async function notifyAuthorOfDecision(input: {
   const href =
     input.kind === "announcement"
       ? getAnnouncementHref(input.itemId)
-      : APPROVAL_QUEUE_HREF[input.kind];
+      : input.kind === "report"
+        ? `/dashboard/reports/${input.itemId}`
+        : APPROVAL_QUEUE_HREF[input.kind];
   const result = await deliverNotification({
     recipientIds: [input.authorId],
     actorId: input.actorId,
