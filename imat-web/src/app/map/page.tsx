@@ -391,7 +391,11 @@ function CampusMapContent() {
       ) : (
         <div>
           <div className="overflow-hidden rounded-lg border border-soft">
-            <Campus3DMap defects={visible} landmarksVisible={landmarksVisible} />
+            <Campus3DMap
+              defects={visible}
+              landmarksVisible={landmarksVisible}
+              onShow2D={() => setView("map")}
+            />
           </div>
           <p className="mt-3 text-xs leading-relaxed text-text3">
             3D map · Map data © OpenStreetMap contributors · © OpenMapTiles · Tiles by

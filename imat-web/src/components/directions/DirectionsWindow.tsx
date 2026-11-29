@@ -1,15 +1,36 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import type * as Leaflet from "leaflet";
+import "leaflet/dist/leaflet.css";
 import { ExternalLink, Minus, Navigation, X } from "lucide-react";
+import { CAMPUS_LANDMARKS } from "@/lib/landmarks";
 import {
-  directionsEmbedUrl,
+  MODE_LABEL,
+  fetchOsrmRoute,
+  formatDistance,
+  formatDuration,
   googleMapsDirectionsUrl,
-  navigatorDirectionsUrl,
   type DirectionsWindowRequest,
+  type OsrmRoute,
 } from "@/lib/directions";
 
-const LOAD_TIMEOUT_MS = 12000;
+const ROUTE_TIMEOUT_MS = 10000;
+const GEO_TIMEOUT_MS = 10000;
+
+/** Starting points when the visitor's location is unavailable or denied. */
+const START_OPTION_IDS = [
+  "north-gate",
+  "sub",
+  "senate",
+  "engineering",
+  "sports-complex",
+  "aluta",
+  "abiola",
+  "campus-centre",
+];
+
+type Origin = { lat: number; lng: number; label: string };
 
 type DirectionsWindowProps = {
   request: DirectionsWindowRequest;
@@ -17,46 +38,176 @@ type DirectionsWindowProps = {
 };
 
 /**
- * Floating directions window: the chosen service loads embedded in a
- * draggable panel over the page, so the visitor keeps browsing the site
- * while following directions. No backdrop — the page behind stays fully
- * usable (scrolling, tapping, navigating) while the window is open or
- * minimized. Minimize collapses it to a small floating "Directions"
- * pill (draggable; tap to restore). The header carries the defect
- * title, the service name, and an "Open in new tab" link for full
- * turn-by-turn/voice in the Google Maps app or the full Navigator.
+ * Floating directions window: our own route drawn on our own Leaflet
+ * map in a draggable panel over the page, so the visitor keeps browsing
+ * the site while following directions. No backdrop — the page behind
+ * stays fully usable while the window is open or minimized. Minimize
+ * collapses it to a small floating "Directions" pill (draggable; tap
+ * to restore). The header carries the defect title, the travel mode,
+ * and an "Open in Google Maps" link for full turn-by-turn/voice.
+ *
+ * Origin: the visitor's current location when they allow it, with a
+ * campus-gate/landmark picker as fallback. The route comes from the
+ * free OSRM demo server (no key, no billing); if it fails, the window
+ * shows a designed panel with "Open in Google Maps" + Try again.
  */
 export default function DirectionsWindow({ request, onClose }: DirectionsWindowProps) {
   const { choice, lat, lng, label } = request;
   const [minimized, setMinimized] = useState(false);
   const [pos, setPos] = useState<{ x: number; y: number } | null>(null);
-  const [loaded, setLoaded] = useState(false);
-  const [failed, setFailed] = useState(false);
-  const [frameKey, setFrameKey] = useState(0);
-  const loadedRef = useRef(false);
+  const [origin, setOrigin] = useState<Origin | null>(null);
+  const [originStatus, setOriginStatus] = useState<"locating" | "pick" | "ready">("locating");
+  const [originNote, setOriginNote] = useState<string | null>(null);
+  const [route, setRoute] = useState<OsrmRoute | null>(null);
+  const [routeStatus, setRouteStatus] = useState<"idle" | "loading" | "ready" | "failed">("idle");
+  const [attempt, setAttempt] = useState(0);
   const movedRef = useRef(false);
+  const mapContainerRef = useRef<HTMLDivElement | null>(null);
+  const mapRef = useRef<Leaflet.Map | null>(null);
+  const routeLayerRef = useRef<Leaflet.LayerGroup | null>(null);
 
-  const serviceName = choice === "google" ? "Google Maps" : "FUTA Navigator";
-  const embedUrl = directionsEmbedUrl(choice, lat, lng, label);
-  const newTabUrl =
-    choice === "google"
-      ? googleMapsDirectionsUrl(lat, lng)
-      : navigatorDirectionsUrl(lat, lng, label);
+  const modeLabel = MODE_LABEL[choice];
+  const googleUrl = googleMapsDirectionsUrl(lat, lng);
 
-  // An iframe's onError rarely fires for a blocked or stalled frame, so
-  // a load timeout is the fallback trigger. Google Maps never renders an
-  // iframe at all (Google blocks framing of the no-key embed), so there
-  // is nothing to time out — its panel shows immediately instead.
+  // ── Origin: current location, with a campus picker as fallback ──────
+  const locate = () => {
+    setOriginStatus("locating");
+    setOriginNote(null);
+    if (!("geolocation" in navigator)) {
+      setOriginNote("Your browser can't share its location — pick a starting point below.");
+      setOriginStatus("pick");
+      return;
+    }
+    navigator.geolocation.getCurrentPosition(
+      (position) => {
+        setOrigin({
+          lat: position.coords.latitude,
+          lng: position.coords.longitude,
+          label: "Your location",
+        });
+        setOriginStatus("ready");
+      },
+      () => {
+        setOriginNote(
+          "We couldn't get your location — pick a starting point below, or try again.",
+        );
+        setOriginStatus("pick");
+      },
+      { enableHighAccuracy: true, timeout: GEO_TIMEOUT_MS, maximumAge: 60000 },
+    );
+  };
+
   useEffect(() => {
-    if (choice === "google") return;
-    loadedRef.current = false;
-    setLoaded(false);
-    setFailed(false);
-    const timer = window.setTimeout(() => {
-      if (!loadedRef.current) setFailed(true);
-    }, LOAD_TIMEOUT_MS);
-    return () => window.clearTimeout(timer);
-  }, [frameKey, embedUrl, choice]);
+    locate();
+    // Once per window instance (the host remounts per request).
+  }, []);
+
+  // ── Route: OSRM, one retry, 10s per attempt ─────────────────────────
+  useEffect(() => {
+    if (!origin) return;
+    let cancelled = false;
+    let current: AbortController | null = null;
+    setRoute(null);
+    setRouteStatus("loading");
+    const attemptFetch = async (): Promise<OsrmRoute | null> => {
+      const controller = new AbortController();
+      current = controller;
+      const timer = window.setTimeout(() => controller.abort(), ROUTE_TIMEOUT_MS);
+      try {
+        return await fetchOsrmRoute(choice, origin, { lat, lng }, controller.signal);
+      } catch {
+        return null;
+      } finally {
+        window.clearTimeout(timer);
+      }
+    };
+    const load = async () => {
+      let result: OsrmRoute | null = null;
+      for (let i = 0; i < 2 && !result; i++) {
+        if (cancelled) return;
+        result = await attemptFetch();
+      }
+      if (cancelled) return;
+      if (result) {
+        setRoute(result);
+        setRouteStatus("ready");
+      } else {
+        setRouteStatus("failed");
+      }
+    };
+    load();
+    return () => {
+      cancelled = true;
+      current?.abort();
+    };
+  }, [origin, choice, lat, lng, attempt]);
+
+  // ── Base map (created once the origin is known) ─────────────────────
+  useEffect(() => {
+    if (!origin || !mapContainerRef.current || mapRef.current) return;
+    let cancelled = false;
+    (async () => {
+      const L = (await import("leaflet")).default;
+      if (cancelled || !mapContainerRef.current) return;
+      const map = L.map(mapContainerRef.current, { scrollWheelZoom: false }).setView([lat, lng], 16);
+      L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
+        maxZoom: 19,
+        attribution: "© OpenStreetMap contributors",
+      }).addTo(map);
+      routeLayerRef.current = L.layerGroup().addTo(map);
+      mapRef.current = map;
+      // The window is fixed-position; make sure Leaflet measures the
+      // container once it is actually laid out.
+      window.requestAnimationFrame(() => map.invalidateSize());
+    })();
+    return () => {
+      cancelled = true;
+      if (mapRef.current) {
+        mapRef.current.remove();
+        mapRef.current = null;
+        routeLayerRef.current = null;
+      }
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [origin]);
+
+  // ── Route line + pins, redrawn whenever the route changes ───────────
+  useEffect(() => {
+    if (!route || !mapRef.current || !routeLayerRef.current) return;
+    let cancelled = false;
+    (async () => {
+      const L = (await import("leaflet")).default;
+      if (cancelled) return;
+      const map = mapRef.current;
+      const layer = routeLayerRef.current;
+      if (!map || !layer) return;
+      layer.clearLayers();
+      const dot = (color: string) =>
+        L.divIcon({
+          className: "imat-route-dot",
+          html: `<span style="display:block;width:16px;height:16px;border-radius:9999px;background:${color};border:2px solid #ffffff;box-shadow:0 1px 4px rgba(0,0,0,0.4)"></span>`,
+          iconSize: [16, 16],
+          iconAnchor: [8, 8],
+        });
+      const line = L.geoJSON(route.geometry as GeoJSON.LineString, {
+        style: { color: "#0f766e", weight: 5, opacity: 0.9 },
+      }).addTo(layer);
+      const coords = route.geometry.coordinates;
+      const start = coords[0];
+      const end = coords[coords.length - 1];
+      L.marker([start[1], start[0]], { icon: dot("#16a34a") })
+        .addTo(layer)
+        .bindPopup(origin?.label ?? "Start");
+      L.marker([end[1], end[0]], { icon: dot("#0f766e") })
+        .addTo(layer)
+        .bindPopup(label ?? "Destination");
+      map.fitBounds(line.getBounds(), { padding: [28, 28] });
+    })();
+    return () => {
+      cancelled = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [route]);
 
   const onDragStart = (e: React.PointerEvent) => {
     if (e.pointerType === "mouse" && e.button !== 0) return;
@@ -87,49 +238,39 @@ export default function DirectionsWindow({ request, onClose }: DirectionsWindowP
 
   const panelStyle: React.CSSProperties = pos
     ? { left: pos.x, top: pos.y }
-    : { right: 16, bottom: 16 };
+    : // Fixed opening position: centred in the viewport, clamped by the
+      // near-full-screen size on phones — never off-screen.
+      { left: "50%", top: "50%", transform: "translate(-50%, -50%)" };
 
-  if (minimized) {
-    return (
-      <button
-        type="button"
-        onPointerDown={onDragStart}
-        onClick={() => {
-          // A drag ending on the pill must not restore the window.
-          if (movedRef.current) {
-            movedRef.current = false;
-            return;
-          }
-          setMinimized(false);
-        }}
-        aria-label="Restore directions window"
-        className="fixed z-[60] inline-flex touch-none select-none items-center gap-2 rounded-full bg-primary px-4 py-2.5 text-sm font-bold text-white shadow-xl shadow-black/30 transition hover:brightness-110"
+  /** Restore from minimized: the window was hidden, not unmounted, so
+   * the route, steps and map position are exactly where they were —
+   * Leaflet just needs a re-measure after being hidden. */
+  const restore = () => {
+    setMinimized(false);
+    if (mapRef.current) {
+      window.requestAnimationFrame(() => mapRef.current?.invalidateSize());
+    }
+  };
+
+  const startOptions = START_OPTION_IDS.map((id) => CAMPUS_LANDMARKS.find((l) => l.id === id)).filter(
+    (l): l is (typeof CAMPUS_LANDMARKS)[number] => Boolean(l),
+  );
+
+  // Minimize HIDES the window instead of unmounting it: the route,
+  // steps, origin and Leaflet map all stay exactly where they were,
+  // so restoring never re-fetches or restarts (the old iframe window
+  // remounted on restore and dropped the visitor back at the start).
+  // The pill docks at the TOP of the screen, fixed and immediately
+  // visible, not the bottom.
+  return (
+    <>
+      <section
+        aria-label={`Directions to ${label ?? "defect"}`}
+        className={`fixed z-[60] flex h-[94vh] w-[94vw] flex-col overflow-hidden rounded-xl border border-soft bg-bg2 shadow-2xl shadow-black/40 sm:h-[min(680px,92vh)] sm:w-[min(560px,94vw)] ${
+          minimized ? "hidden" : ""
+        }`}
         style={panelStyle}
       >
-        <Navigation size={15} />
-        Directions
-        <span
-          role="button"
-          aria-label="Close directions"
-          onPointerDown={(e) => e.stopPropagation()}
-          onClick={(e) => {
-            e.stopPropagation();
-            onClose();
-          }}
-          className="ml-1 inline-flex h-5 w-5 items-center justify-center rounded-full bg-white/20 transition-colors hover:bg-white/30"
-        >
-          <X size={12} />
-        </span>
-      </button>
-    );
-  }
-
-  return (
-    <section
-      aria-label={`Directions to ${label ?? "defect"}`}
-      className="fixed z-[60] flex w-[min(480px,calc(100vw-2rem))] flex-col overflow-hidden rounded-xl border border-soft bg-bg2 shadow-2xl shadow-black/40"
-      style={{ ...panelStyle, height: "min(560px, 72vh)" }}
-    >
       <header
         onPointerDown={onDragStart}
         className="flex shrink-0 cursor-grab touch-none select-none items-center gap-2 border-b border-soft bg-surfaceStrong px-3 py-2.5 active:cursor-grabbing"
@@ -141,10 +282,10 @@ export default function DirectionsWindow({ request, onClose }: DirectionsWindowP
           <span className="block truncate text-sm font-bold text-textDefault">
             {label ?? "Directions"}
           </span>
-          <span className="block text-[11px] font-semibold text-text3">{serviceName}</span>
+          <span className="block text-[11px] font-semibold text-text3">{modeLabel}</span>
         </span>
         <a
-          href={newTabUrl}
+          href={googleUrl}
           target="_blank"
           rel="noreferrer"
           onPointerDown={(e) => e.stopPropagation()}
@@ -173,76 +314,149 @@ export default function DirectionsWindow({ request, onClose }: DirectionsWindowP
         </button>
       </header>
 
-      <div className="relative min-h-0 flex-1">
-        {choice === "google" ? (
-          <div className="flex h-full flex-col items-center justify-center gap-3 bg-bg2 p-6 text-center">
-            <p className="font-bold text-textDefault">
-              Directions to {label ?? "this defect"}
-            </p>
+      <div className="min-h-0 flex-1 overflow-y-auto">
+        {originStatus === "locating" ? (
+          <div className="flex h-full flex-col items-center justify-center gap-3 p-6 text-center">
+            <p className="font-bold text-textDefault">Finding your location…</p>
             <p className="max-w-xs text-sm text-text2">
-              Google Maps can&apos;t open inside this page, so the route opens in Google Maps
-              instead — it works from anywhere, even outside the school.
+              We route from where you are, so the directions work even outside the school.
             </p>
-            <a
-              href={newTabUrl}
-              target="_blank"
-              rel="noreferrer"
-              className="rounded-md bg-primary px-4 py-2 text-sm font-bold text-white"
-            >
-              Open in Google Maps →
-            </a>
           </div>
-        ) : failed ? (
-          <div className="flex h-full flex-col items-center justify-center gap-3 bg-bg2 p-6 text-center">
-            <p className="font-bold text-textDefault">Directions didn&apos;t load here.</p>
-            <p className="max-w-xs text-sm text-text2">
-              Open it in FUTA Navigator instead — it shows the campus in 3D, with walking routes.
-            </p>
-            <a
-              href={newTabUrl}
-              target="_blank"
-              rel="noreferrer"
-              className="rounded-md bg-primary px-4 py-2 text-sm font-bold text-white"
-            >
-              Open in FUTA Navigator →
-            </a>
+        ) : originStatus === "pick" ? (
+          <div className="space-y-3 p-4">
+            {originNote ? <p className="text-sm text-text2">{originNote}</p> : null}
             <button
               type="button"
-              onClick={() => setFrameKey((k) => k + 1)}
-              className="rounded-md border border-soft px-4 py-2 text-sm font-semibold text-text2 transition-colors hover:border-text3 hover:text-textDefault"
+              onClick={locate}
+              className="w-full rounded-lg bg-primary px-4 py-2.5 text-sm font-bold text-white transition hover:brightness-110"
             >
-              Try again
+              Use my current location
             </button>
+            <p className="text-xs font-bold uppercase tracking-wide text-text3">
+              Or start from a campus spot
+            </p>
+            <ul className="space-y-1">
+              {startOptions.map((landmark) => (
+                <li key={landmark.id}>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setOrigin({ lat: landmark.lat, lng: landmark.lng, label: landmark.name });
+                      setOriginStatus("ready");
+                    }}
+                    className="flex w-full items-start gap-2 rounded-lg border border-soft bg-surfaceStrong px-3 py-2 text-left transition-colors hover:border-primary"
+                  >
+                    <span className="min-w-0">
+                      <span className="block truncate text-sm font-bold text-textDefault">
+                        {landmark.name}
+                      </span>
+                      <span className="block text-xs text-text3">
+                        {landmark.kind} · {landmark.zone}
+                      </span>
+                    </span>
+                  </button>
+                </li>
+              ))}
+            </ul>
           </div>
         ) : (
           <>
-            <iframe
-              key={frameKey}
-              src={embedUrl}
-              title={`Directions to ${label ?? "defect"} via ${serviceName}`}
-              allow="geolocation"
-              onLoad={() => {
-                loadedRef.current = true;
-                setLoaded(true);
-              }}
-              onError={() => setFailed(true)}
-              className="absolute inset-0 h-full w-full border-0"
-            />
-            {!loaded && (
-              <div className="absolute inset-0 flex items-center justify-center bg-bg2 font-mono text-sm text-text3">
-                Loading directions…
+            <div className="relative h-64 w-full shrink-0 sm:h-80">
+              <div
+                ref={mapContainerRef}
+                className="absolute inset-0"
+                role="application"
+                aria-label={`Route map to ${label ?? "defect"}`}
+              />
+              {routeStatus === "loading" && (
+                <div className="absolute inset-0 flex items-center justify-center bg-bg2/80 font-mono text-sm text-text3">
+                  Finding the best route…
+                </div>
+              )}
+            </div>
+
+            {routeStatus === "ready" && route ? (
+              <div className="p-4">
+                <p className="text-sm font-bold text-textDefault">
+                  {formatDistance(route.distance)} · {formatDuration(route.duration)}
+                </p>
+                <p className="mt-0.5 text-xs text-text3">
+                  {modeLabel} from {origin?.label ?? "your location"} to {label ?? "the defect"}
+                </p>
+                <ol className="mt-3 space-y-2">
+                  {route.steps.map((step, i) => (
+                    <li key={i} className="flex items-start gap-3 text-sm">
+                      <span className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-primary/15 text-[11px] font-bold text-primary">
+                        {i + 1}
+                      </span>
+                      <span className="min-w-0 flex-1 text-textDefault">{step.instruction}</span>
+                      <span className="shrink-0 text-xs font-semibold text-text3">
+                        {formatDistance(step.distance)}
+                      </span>
+                    </li>
+                  ))}
+                </ol>
+                <a
+                  href={googleUrl}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="mt-4 block rounded-md bg-primary px-4 py-2 text-center text-sm font-bold text-white"
+                >
+                  Open in Google Maps →
+                </a>
               </div>
-            )}
+            ) : routeStatus === "failed" ? (
+              <div className="flex flex-col items-center justify-center gap-3 p-6 text-center">
+                <p className="font-bold text-textDefault">
+                  We couldn&apos;t draw the route right now.
+                </p>
+                <p className="max-w-xs text-sm text-text2">
+                  The free route service can be slow — try again, or open the route in Google
+                  Maps instead.
+                </p>
+                <a
+                  href={googleUrl}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="rounded-md bg-primary px-4 py-2 text-sm font-bold text-white"
+                >
+                  Open in Google Maps →
+                </a>
+                <button
+                  type="button"
+                  onClick={() => setAttempt((a) => a + 1)}
+                  className="rounded-md border border-soft px-4 py-2 text-sm font-semibold text-text2 transition-colors hover:border-text3 hover:text-textDefault"
+                >
+                  Try again
+                </button>
+              </div>
+            ) : null}
           </>
         )}
       </div>
-
-      {choice === "navigator" && (
-        <p className="shrink-0 border-t border-soft px-3 py-2 text-[11px] leading-relaxed text-text3">
-          3D campus map by AgbejoyeEzekiel · Its live location only works while you are on
-          campus.
-        </p>
-      )}
     </section>
+      {minimized ? (
+        <button
+          type="button"
+          onClick={restore}
+          aria-label="Restore directions window"
+          className="fixed left-1/2 top-3 z-[60] inline-flex -translate-x-1/2 select-none items-center gap-2 rounded-full bg-primary px-4 py-2.5 text-sm font-bold text-white shadow-xl shadow-black/30 transition hover:brightness-110"
+        >
+          <Navigation size={15} />
+          Directions
+          <span
+            role="button"
+            aria-label="Close directions"
+            onClick={(e) => {
+              e.stopPropagation();
+              onClose();
+            }}
+            className="ml-1 inline-flex h-5 w-5 items-center justify-center rounded-full bg-white/20 transition-colors hover:bg-white/30"
+          >
+            <X size={12} />
+          </span>
+        </button>
+      ) : null}
+    </>
   );
 }

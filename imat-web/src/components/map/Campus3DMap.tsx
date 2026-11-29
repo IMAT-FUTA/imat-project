@@ -23,6 +23,20 @@ import MapSkeleton from "@/components/map/MapSkeleton";
  */
 const OFM_STYLE = "https://tiles.openfreemap.org/styles/liberty";
 
+/** MapLibre v6 has no supported() export — check WebGL directly. */
+function webglSupported(): boolean {
+  try {
+    const canvas = document.createElement("canvas");
+    return Boolean(
+      canvas.getContext("webgl2") ||
+        canvas.getContext("webgl") ||
+        canvas.getContext("experimental-webgl"),
+    );
+  } catch {
+    return false;
+  }
+}
+
 function pinElement(status: string): HTMLDivElement {
   const color = STATUS_PIN_COLOR[status] ?? "#525252";
   const el = document.createElement("div");
@@ -68,18 +82,38 @@ function landmarkPopupHtml(landmark: (typeof CAMPUS_LANDMARKS)[number]): string 
 export default function Campus3DMap({
   defects,
   landmarksVisible,
+  onShow2D,
 }: {
   defects: MapDefect[];
   landmarksVisible: boolean;
+  /** Switch the /map page back to the 2D tab (shown in the load-failure panel). */
+  onShow2D?: () => void;
 }) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<maplibregl.Map | null>(null);
   const markersRef = useRef<maplibregl.Marker[]>([]);
   const fittedRef = useRef(false);
+  const loadedRef = useRef(false);
   const [loaded, setLoaded] = useState(false);
+  const [failed, setFailed] = useState(false);
+  const [unsupported, setUnsupported] = useState(false);
+  const [mapKey, setMapKey] = useState(0);
 
   useEffect(() => {
     if (!containerRef.current || mapRef.current) return;
+    // No WebGL, no 3D map — say so instead of spinning forever.
+    if (!webglSupported()) {
+      setUnsupported(true);
+      return;
+    }
+    loadedRef.current = false;
+    // A stalled style/tiles fetch never fires "load" — the 15s timeout
+    // is what stops the skeleton from spinning forever (seen on a real
+    // phone: ~2 minutes on "Loading campus map…"). A tile/style error
+    // before first load fails the same way.
+    const loadTimer = window.setTimeout(() => {
+      if (!loadedRef.current) setFailed(true);
+    }, 15000);
     const map = new maplibregl.Map({
       container: containerRef.current,
       style: OFM_STYLE,
@@ -89,15 +123,26 @@ export default function Campus3DMap({
       maxPitch: 75,
     });
     map.addControl(new maplibregl.NavigationControl({ visualizePitch: true }), "top-right");
-    map.on("load", () => setLoaded(true));
+    map.on("load", () => {
+      loadedRef.current = true;
+      window.clearTimeout(loadTimer);
+      setLoaded(true);
+    });
+    const onError = () => {
+      if (!loadedRef.current) setFailed(true);
+    };
+    map.on("error", onError);
     mapRef.current = map;
     return () => {
+      window.clearTimeout(loadTimer);
+      map.off("error", onError);
       for (const marker of markersRef.current) marker.remove();
       markersRef.current = [];
       map.remove();
       mapRef.current = null;
     };
-  }, []);
+    // mapKey is the retry signal: bumping it re-creates the map cleanly.
+  }, [mapKey]);
 
   // Rebuild the pins whenever the defects or the landmark toggle change.
   useEffect(() => {
@@ -136,6 +181,15 @@ export default function Campus3DMap({
     }
   }, [defects, landmarksVisible, loaded]);
 
+  const retry = () => {
+    fittedRef.current = false;
+    loadedRef.current = false;
+    setFailed(false);
+    setUnsupported(false);
+    setLoaded(false);
+    setMapKey((k) => k + 1);
+  };
+
   return (
     <div className="relative h-[420px] w-full sm:h-[520px]">
       <div
@@ -144,9 +198,41 @@ export default function Campus3DMap({
         role="application"
         aria-label="3D campus map of reported defects and landmarks"
       />
-      {!loaded && (
+      {!loaded && !failed && !unsupported && (
         <div className="absolute inset-0">
           <MapSkeleton />
+        </div>
+      )}
+      {(failed || unsupported) && (
+        <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 bg-bg2 p-6 text-center">
+          <p className="font-bold text-textDefault">
+            {unsupported
+              ? "3D isn't supported on this device or browser."
+              : "The 3D map couldn't load."}
+          </p>
+          <p className="max-w-xs text-sm text-text2">
+            {unsupported
+              ? "Your device or browser can't show the 3D view — the 2D map has the same defects pinned."
+              : "Check your connection and try again — or view the same defects on the 2D map."}
+          </p>
+          {!unsupported && (
+            <button
+              type="button"
+              onClick={retry}
+              className="rounded-md bg-primary px-4 py-2 text-sm font-bold text-white"
+            >
+              Try again
+            </button>
+          )}
+          {onShow2D ? (
+            <button
+              type="button"
+              onClick={onShow2D}
+              className="rounded-md border border-soft px-4 py-2 text-sm font-semibold text-text2 transition-colors hover:border-text3 hover:text-textDefault"
+            >
+              View the 2D map
+            </button>
+          ) : null}
         </div>
       )}
     </div>

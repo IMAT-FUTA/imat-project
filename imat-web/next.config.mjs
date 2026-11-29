@@ -47,12 +47,11 @@ const nextConfig = {
           // Limit referrer info to same origin
           { key: 'Referrer-Policy', value: 'strict-origin-when-cross-origin' },
           // Restrict browser features
-          // FUTA Navigator is allowed geolocation so its live directions
-          // work inside the /map 3D-view embed (its location only works
-          // while on campus).
+          // Geolocation is ours (report location picker, directions
+          // origin) — no third-party frame needs it any more.
           {
             key: 'Permissions-Policy',
-            value: 'camera=(), microphone=(), geolocation=(self "https://futa-navigator.pages.dev"), payment=()',
+            value: 'camera=(), microphone=(), geolocation=(self), payment=()',
           },
           // Content Security Policy
           {
@@ -62,15 +61,22 @@ const nextConfig = {
               "script-src 'self' 'unsafe-inline' 'unsafe-eval' https://challenges.cloudflare.com",  // unsafe-eval needed for react-pdf
               "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
               "font-src 'self' https://fonts.gstatic.com",
-              "img-src 'self' data: blob: https://res.cloudinary.com https://i.ytimg.com https://i.vimeocdn.com",
-              "connect-src 'self' https://*.supabase.co wss://*.supabase.co https://api.cloudinary.com https://res.cloudinary.com https://challenges.cloudflare.com",
+              // tile.openstreetmap.org: the 2D Leaflet base-map tiles.
+              // (They were missing here, so the tiles were blocked and
+              // the map stayed grey — the CSP, not the tile host.)
+              "img-src 'self' data: blob: https://res.cloudinary.com https://i.ytimg.com https://i.vimeocdn.com https://tile.openstreetmap.org",
+              // tiles.openfreemap.org: the 3D map's style JSON, vector
+              // tiles, glyphs and sprites (MapLibre fetches them).
+              // router.project-osrm.org: our in-window directions routes.
+              // (OpenFreeMap was missing here too, so the 3D map's style
+              // fetch was blocked and "load" never fired — the endless
+              // skeleton on the 3D tab. The 15s timeout in Campus3DMap
+              // is the safety net, this is the fix.)
+              "connect-src 'self' https://*.supabase.co wss://*.supabase.co https://api.cloudinary.com https://res.cloudinary.com https://challenges.cloudflare.com https://tiles.openfreemap.org https://router.project-osrm.org",
               "worker-src 'self' blob:",
               // react-pdf PDFViewer renders preview via a blob iframe.
               // YouTube / Vimeo embeds for broadcast posts.
-              // FUTA Navigator embed for the /map 3D view (it sends no
-              // framing headers of its own; our own CSP was what blocked
-              // the iframe before this was added).
-              "frame-src 'self' blob: https://challenges.cloudflare.com https://www.youtube.com https://www.youtube-nocookie.com https://player.vimeo.com https://futa-navigator.pages.dev",
+              "frame-src 'self' blob: https://challenges.cloudflare.com https://www.youtube.com https://www.youtube-nocookie.com https://player.vimeo.com",
               "object-src 'none'",
               "base-uri 'self'",
             ].join('; '),

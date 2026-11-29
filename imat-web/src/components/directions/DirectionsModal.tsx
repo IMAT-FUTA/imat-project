@@ -1,11 +1,15 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { MapPin, X } from "lucide-react";
+import { Bike, Car, Footprints, MapPin, X } from "lucide-react";
 import {
+  MODE_BLURB,
+  MODE_LABEL,
+  TRAVEL_MODES,
   openDirectionsWindow,
   storeDirectionsChoice,
   type DirectionsChoice,
+  type TravelMode,
 } from "@/lib/directions";
 
 type DirectionsModalProps = {
@@ -13,18 +17,23 @@ type DirectionsModalProps = {
   lat: number;
   lng: number;
   label?: string;
-  /** The choice the visitor saved before, if any (modal opened via "change"). */
+  /** The mode the visitor saved before, if any (modal opened via "change"). */
   rememberedChoice?: DirectionsChoice | null;
   onClose: () => void;
 };
 
+const MODE_ICON: Record<TravelMode, typeof Footprints> = {
+  foot: Footprints,
+  bike: Bike,
+  driving: Car,
+};
+
 /**
  * "Get directions" modal — one button everywhere, one explanation.
- * Google Maps works from anywhere, even outside the school. FUTA
- * Navigator gives the 3D campus view and walking routes, but its live
- * location only works while on campus, and it asks a few questions
- * first. The visitor picks a service; "Remember my choice" stores it
- * so later clicks go straight there.
+ * The visitor picks how they travel — Walking, Biking or Driving —
+ * and the route draws on our own map in a floating window, from
+ * wherever they are. "Remember my choice" stores the mode so later
+ * clicks go straight there.
  */
 export default function DirectionsModal({
   open,
@@ -49,7 +58,7 @@ export default function DirectionsModal({
     if (remember) {
       storeDirectionsChoice(choice);
     }
-    // The service opens in the floating window, not a new tab — the
+    // The route opens in the floating window, not a new tab — the
     // visitor keeps browsing the site while following directions.
     openDirectionsWindow(choice, lat, lng, label);
     onClose();
@@ -85,40 +94,46 @@ export default function DirectionsModal({
           ) : null}
           {rememberedChoice ? (
             <p className="mt-2 text-sm text-text2">
-              Your saved choice is{" "}
-              {rememberedChoice === "google" ? "Google Maps" : "FUTA Navigator"} — pick
-              another one to change it.
+              Your saved mode is {MODE_LABEL[rememberedChoice]} — pick another one to change
+              it.
             </p>
           ) : (
             <p className="mt-2 text-sm text-text2">
-              Two ways to get there — pick the one that fits where you are.
+              How are you getting there? The route draws on our map, from wherever you are —
+              even outside the school.
             </p>
           )}
         </div>
 
         <div className="space-y-3 p-5">
-          <button
-            type="button"
-            onClick={() => pick("google")}
-            className="block w-full rounded-lg bg-primary px-4 py-3 text-left text-white transition hover:brightness-110"
-          >
-            <span className="block text-sm font-bold">Google Maps</span>
-            <span className="mt-0.5 block text-xs leading-relaxed text-white/85">
-              Works from anywhere, even outside the school. Opens straight to the route.
-            </span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => pick("navigator")}
-            className="block w-full rounded-lg border border-soft bg-surfaceStrong px-4 py-3 text-left transition-colors hover:border-primary"
-          >
-            <span className="block text-sm font-bold text-textDefault">FUTA Navigator</span>
-            <span className="mt-0.5 block text-xs leading-relaxed text-text2">
-              The campus in 3D, with walking routes. Its live location only works while you
-              are on campus, and it asks a few questions first.
-            </span>
-          </button>
+          {TRAVEL_MODES.map((mode) => {
+            const Icon = MODE_ICON[mode];
+            const isDefault = mode === "foot";
+            return (
+              <button
+                key={mode}
+                type="button"
+                onClick={() => pick(mode)}
+                className={`flex w-full items-start gap-3 rounded-lg px-4 py-3 text-left transition ${
+                  isDefault
+                    ? "bg-primary text-white hover:brightness-110"
+                    : "border border-soft bg-surfaceStrong transition-colors hover:border-primary"
+                }`}
+              >
+                <Icon size={18} className="mt-0.5 shrink-0" />
+                <span>
+                  <span className="block text-sm font-bold">{MODE_LABEL[mode]}</span>
+                  <span
+                    className={`mt-0.5 block text-xs leading-relaxed ${
+                      isDefault ? "text-white/85" : "text-text2"
+                    }`}
+                  >
+                    {MODE_BLURB[mode]}
+                  </span>
+                </span>
+              </button>
+            );
+          })}
 
           <label className="flex cursor-pointer items-center gap-2 pt-1 text-sm font-semibold text-textDefault">
             <input
@@ -129,10 +144,6 @@ export default function DirectionsModal({
             />
             Remember my choice
           </label>
-
-          <p className="text-xs leading-relaxed text-text3">
-            3D campus map by AgbejoyeEzekiel · Map data © OpenStreetMap contributors.
-          </p>
         </div>
 
         <div className="flex flex-wrap justify-end gap-2 border-t border-soft p-5">

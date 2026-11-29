@@ -1,62 +1,190 @@
 /**
- * Per-defect "Get directions" links.
+ * Per-defect "Get directions" — our own routes, no key, no billing.
  *
- * Two services, and the visitor picks between them in a modal:
- * - Google Maps works from anywhere, even outside the school. It opens
- *   straight to the route. It is the primary option.
- * - FUTA Navigator (https://futa-navigator.pages.dev) shows the campus
- *   in 3D with walking/biking/driving routes, but its live location only
- *   works while on campus, and it asks a few questions first (welcome,
- *   sponsor, avatar). Its share-link format was read from the site's own
- *   shipped code on 29 Nov 2026: `https://futa-navigator.pages.dev/#s=LNG,LAT&n=LABEL`
- *   (longitude FIRST — the app stores coordinates [lng, lat] internally).
- *   Opening such a link sets the spot as the destination in its 3D map.
+ * The route is drawn by the OSRM demo server
+ * (https://router.project-osrm.org — free, no key, no account, CORS
+ * enabled, so the browser calls it directly). Travel modes are Walking,
+ * Biking and Driving; OSRM routes from anywhere, so an off-campus
+ * origin works fine — that is the point. A visitor can tick "Remember
+ * my choice" in the modal; the mode is stored in localStorage and
+ * later "Get directions" clicks go straight to the floating window
+ * with that mode. A small "change" affordance next to the button
+ * re-opens the modal so the mode can be changed.
  *
- * A visitor can tick "Remember my choice" in the modal; the choice is
- * stored in localStorage and later "Get directions" clicks go straight
- * to the chosen service. A small "change" affordance next to the button
- * re-opens the modal so the choice can be changed.
+ * If OSRM fails (the demo is a courtesy service with no uptime
+ * guarantee), the window falls back to a designed panel with an
+ * "Open in Google Maps" button — the Google link itself needs no key
+ * (https://www.google.com/maps/dir/?api=1&destination=LAT,LNG).
  */
 
-export const FUTA_NAVIGATOR_URL = "https://futa-navigator.pages.dev";
+export type TravelMode = "foot" | "bike" | "driving";
 
-export function navigatorDirectionsUrl(lat: number, lng: number, label?: string): string {
-  const hash = `#s=${lng.toFixed(6)},${lat.toFixed(6)}` + (label ? `&n=${encodeURIComponent(label)}` : "");
-  return `${FUTA_NAVIGATOR_URL}/${hash}`;
-}
+/** The visitor's remembered travel mode. */
+export type DirectionsChoice = TravelMode;
+
+export const TRAVEL_MODES: TravelMode[] = ["foot", "bike", "driving"];
+
+export const MODE_LABEL: Record<TravelMode, string> = {
+  foot: "Walking",
+  bike: "Biking",
+  driving: "Driving",
+};
+
+export const MODE_BLURB: Record<TravelMode, string> = {
+  foot: "On foot — paths and walkways around the campus.",
+  bike: "By bike — the roads you can cycle.",
+  driving: "By car — driving roads, from anywhere.",
+};
 
 export function googleMapsDirectionsUrl(lat: number, lng: number): string {
   return `https://www.google.com/maps/dir/?api=1&destination=${lat},${lng}`;
 }
 
+// ── OSRM ───────────────────────────────────────────────────────────────────
+
+const OSRM_BASE = "https://router.project-osrm.org/route/v1";
+
+export type OsrmStep = {
+  instruction: string;
+  distance: number;
+  duration: number;
+};
+
+export type OsrmRoute = {
+  distance: number;
+  duration: number;
+  geometry: GeoJSON.LineString;
+  steps: OsrmStep[];
+};
+
+type OsrmResponse = {
+  code: string;
+  routes?: Array<{
+    distance: number;
+    duration: number;
+    geometry: GeoJSON.LineString;
+    legs: Array<{
+      steps: Array<{
+        maneuver: { type: string; modifier?: string };
+        name?: string;
+        distance: number;
+        duration: number;
+      }>;
+    }>;
+  }>;
+};
+
+function modifierWord(modifier?: string): string {
+  switch (modifier) {
+    case "left":
+      return "left";
+    case "right":
+      return "right";
+    case "sharp left":
+      return "sharp left";
+    case "sharp right":
+      return "sharp right";
+    case "slight left":
+      return "slight left";
+    case "slight right":
+      return "slight right";
+    case "straight":
+      return "straight ahead";
+    case "uturn":
+      return "around (U-turn)";
+    default:
+      return "";
+  }
+}
+
+function stepInstruction(type: string, modifier: string | undefined, name: string): string {
+  const onto = name ? ` onto ${name}` : "";
+  const turn = modifierWord(modifier);
+  switch (type) {
+    case "depart":
+      return name ? `Head out on ${name}` : "Head out";
+    case "arrive":
+      return "You have arrived at your destination";
+    case "turn":
+      return turn ? `Turn ${turn}${onto}` : `Turn${onto}`;
+    case "new name":
+      return name ? `Continue onto ${name}` : "Continue";
+    case "continue":
+      return name ? `Continue on ${name}` : "Continue straight";
+    case "roundabout":
+    case "rotary":
+      return "At the roundabout, take the exit";
+    case "merge":
+      return `Merge${onto}`;
+    case "on ramp":
+      return `Take the ramp${onto}`;
+    case "off ramp":
+      return `Take the exit${onto}`;
+    case "fork":
+      return turn ? `Keep ${turn} at the fork${onto}` : `Keep going at the fork${onto}`;
+    case "end of road":
+      return turn ? `Turn ${turn}${onto}` : `Turn${onto}`;
+    default:
+      return name ? `Continue on ${name}` : "Continue";
+  }
+}
+
 /**
- * Embed URL for the in-page floating directions window (no API key).
- * Google Maps embed honours an empty origin, so it routes from wherever
- * the visitor is; Navigator loads its 3D map with the spot as destination.
+ * Fetch a route from the OSRM demo server. Throws on a non-OK code, a
+ * missing route, or a network/timeout failure. The caller retries once.
  */
-export function googleMapsEmbedUrl(lat: number, lng: number): string {
-  return `https://maps.google.com/maps?saddr=&daddr=${lat},${lng}&output=embed`;
+export async function fetchOsrmRoute(
+  mode: TravelMode,
+  from: { lat: number; lng: number },
+  to: { lat: number; lng: number },
+  signal: AbortSignal,
+): Promise<OsrmRoute> {
+  const url =
+    `${OSRM_BASE}/${mode}/${from.lng},${from.lat};${to.lng},${to.lat}` +
+    `?overview=full&geometries=geojson&steps=true`;
+  const res = await fetch(url, { signal });
+  if (!res.ok) throw new Error(`OSRM ${res.status}`);
+  const data = (await res.json()) as OsrmResponse;
+  const route = data.code === "Ok" ? data.routes?.[0] : undefined;
+  if (!route || !route.legs?.[0]) throw new Error("OSRM no route");
+  const steps: OsrmStep[] = route.legs[0].steps.map((s) => ({
+    instruction: stepInstruction(s.maneuver.type, s.maneuver.modifier, (s.name ?? "").trim()),
+    distance: s.distance,
+    duration: s.duration,
+  }));
+  return {
+    distance: route.distance,
+    duration: route.duration,
+    geometry: route.geometry,
+    steps,
+  };
 }
 
-export function directionsEmbedUrl(
-  choice: DirectionsChoice,
-  lat: number,
-  lng: number,
-  label?: string,
-): string {
-  return choice === "google"
-    ? googleMapsEmbedUrl(lat, lng)
-    : navigatorDirectionsUrl(lat, lng, label);
+/** 683 m → "684 m"; 1250 m → "1.3 km". */
+export function formatDistance(metres: number): string {
+  if (metres < 1000) return `${Math.round(metres)} m`;
+  return `${(metres / 1000).toFixed(1)} km`;
 }
 
-export type DirectionsChoice = "google" | "navigator";
+/** 133 s → "2 min"; 45 s → "1 min"; 3720 s → "1 h 2 min". */
+export function formatDuration(seconds: number): string {
+  const total = Math.round(seconds);
+  if (total < 60) return "under a minute";
+  const mins = Math.round(total / 60);
+  if (mins < 60) return `${mins} min`;
+  const hours = Math.floor(mins / 60);
+  const rest = mins % 60;
+  return rest > 0 ? `${hours} h ${rest} min` : `${hours} h`;
+}
+
+// ── Stored choice + events ─────────────────────────────────────────────────
 
 export const DIRECTIONS_CHOICE_KEY = "imat_directions_choice";
 
 /** Custom event a "Get directions" trigger dispatches; the modal host listens for it. */
 export const DIRECTIONS_OPEN_EVENT = "imat:open-directions";
 
-/** Event that opens the floating directions window with a chosen service. */
+/** Event that opens the floating directions window with a chosen mode. */
 export const DIRECTIONS_WINDOW_EVENT = "imat:open-directions-window";
 
 /** Dispatched when the stored choice changes, so buttons can update their "change" affordance. */
@@ -81,7 +209,7 @@ export function getStoredDirectionsChoice(): DirectionsChoice | null {
   if (typeof window === "undefined") return null;
   try {
     const value = window.localStorage.getItem(DIRECTIONS_CHOICE_KEY);
-    return value === "google" || value === "navigator" ? value : null;
+    return value === "foot" || value === "bike" || value === "driving" ? value : null;
   } catch {
     return null;
   }
@@ -109,11 +237,11 @@ export function clearDirectionsChoice(): void {
 }
 
 /**
- * Open the floating directions window with a chosen service. The visitor
- * never leaves the page: the service loads embedded in a draggable
- * panel, and the "Open in new tab" link in its header is the only way
- * out (for full turn-by-turn/voice in the Google Maps app, or the full
- * Navigator). The host mounted in the root layout renders the window.
+ * Open the floating directions window with a chosen mode. The visitor
+ * never leaves the page: the route draws on our own map in a draggable
+ * panel, and the "Open in Google Maps" link in its header is the only
+ * way out (for full turn-by-turn/voice in the Google Maps app). The
+ * host mounted in the root layout renders the window.
  */
 export function openDirectionsWindow(
   choice: DirectionsChoice,
@@ -133,8 +261,7 @@ export function openDirectionsWindow(
  * Ask for directions to a spot. Any "Get directions" trigger — a React
  * button or a button inside a Leaflet popup — calls this; the single
  * host mounted in the root layout decides whether to show the modal or
- * go straight to a remembered choice (which opens the floating window
- * with that service).
+ * go straight to a remembered mode (which opens the floating window).
  */
 export function requestDirections(request: DirectionsRequest): void {
   if (typeof window === "undefined") return;
