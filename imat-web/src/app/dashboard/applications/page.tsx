@@ -24,6 +24,10 @@ const BASE_ASSIGNABLE_ROLES = [
   "technical_officer",
   "faculty_advisor",
   "works_dept",
+  "secretary",
+  "financial_secretary",
+  "hse_officer",
+  "member",
 ];
 const OWNER_ASSIGNABLE_ROLES = ["owner", "admin", ...BASE_ASSIGNABLE_ROLES];
 

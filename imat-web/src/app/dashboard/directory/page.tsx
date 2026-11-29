@@ -49,6 +49,10 @@ const ROLE_OPTIONS = [
   "advocacy_officer",
   "faculty_advisor",
   "works_dept",
+  "secretary",
+  "financial_secretary",
+  "hse_officer",
+  "member",
 ];
 
 export default function MemberDirectoryPage() {

@@ -21,7 +21,20 @@ const bodySchema = z.object({
   leadership: z.string().max(10).optional().default(""),
   leadershipDetail: z.string().max(1000).optional().default(""),
   workingGroups: z.array(z.string()).max(10),
-  positions: z.array(z.string()).max(10),
+  positions: z
+    .array(
+      z.enum([
+        "president",
+        "vice_president",
+        "secretary",
+        "financial_secretary",
+        "technical_officer",
+        "advocacy_officer",
+        "hse_officer",
+        "member",
+      ])
+    )
+    .max(10),
   skills: z.array(z.string()).max(20),
   otherSkills: z.string().max(300).optional().default(""),
   motivation: z.string().min(1).max(4000),

@@ -47,7 +47,7 @@ CREATE TABLE IF NOT EXISTS users (
   phone TEXT,
   level INTEGER,
   cgpa NUMERIC(3,2),
-  role TEXT NOT NULL DEFAULT 'applicant' CHECK (role IN ('applicant', 'field_officer', 'documentation_officer', 'advocacy_officer', 'technical_officer', 'president', 'vice_president', 'faculty_advisor', 'works_dept', 'admin', 'owner')),
+  role TEXT NOT NULL DEFAULT 'applicant' CHECK (role IN ('applicant', 'field_officer', 'documentation_officer', 'advocacy_officer', 'technical_officer', 'president', 'vice_president', 'faculty_advisor', 'works_dept', 'admin', 'owner', 'secretary', 'financial_secretary', 'hse_officer', 'member')),
   status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'inactive', 'graduated')),
   notifications_enabled BOOLEAN NOT NULL DEFAULT false,
   notify_news BOOLEAN NOT NULL DEFAULT true,
@@ -72,6 +72,8 @@ CREATE INDEX IF NOT EXISTS users_role_status_idx ON users(role, status);
 -- (CREATE TABLE IF NOT EXISTS above only applies to fresh installs, and the
 -- inline CHECK is unnamed, so Postgres auto-named it users_role_check.
 -- Drop whichever role CHECK exists, matched by definition, not by name.)
+-- The list also carries the roles added 2026-11-29 (secretary,
+-- financial_secretary, hse_officer, member).
 DO $$
 DECLARE
   r RECORD;
@@ -94,7 +96,7 @@ BEGIN
   ) THEN
     ALTER TABLE public.users
     ADD CONSTRAINT users_role_check
-    CHECK (role IN ('applicant', 'field_officer', 'documentation_officer', 'advocacy_officer', 'technical_officer', 'president', 'vice_president', 'faculty_advisor', 'works_dept', 'admin', 'owner'));
+    CHECK (role IN ('applicant', 'field_officer', 'documentation_officer', 'advocacy_officer', 'technical_officer', 'president', 'vice_president', 'faculty_advisor', 'works_dept', 'admin', 'owner', 'secretary', 'financial_secretary', 'hse_officer', 'member'));
   END IF;
 END $$;
 

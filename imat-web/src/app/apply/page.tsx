@@ -409,22 +409,29 @@ export default function ApplyPage() {
               <div className="flex flex-col gap-3 text-textDefault">
                 <div className="flex items-center flex-wrap gap-3">
                   <label className={`flex items-center gap-3 ${selectedLevel && selectedLevel !== "500L" ? "opacity-50 line-through" : "cursor-pointer"}`}>
-                    <input type="checkbox" name="positions" value="Team Coordinator" disabled={selectedLevel && selectedLevel !== "500L" ? true : false} className="w-5 h-5 cursor-pointer" /> 
-                    Team Coordinator
+                    <input type="checkbox" name="positions" value="president" disabled={selectedLevel && selectedLevel !== "500L" ? true : false} className="w-5 h-5 cursor-pointer" /> 
+                    President
                   </label>
                   <span className="text-[11px] bg-warningDim text-warning px-2 py-0.5 rounded-full font-bold">500L Only</span>
                 </div>
                 <div className="flex items-center flex-wrap gap-3">
                   <label className={`flex items-center gap-3 ${selectedLevel && selectedLevel !== "400L" ? "opacity-50 line-through" : "cursor-pointer"}`}>
-                    <input type="checkbox" name="positions" value="Assistant Coordinator" disabled={selectedLevel && selectedLevel !== "400L" ? true : false} className="w-5 h-5 cursor-pointer" /> 
-                    Assistant Coordinator
+                    <input type="checkbox" name="positions" value="vice_president" disabled={selectedLevel && selectedLevel !== "400L" ? true : false} className="w-5 h-5 cursor-pointer" /> 
+                    Vice President
                   </label>
                   <span className="text-[11px] bg-success/20 text-success px-2 py-0.5 rounded-full font-bold">400L Only</span>
                 </div>
                 
-                {["Secretary", "Financial Secretary", "Director of Assessments", "Director of Advocacy & Public Relations", "HSE Officer", "General Member"].map(pos => (
-                  <label key={pos} className="flex items-center gap-3 cursor-pointer">
-                    <input type="checkbox" name="positions" value={pos} className="w-5 h-5 cursor-pointer" /> {pos}
+                {[
+                  ["secretary", "Secretary"],
+                  ["financial_secretary", "Financial Secretary"],
+                  ["technical_officer", "Technical Officer"],
+                  ["advocacy_officer", "Advocacy Officer"],
+                  ["hse_officer", "HSE Officer"],
+                  ["member", "Member"],
+                ].map(([value, label]) => (
+                  <label key={value} className="flex items-center gap-3 cursor-pointer">
+                    <input type="checkbox" name="positions" value={value} className="w-5 h-5 cursor-pointer" /> {label}
                   </label>
                 ))}
               </div>

@@ -23,6 +23,10 @@ const roleSchema = z.enum([
   "advocacy_officer",
   "faculty_advisor",
   "works_dept",
+  "secretary",
+  "financial_secretary",
+  "hse_officer",
+  "member",
 ]);
 
 const bodySchema = z.object({

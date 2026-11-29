@@ -1,4 +1,5 @@
 import {
+  ClipboardList,
   Crown,
   FileText,
   GraduationCap,
@@ -6,9 +7,11 @@ import {
   MapPin,
   Megaphone,
   Shield,
+  ShieldAlert,
   ShieldCheck,
   User,
   Users,
+  Wallet,
   Wrench,
   type LucideIcon,
 } from "lucide-react";
@@ -30,6 +33,10 @@ const ROLE_META: Record<string, { tone: string; Icon: LucideIcon }> = {
   field_officer: { tone: "bg-warning/10 text-warning border-warning/20", Icon: MapPin },
   advocacy_officer: { tone: "bg-success/10 text-success border-success/20", Icon: Megaphone },
   works_dept: { tone: "bg-danger/10 text-danger border-danger/20", Icon: HardHat },
+  secretary: { tone: "bg-primary/10 text-primary border-primary/20", Icon: ClipboardList },
+  financial_secretary: { tone: "bg-warning/10 text-warning border-warning/20", Icon: Wallet },
+  hse_officer: { tone: "bg-danger/10 text-danger border-danger/20", Icon: ShieldAlert },
+  member: { tone: "bg-bg3 text-text2 border-soft", Icon: User },
   applicant: { tone: "bg-bg3 text-text2 border-soft", Icon: User },
 };
 

@@ -9,7 +9,11 @@ export const ROLE_PRIORITY: Record<string, number> = {
   field_officer: 7,
   advocacy_officer: 8,
   works_dept: 9,
-  applicant: 10,
+  secretary: 10,
+  financial_secretary: 11,
+  hse_officer: 12,
+  member: 13,
+  applicant: 14,
 };
 
 export const ROLE_LABELS: Record<string, string> = {
@@ -23,6 +27,10 @@ export const ROLE_LABELS: Record<string, string> = {
   technical_officer: "Technical Officer",
   faculty_advisor: "Faculty Advisor",
   works_dept: "Works Dept Liaison",
+  secretary: "Secretary",
+  financial_secretary: "Financial Secretary",
+  hse_officer: "HSE Officer",
+  member: "Member",
   applicant: "Applicant",
 };
 
