@@ -1,0 +1,29 @@
+name: Publish scheduled broadcasts
+
+# Fires the scheduled-broadcast sweep every 15 minutes. The endpoint only
+# publishes drafts whose scheduled_at has arrived, and it is idempotent, so
+# a run that finds nothing (or a duplicate run) is a no-op.
+#
+# Setup (one-time): set the same random value as the CRON_SECRET env var in
+# Vercel and as the IMAT_CRON_SECRET secret on this repo, e.g.:
+#   openssl rand -hex 32
+# Until then the endpoint answers 503 and the news-manager page load sweep
+# still publishes due broadcasts while an admin is online.
+on:
+  schedule:
+    - cron: "*/15 * * * *"
+  workflow_dispatch:
+
+jobs:
+  publish-scheduled:
+    name: Publish due broadcasts
+    runs-on: ubuntu-latest
+    env:
+      SITE_URL: https://imat-futa.vercel.app
+    steps:
+      - name: Publish due broadcasts
+        env:
+          CRON_SECRET: ${{ secrets.IMAT_CRON_SECRET }}
+        run: |
+          curl -sS --max-time 30 -X POST "$SITE_URL/api/announcements/publish-scheduled" \
+            -H "Authorization: Bearer $CRON_SECRET" || true
