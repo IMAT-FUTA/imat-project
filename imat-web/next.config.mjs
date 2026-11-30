@@ -65,7 +65,11 @@ const nextConfig = {
               // tile.openstreetmap.org: the 2D Leaflet base-map tiles.
               // (They were missing here, so the tiles were blocked and
               // the map stayed grey — the CSP, not the tile host.)
-              "img-src 'self' data: blob: https://res.cloudinary.com https://i.ytimg.com https://i.vimeocdn.com https://tile.openstreetmap.org",
+              // tiles.openfreemap.org: the 3D map's sprite image and
+              // natural-earth raster tiles load as <img> — without this
+              // host in img-src the browser blocks them, MapLibre fires
+              // an error, and the 3D tab shows "couldn't load".
+              "img-src 'self' data: blob: https://res.cloudinary.com https://i.ytimg.com https://i.vimeocdn.com https://tile.openstreetmap.org https://tiles.openfreemap.org",
               // tiles.openfreemap.org: the 3D map's style JSON, vector
               // tiles, glyphs and sprites (MapLibre fetches them).
               // router.project-osrm.org: our in-window directions routes.
