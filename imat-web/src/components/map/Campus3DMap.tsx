@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import "maplibre-gl/dist/maplibre-gl.css";
+import "maplibre-gl-v5/dist/maplibre-gl.css";
 import {
   CAMPUS_CENTER,
   MAP_STATUS_LABEL,
@@ -29,10 +29,24 @@ import MapSkeleton from "@/components/map/MapSkeleton";
  * blob: URL, so it works under the existing CSP (worker-src 'self' blob:)
  * with no worker file to resolve. v5 renders the same style, pins and
  * popups, and it is also the last version with WebGL1 support, so
- * low-end phones keep working. The v6 stylesheet imported above already
- * covers the v5 map too (verified: v6 CSS is a superset of v5's
- * maplibregl-* classes), so no second stylesheet is loaded. The committed
- * v6 worker copy in public/ is left in place (harmless, unused now).
+ * low-end phones keep working. The stylesheet imported above is the v5
+ * one, paired with the v5 runtime. The committed v6 worker copy in
+ * public/ is left in place (harmless, unused now).
+ *
+ * Blank-map root cause (found Nov 2026 via a temporary on-screen
+ * diagnostics readout, since removed): the map was healthy — v5, WebGL2,
+ * loaded, tiles loaded, 24 markers — but its container measured 1102x0.
+ * The container carried `absolute inset-0`, and MapLibre's own stylesheet
+ * sets `.maplibregl-map { position: relative }`, which beat the Tailwind
+ * `.absolute` class (same specificity; unlayered library CSS wins over
+ * layered utilities, and the dynamic chunk's CSS loads after the global
+ * CSS anyway). With position relative, `inset: 0` stopped stretching the
+ * element, and with only absolutely-positioned children it collapsed to
+ * zero height — so the map's viewport was 0 tall, nothing could paint,
+ * and no error fired. Fixed by making the container an in-flow `h-full`
+ * div (the layout MapLibre expects) inside a wrapper whose height is set
+ * in plain CSS (`.map-3d-wrap` in globals.css), plus a `resize()` after
+ * layout settles so the map re-measures if it was ever created sizeless.
  *
  * Watchdog: "load" does not wait for tiles, so a stalled tile fetch used
  * to present as a silent blank instead of a failure panel. After "load"
@@ -60,6 +74,8 @@ interface MapLike {
   addControl(control: unknown, position?: string): void;
   /** True once every visible tile has loaded (false while tiles are still arriving). */
   areTilesLoaded(): boolean;
+  /** Re-measure the container and resize the canvas (call after layout settles). */
+  resize(): void;
   on(type: string, listener: (e: unknown) => void): void;
   off(type: string, listener: (e: unknown) => void): void;
   remove(): void;
@@ -81,8 +97,6 @@ interface MapLibreLike {
   Popup: new (options: { offset: number; closeButton: boolean }) => PopupLike;
   NavigationControl: new (options: { visualizePitch: boolean }) => unknown;
   LngLatBounds: new () => LngLatBoundsLike;
-  /** Library version string, when the module exposes it. */
-  version?: string;
 }
 
 /** 2 = WebGL2, 1 = WebGL1 only, 0 = no WebGL at all. */
@@ -204,27 +218,6 @@ export default function Campus3DMap({
   const stageRef = useRef("waiting for style");
   // Post-load tile watchdog timer id (a ref so retry() can clear it too).
   const tileWatchdogRef = useRef<number | undefined>(undefined);
-  // TEMPORARY diagnostics readout (remove once the blank-3D cause is found):
-  // the cloud browser has no DevTools/console, so the map's live runtime
-  // state is printed on the page instead. Refreshed every second while
-  // mounted; cleared on unmount. See the interval effect below.
-  type Diag = {
-    version: string;
-    webgl: number | null;
-    loaded: boolean;
-    tilesLoaded: boolean | null;
-    failReason: string;
-    stage: string;
-    canvas: string;
-    container: string;
-    markers: number;
-    pbf: number;
-    contextLost: boolean;
-  };
-  const [diag, setDiag] = useState<Diag | null>(null);
-  const [webglVersion, setWebglVersion] = useState<number | null>(null);
-  const [mlVersion, setMlVersion] = useState<string | null>(null);
-  const [contextLost, setContextLost] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
@@ -286,14 +279,12 @@ export default function Campus3DMap({
       }
       console.error("[3d-map] webglcontextlost");
       setErrorDetail("graphics context lost");
-      setContextLost(true);
       setFailReason("webglcontext");
     };
     async function init() {
       if (!containerRef.current) return;
       // No WebGL at all — say so honestly instead of spinning forever.
       const version = getWebGLVersion();
-      setWebglVersion(version);
       if (version === 0) {
         if (!cancelled) setFailReason("webgl");
         return;
@@ -308,7 +299,6 @@ export default function Campus3DMap({
         const ml = (await import("maplibre-gl-v5")) as unknown as MapLibreLike;
         if (cancelled || !containerRef.current) return;
         mlRef.current = ml;
-        setMlVersion(ml.version ?? null);
         loadedRef.current = false;
         // A stalled style/tiles fetch never fires "load" — the 15s timeout
         // is what stops the skeleton from spinning forever (seen on a real
@@ -329,10 +319,19 @@ export default function Campus3DMap({
           new ml.NavigationControl({ visualizePitch: true }),
           "top-right",
         );
+        // Re-measure once layout has settled: the map sizes its canvas
+        // from the container at creation, and if the container had no size
+        // yet it would keep a 0-height viewport and paint nothing.
+        requestAnimationFrame(() => {
+          if (!cancelled) created.resize();
+        });
         created.on("load", () => {
           loadedRef.current = true;
           if (loadTimer !== undefined) window.clearTimeout(loadTimer);
           if (!cancelled) setLoaded(true);
+          // The container has its final size by now — re-measure so the
+          // canvas matches it before the tiles arrive.
+          created.resize();
           // "load" fires on style + TileJSON only — it does NOT wait for
           // tiles. If the tiles never arrive, the map sits blank with no
           // error, so check a few seconds later and fail honestly.
@@ -420,54 +419,6 @@ export default function Campus3DMap({
     }
   }, [defects, landmarksVisible, loaded]);
 
-  // TEMPORARY diagnostics readout (remove once the blank-3D cause is found):
-  // refresh the live runtime snapshot every second while mounted. The
-  // effect re-runs when the key states change so the closure stays fresh.
-  useEffect(() => {
-    const refresh = () => {
-      const container = containerRef.current;
-      const canvas = container?.querySelector("canvas") as HTMLCanvasElement | null;
-      const map = mapRef.current;
-      let tilesLoaded: boolean | null = null;
-      try {
-        tilesLoaded = map ? map.areTilesLoaded() : null;
-      } catch {
-        tilesLoaded = null;
-      }
-      // Read-only count from the performance resource buffer (no fetch
-      // patching): a lower bound, entries can be evicted when the buffer
-      // fills, so treat 0 as "none observed" rather than "none requested".
-      let pbf = -1;
-      try {
-        pbf = performance
-          .getEntriesByType("resource")
-          .filter((e) => e.name.includes(".pbf")).length;
-      } catch {
-        pbf = -1;
-      }
-      setDiag({
-        version: mlVersion ?? "v5 (maplibre-gl-v5)",
-        webgl: webglVersion,
-        loaded,
-        tilesLoaded,
-        failReason,
-        stage,
-        canvas: canvas
-          ? `${canvas.width}×${canvas.height} attr, ${canvas.clientWidth}×${canvas.clientHeight} px`
-          : "none",
-        container: container
-          ? `${container.clientWidth}×${container.clientHeight} px`
-          : "none",
-        markers: markersRef.current.length,
-        pbf,
-        contextLost,
-      });
-    };
-    refresh();
-    const id = window.setInterval(refresh, 1000);
-    return () => window.clearInterval(id);
-  }, [loaded, failReason, stage, contextLost, webglVersion, mlVersion, mapKey]);
-
   const retry = () => {
     fittedRef.current = false;
     loadedRef.current = false;
@@ -480,18 +431,16 @@ export default function Campus3DMap({
     setErrorDetail(null);
     setFailReason("none");
     setLoaded(false);
-    setContextLost(false);
     setMapKey((k) => k + 1);
   };
 
   const fail = failReason === "none" ? null : FAIL_COPY[failReason];
 
   return (
-    <>
-    <div className="relative h-[420px] w-full sm:h-[520px]">
+    <div className="map-3d-wrap relative w-full">
       <div
         ref={containerRef}
-        className="absolute inset-0"
+        className="h-full w-full"
         role="application"
         aria-label="3D campus map of reported defects and landmarks"
       />
@@ -533,28 +482,5 @@ export default function Campus3DMap({
         </div>
       )}
     </div>
-    {/* TEMPORARY — 3D diagnostics readout, remove once the blank-map cause is found. */}
-    <div className="mt-2 text-xs leading-relaxed text-text3">
-      <p className="font-semibold">3D diagnostics (temporary)</p>
-      <p>MapLibre: {diag?.version ?? "…"}</p>
-      <p>WebGL: {diag?.webgl ?? "…"}</p>
-      <p>Loaded: {diag ? (diag.loaded ? "yes" : "no") : "…"}</p>
-      <p>
-        Tiles loaded:{" "}
-        {diag === null || diag.tilesLoaded === null
-          ? "n/a"
-          : diag.tilesLoaded
-            ? "yes"
-            : "no"}
-      </p>
-      <p>Fail: {diag?.failReason ?? "…"}</p>
-      <p>Stage: {diag?.stage ?? "…"}</p>
-      <p>Canvas: {diag?.canvas ?? "…"}</p>
-      <p>Container: {diag?.container ?? "…"}</p>
-      <p>Markers: {diag?.markers ?? "…"}</p>
-      <p>.pbf requests: {diag !== null && diag.pbf >= 0 ? diag.pbf : "n/a"}</p>
-      <p>Context lost: {diag ? (diag.contextLost ? "yes" : "no") : "…"}</p>
-    </div>
-    </>
   );
 }

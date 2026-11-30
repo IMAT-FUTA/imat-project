@@ -130,6 +130,29 @@
     height: auto;
   }
 
+  /* 3D map wrapper: explicit height in plain CSS, not a Tailwind utility,
+     so the map can never collapse to zero height if a utility is missing
+     or overridden. This is the root cause of the blank 3D map (Nov 2026):
+     the MapLibre container carried `absolute inset-0`, but MapLibre's own
+     stylesheet sets `.maplibregl-map { position: relative }`, which beat
+     the Tailwind `.absolute` class (same specificity, unlayered library
+     CSS wins over layered utilities) — so the container went relative,
+     `inset: 0` stopped stretching it, and with only absolutely-positioned
+     children it collapsed to 1102x0 while the map reported "loaded". The
+     MapLibre container is now an in-flow h-full div, which is the layout
+     the library expects, and this wrapper guarantees the height. */
+  .map-3d-wrap {
+    height: 420px;
+    min-height: 420px;
+  }
+
+  @media (min-width: 640px) {
+    .map-3d-wrap {
+      height: 520px;
+      min-height: 520px;
+    }
+  }
+
   select {
     width: 100%;
     max-width: 100%;
