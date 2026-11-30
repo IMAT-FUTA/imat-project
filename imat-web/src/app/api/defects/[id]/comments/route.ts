@@ -7,6 +7,7 @@ import { enforceRateLimit } from "@/lib/serverRateLimit";
 import { sanitizeMultilineText, sanitizePlainText } from "@/lib/inputSanitizer";
 import { containsBlockedWord } from "@/lib/badWords";
 import { resolveReactor } from "@/lib/commentReactions";
+import { revalidatePublicDefectsFeed } from "@/lib/revalidateFeed";
 
 // Public comments on a defect: anyone can post, no account needed.
 // The insert uses the service-role client because visitors have no auth
@@ -247,6 +248,10 @@ export async function POST(
     console.error("Public comment insert failed.");
     return NextResponse.json({ error: "Failed to post the comment." }, { status: 500 });
   }
+
+  // The card comment counts come from the cached feed — purge it so
+  // the new comment shows on the tracker right away.
+  revalidatePublicDefectsFeed();
 
   // A visitor gets a one-time delete token back with the posted comment
   // (member posts keep delete_token_hash null — members delete by

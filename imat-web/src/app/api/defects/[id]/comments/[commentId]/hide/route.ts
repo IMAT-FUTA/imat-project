@@ -4,6 +4,7 @@ import { createSupabaseClient } from "@/lib/supabase/server";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 import { enforceRateLimit } from "@/lib/serverRateLimit";
 import { isMemberAuthor } from "@/lib/access";
+import { revalidatePublicDefectsFeed } from "@/lib/revalidateFeed";
 
 // Hide / unhide a public comment. Any signed-in member (not applicants)
 // can hide a comment; hidden comments are invisible to visitors and
@@ -99,6 +100,10 @@ export async function POST(
     console.error("Comment hide failed.");
     return NextResponse.json({ error: "Failed to update the comment." }, { status: 500 });
   }
+
+  // Hiding/unhiding changes the visible count in the cached feed —
+  // purge it so the card count updates right away.
+  revalidatePublicDefectsFeed();
 
   return NextResponse.json({ ok: true, hidden: parsed.data.hidden });
 }

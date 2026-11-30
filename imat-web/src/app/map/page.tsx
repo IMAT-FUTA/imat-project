@@ -8,7 +8,8 @@ import { createSupabaseClient } from "@/lib/supabase/client";
 import FilterChips from "@/components/list/FilterChips";
 import EmptyState from "@/components/ui/EmptyState";
 import { Breadcrumbs } from "@/components/layout/Breadcrumbs";
-import { publicStatusGroup } from "@/lib/defects";
+import { publicStatusGroup, PUBLIC_DEFECTS_FEED_PATH } from "@/lib/defects";
+import { FEED_POLL_MS, mergeRowsById } from "@/lib/feedPoll";
 import { MAP_STATUSES, MAP_STATUS_LABEL, STATUS_PIN_COLOR } from "@/lib/mapPins";
 import { CAMPUS_LANDMARKS, zoneAnchor } from "@/lib/landmarks";
 import MapSkeleton from "@/components/map/MapSkeleton";
@@ -32,6 +33,11 @@ const Campus3DMap = dynamic(() => import("@/components/map/Campus3DMap"), {
     </div>
   ),
 });
+
+// The map needs every pinned defect, so it walks the feed at the max
+// page size; the loop stops at 1,000 rows as a safety cap.
+const MAP_FEED_PAGE_SIZE = 100;
+const MAP_FEED_MAX_ROWS = 1000;
 
 type MapRow = {
   id: string;
@@ -64,6 +70,18 @@ function CampusMapContent() {
   const [defects, setDefects] = useState<MapRow[]>([]);
   const [zones, setZones] = useState<ZoneRow[]>([]);
   const [loading, setLoading] = useState(true);
+  // Ref mirrors for the background poll (below): the poll runs on a
+  // timer, so it reads current state through refs instead of closing
+  // over a stale render.
+  const defectsRef = useRef<MapRow[]>([]);
+  useEffect(() => {
+    defectsRef.current = defects;
+  }, [defects]);
+  const zonesRef = useRef<ZoneRow[]>([]);
+  useEffect(() => {
+    zonesRef.current = zones;
+  }, [zones]);
+  const pollingRef = useRef(false);
   // Status + category + view + landmarks live in the URL (?status=&category=&view=&landmarks=)
   // so Back, refresh, and a shared link restore the map. The search box is a
   // fly-to action, not a filter, so it stays out of the URL. ?defect= is a
@@ -99,13 +117,42 @@ function CampusMapContent() {
   const searchBoxRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
+    // The map needs every pinned defect, so it walks the cached public
+    // feed (max 100 per page) until the total is loaded — with 9 defects
+    // today that is a single request. If the feed ever fails, fall back
+    // to the old direct queries rather than showing an empty map.
     const fetchData = async () => {
-      const supabase = createSupabaseClient();
-      const [{ data: defectData }, { data: zoneData }] = await Promise.all([
-        supabase
-          .from("defects")
-          .select(
-            `
+      try {
+        const all: MapRow[] = [];
+        let offset = 0;
+        let total = Number.POSITIVE_INFINITY;
+        let zonesFromFeed: ZoneRow[] = [];
+        while (offset < total && offset < MAP_FEED_MAX_ROWS) {
+          const res = await fetch(
+            `${PUBLIC_DEFECTS_FEED_PATH}?limit=${MAP_FEED_PAGE_SIZE}&offset=${offset}`,
+          );
+          if (!res.ok) throw new Error("Feed unavailable.");
+          const page = (await res.json()) as {
+            defects?: MapRow[];
+            zones?: ZoneRow[];
+            total?: number;
+          };
+          const rows = page.defects ?? [];
+          if (rows.length === 0) break;
+          all.push(...rows);
+          if (offset === 0) zonesFromFeed = page.zones ?? [];
+          total = page.total ?? rows.length;
+          offset += rows.length;
+        }
+        setDefects(all);
+        setZones(zonesFromFeed);
+      } catch {
+        const supabase = createSupabaseClient();
+        const [{ data: defectData }, { data: zoneData }] = await Promise.all([
+          supabase
+            .from("defects")
+            .select(
+              `
             id,
             title,
             status,
@@ -116,16 +163,75 @@ function CampusMapContent() {
             campus_zone_id,
             campus_zones(name)
           `,
-          )
-          .order("created_at", { ascending: false }),
-        supabase.from("campus_zones").select("id, name").order("name", { ascending: true }),
-      ]);
-      if (defectData) setDefects(defectData as unknown as MapRow[]);
-      if (zoneData) setZones(zoneData as ZoneRow[]);
+            )
+            .order("created_at", { ascending: false }),
+          supabase.from("campus_zones").select("id, name").order("name", { ascending: true }),
+        ]);
+        if (defectData) setDefects(defectData as unknown as MapRow[]);
+        if (zoneData) setZones(zoneData as ZoneRow[]);
+      }
       setLoading(false);
     };
     fetchData();
   }, []);
+
+  // Silent background refresh — same deal as the tracker (see
+  // src/lib/feedPoll.ts): every 30s the map re-fetches the cached feed
+  // and updates pins + the "Issues in view" list in place when the data
+  // changed. Visible-tab only, pause when hidden, refresh once on
+  // return. State only changes when the payload actually changed, so
+  // there is no flicker; filters, search, view and scroll are untouched
+  // (the deep-link effects are guarded by their applied refs).
+  useEffect(() => {
+    if (loading) return;
+    const refresh = async () => {
+      if (pollingRef.current || document.visibilityState !== "visible") return;
+      const loaded = defectsRef.current.length;
+      if (loaded === 0) return;
+      pollingRef.current = true;
+      try {
+        const fresh: MapRow[] = [];
+        let freshZones: ZoneRow[] | null = null;
+        let offset = 0;
+        while (offset < loaded && offset < MAP_FEED_MAX_ROWS) {
+          const res = await fetch(
+            `${PUBLIC_DEFECTS_FEED_PATH}?limit=${MAP_FEED_PAGE_SIZE}&offset=${offset}`,
+          );
+          if (!res.ok) return;
+          const page = (await res.json()) as {
+            defects?: MapRow[];
+            zones?: ZoneRow[];
+          };
+          const rows = page.defects ?? [];
+          if (rows.length === 0) break;
+          fresh.push(...rows);
+          if (offset === 0) freshZones = page.zones ?? null;
+          offset += rows.length;
+        }
+        const merged = mergeRowsById(defectsRef.current, fresh);
+        if (merged !== defectsRef.current) setDefects(merged);
+        if (freshZones && JSON.stringify(freshZones) !== JSON.stringify(zonesRef.current)) {
+          setZones(freshZones);
+        }
+      } catch {
+        // A failed background refresh is silent — the loaded pins stay
+        // and the next tick retries.
+      } finally {
+        pollingRef.current = false;
+      }
+    };
+    const onVisibility = () => {
+      if (document.visibilityState === "visible") void refresh();
+    };
+    document.addEventListener("visibilitychange", onVisibility);
+    const timer = window.setInterval(() => {
+      void refresh();
+    }, FEED_POLL_MS);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener("visibilitychange", onVisibility);
+    };
+  }, [loading]);
 
   // Close the search dropdown on an outside tap.
   useEffect(() => {

@@ -1,6 +1,17 @@
 import { AlertCircle, ArrowUpCircle, CheckCircle, Clock, type LucideIcon } from "lucide-react";
 
 /**
+ * The cached public defects feed (GET /api/public/defects): one response
+ * with the defect rows, visible comment counts, zones and total that the
+ * tracker and map used to fetch straight from Supabase on every load.
+ * Every write path that changes what the feed serves revalidates this
+ * path on demand (report creation, dashboard lifecycle actions,
+ * comment create/hide/delete), so its 30s max-age is only a fallback
+ * bound, never the normal delay.
+ */
+export const PUBLIC_DEFECTS_FEED_PATH = "/api/public/defects";
+
+/**
  * Shared public-facing defect helpers. The public site shows plain stage
  * names — escalated is its own status ("Escalated"), not folded into
  * "Under Assessment" — and acknowledged_by_works reads as "Works Notified".

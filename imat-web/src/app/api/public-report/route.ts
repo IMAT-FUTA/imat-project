@@ -4,6 +4,7 @@ import { z } from "zod";
 import { enforceRateLimit } from "@/lib/serverRateLimit";
 import { sanitizeMultilineText, sanitizePlainText, sanitizeUrlList } from "@/lib/inputSanitizer";
 import { verifyTurnstileToken } from "@/lib/turnstile";
+import { revalidatePublicDefectsFeed } from "@/lib/revalidateFeed";
 
 const bodySchema = z.object({
   title: z.string().trim().min(3).max(80),
@@ -172,6 +173,10 @@ export async function POST(request: NextRequest) {
       console.error("Public report insert failed.");
       return NextResponse.json({ error: "Failed to save report." }, { status: 500 });
     }
+
+    // The new defect must show on the tracker and map right away, not
+    // after the feed's 30s cache window.
+    revalidatePublicDefectsFeed();
 
     // The caller shows this ID so the visitor can track the report.
     return NextResponse.json({ ok: true, id: inserted.id }, { status: 201 });

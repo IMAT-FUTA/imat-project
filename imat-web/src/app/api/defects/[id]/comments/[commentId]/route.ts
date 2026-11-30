@@ -5,6 +5,7 @@ import { createSupabaseClient } from "@/lib/supabase/server";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 import { enforceRateLimit } from "@/lib/serverRateLimit";
 import { isAdminOrOwner } from "@/lib/access";
+import { revalidatePublicDefectsFeed } from "@/lib/revalidateFeed";
 
 // Delete a comment. Three ways in:
 // (a) the signed-in author; (b) owner/admin; (c) a visitor holding the
@@ -112,6 +113,10 @@ export async function DELETE(
     console.error("Comment delete failed.");
     return NextResponse.json({ error: "Failed to delete the comment." }, { status: 500 });
   }
+
+  // The card comment counts come from the cached feed — purge it so
+  // the count drops on the tracker right away.
+  revalidatePublicDefectsFeed();
 
   return NextResponse.json({ ok: true });
 }

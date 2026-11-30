@@ -1,6 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { revalidatePublicDefectsFeed } from "@/lib/revalidateFeed";
 import { createSupabaseClient } from "@/lib/supabase/server";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 import { logActivityEvent } from "@/lib/activity/logEvent";
@@ -55,6 +56,10 @@ function revalidateDefect(defectId: string) {
   revalidatePath(`/issues/${defectId}`);
   revalidatePath("/dashboard/defects");
   revalidatePath("/issues");
+  // Every dashboard lifecycle change (status, edit, reassign, photos,
+  // assessment) goes through this helper — purge the cached public feed
+  // too, so the tracker and map show the change on the next load.
+  revalidatePublicDefectsFeed();
 }
 
 const OFFICER_ROLES = ["field_officer", "technical_officer", "works_dept", "admin", "owner"];

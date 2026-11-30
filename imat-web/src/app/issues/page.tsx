@@ -1,6 +1,6 @@
 "use client";
 
-import { Suspense, useEffect, useMemo, useState } from "react";
+import { Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { BarChart2, ImageOff, MapPin, MessageSquare, Plus, SearchX } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -8,7 +8,8 @@ import { createSupabaseClient } from "@/lib/supabase/client";
 import { ExpandableSearch } from "@/components/ExpandableSearch";
 import FilterChips from "@/components/list/FilterChips";
 import DefectStatusBadge from "@/components/defects/DefectStatusBadge";
-import { publicStatusGroup } from "@/lib/defects";
+import { PUBLIC_DEFECTS_FEED_PATH, publicStatusGroup } from "@/lib/defects";
+import { FEED_POLL_MS, mergeRowsById } from "@/lib/feedPoll";
 import NewBadge from "@/components/lastVisit/NewBadge";
 import EmptyState from "@/components/ui/EmptyState";
 import { Breadcrumbs } from "@/components/layout/Breadcrumbs";
@@ -40,6 +41,9 @@ export default function IssuesTrackerPage() {
   );
 }
 
+// One page of the public feed per request; the feed caps at 100.
+const FEED_PAGE_SIZE = 50;
+
 // Counts flicker to "All 0" when the page remounts (e.g. Back from a
 // detail page) while the refetch runs — keep the last non-empty counts
 // visible until the fresh ones land. Module-level so it survives the
@@ -51,6 +55,23 @@ function IssuesTrackerContent() {
   const [defects, setDefects] = useState<Defect[]>([]);
   const [commentCounts, setCommentCounts] = useState<Record<string, number>>({});
   const [loading, setLoading] = useState(true);
+  // Whole-table total from the feed (the "of Y" in "Showing X of Y");
+  // hasMore drives the Load more button below the grid.
+  const [total, setTotal] = useState(0);
+  const [hasMore, setHasMore] = useState(false);
+  const [loadingMore, setLoadingMore] = useState(false);
+  // Ref mirrors for the background poll (below): the poll runs on a
+  // timer, so it reads current state through refs instead of closing
+  // over a stale render.
+  const defectsRef = useRef<Defect[]>([]);
+  useEffect(() => {
+    defectsRef.current = defects;
+  }, [defects]);
+  const totalRef = useRef(0);
+  useEffect(() => {
+    totalRef.current = total;
+  }, [total]);
+  const pollingRef = useRef(false);
   // Search + status + category + zone + sort live in the URL
   // (?q=&status=&category=&zone=&sort=) so Back, refresh, and a shared
   // link restore the list.
@@ -75,6 +96,10 @@ function IssuesTrackerContent() {
   const sort = urlFilters.sort;
   const setSort = (value: string) => updateUrlFilters({ sort: value });
   const [zones, setZones] = useState<Array<{ id: string; name: string }>>([]);
+  const zonesRef = useRef<Array<{ id: string; name: string }>>([]);
+  useEffect(() => {
+    zonesRef.current = zones;
+  }, [zones]);
   // "Track your report" — a visitor types the DEF id from their
   // confirmation and jumps straight to that issue. No sign-in needed.
   const [trackId, setTrackId] = useState("");
@@ -98,12 +123,37 @@ function IssuesTrackerContent() {
     router.push(`/issues/${encodeURIComponent(id)}`);
   };
 
-  useEffect(() => {
-    const fetchDefects = async () => {
-      const supabase = createSupabaseClient();
-      const { data, error } = await supabase
-        .from("defects")
-        .select(`
+  // The list comes from the cached public feed — one shared response
+  // (defects + comment counts + zones + total) instead of every visitor
+  // hitting Supabase directly. If the feed ever fails, fall back to the
+  // old direct queries — a crowd must never see a blank page because
+  // the cache layer hiccuped.
+  const loadFeedPage = async (offset: number, append: boolean) => {
+    const res = await fetch(
+      `${PUBLIC_DEFECTS_FEED_PATH}?limit=${FEED_PAGE_SIZE}&offset=${offset}`,
+    );
+    if (!res.ok) throw new Error("Feed unavailable.");
+    const page = (await res.json()) as {
+      defects?: Defect[];
+      commentCounts?: Record<string, number>;
+      zones?: Array<{ id: string; name: string }>;
+      total?: number;
+    };
+    const rows = page.defects ?? [];
+    setDefects((prev) => (append ? [...prev, ...rows] : rows));
+    setCommentCounts((prev) => ({ ...prev, ...(page.commentCounts ?? {}) }));
+    if (page.zones) setZones(page.zones);
+    const nextTotal = page.total ?? rows.length;
+    setTotal(nextTotal);
+    setHasMore(offset + rows.length < nextTotal);
+    return rows.length;
+  };
+
+  const fetchDirect = async () => {
+    const supabase = createSupabaseClient();
+    const { data, error } = await supabase
+      .from("defects")
+      .select(`
           id,
           title,
           description,
@@ -115,36 +165,140 @@ function IssuesTrackerContent() {
           campus_zone_id,
           campus_zones(name)
         `)
-        .order("created_at", { ascending: false });
+      .order("created_at", { ascending: false });
 
-      if (data && !error) {
-        setDefects(data as unknown as Defect[]);
-        // One grouped read for visible public comment counts across
-        // the listed defects — same visibility as the detail page
-        // (public and not hidden, replies included), no per-card query.
-        const ids = (data as unknown as Defect[]).map((d) => d.id);
-        if (ids.length > 0) {
-          const { data: commentRows } = await supabase
-            .from("defect_comments")
-            .select("defect_id")
-            .in("defect_id", ids)
-            .eq("is_public", true)
-            .eq("is_hidden", false);
-          const counts: Record<string, number> = {};
-          for (const row of commentRows ?? []) {
-            const defectId = (row as { defect_id: string }).defect_id;
-            counts[defectId] = (counts[defectId] ?? 0) + 1;
-          }
-          setCommentCounts(counts);
+    if (data && !error) {
+      setDefects(data as unknown as Defect[]);
+      setTotal((data as unknown as Defect[]).length);
+      setHasMore(false);
+      // One grouped read for visible public comment counts across
+      // the listed defects — same visibility as the detail page
+      // (public and not hidden, replies included), no per-card query.
+      const ids = (data as unknown as Defect[]).map((d) => d.id);
+      if (ids.length > 0) {
+        const { data: commentRows } = await supabase
+          .from("defect_comments")
+          .select("defect_id")
+          .in("defect_id", ids)
+          .eq("is_public", true)
+          .eq("is_hidden", false);
+        const counts: Record<string, number> = {};
+        for (const row of commentRows ?? []) {
+          const defectId = (row as { defect_id: string }).defect_id;
+          counts[defectId] = (counts[defectId] ?? 0) + 1;
         }
+        setCommentCounts(counts);
       }
-      const { data: zoneRows } = await supabase.from("campus_zones").select("id, name").order("name");
-      setZones((zoneRows ?? []) as Array<{ id: string; name: string }>);
+    }
+    const { data: zoneRows } = await supabase.from("campus_zones").select("id, name").order("name");
+    setZones((zoneRows ?? []) as Array<{ id: string; name: string }>);
+  };
+
+  useEffect(() => {
+    const load = async () => {
+      try {
+        await loadFeedPage(0, false);
+      } catch {
+        await fetchDirect();
+      }
       setLoading(false);
     };
-
-    fetchDefects();
+    load();
   }, []);
+
+  const loadMore = async () => {
+    if (loadingMore || !hasMore) return;
+    setLoadingMore(true);
+    try {
+      await loadFeedPage(defects.length, true);
+    } catch {
+      // A failed extra page leaves the loaded cards in place.
+      setHasMore(false);
+    }
+    setLoadingMore(false);
+  };
+
+  // Silent background refresh: every 30s the list re-fetches the cached
+  // feed and updates in place when the data changed. Polling the
+  // edge-cached route costs the database nothing — no Realtime, no
+  // websockets, no direct Supabase polling. Only runs while the tab is
+  // visible; a hidden tab pauses and refreshes once on return. State
+  // only changes when the payload actually changed (rows are merged by
+  // id and compared first), so there is no flicker and no spinner;
+  // filters, search, sort, chips and the track box are URL/local state
+  // and are never touched, and scroll position is undisturbed.
+  useEffect(() => {
+    if (loading) return;
+    const refresh = async () => {
+      if (pollingRef.current || document.visibilityState !== "visible") return;
+      const loaded = defectsRef.current.length;
+      if (loaded === 0) return;
+      pollingRef.current = true;
+      try {
+        const fresh: Defect[] = [];
+        let freshCounts: Record<string, number> = {};
+        let freshZones: Array<{ id: string; name: string }> | null = null;
+        let newTotal = totalRef.current;
+        let offset = 0;
+        while (offset < loaded) {
+          const res = await fetch(
+            `${PUBLIC_DEFECTS_FEED_PATH}?limit=${FEED_PAGE_SIZE}&offset=${offset}`,
+          );
+          if (!res.ok) return;
+          const page = (await res.json()) as {
+            defects?: Defect[];
+            commentCounts?: Record<string, number>;
+            zones?: Array<{ id: string; name: string }>;
+            total?: number;
+          };
+          const rows = page.defects ?? [];
+          if (rows.length === 0) break;
+          fresh.push(...rows);
+          freshCounts = { ...freshCounts, ...(page.commentCounts ?? {}) };
+          if (offset === 0) freshZones = page.zones ?? null;
+          newTotal = page.total ?? newTotal;
+          offset += rows.length;
+        }
+        const merged = mergeRowsById(defectsRef.current, fresh);
+        if (merged !== defectsRef.current) setDefects(merged);
+        if (newTotal !== totalRef.current) setTotal(newTotal);
+        if (freshZones && JSON.stringify(freshZones) !== JSON.stringify(zonesRef.current)) {
+          setZones(freshZones);
+        }
+        // Fresh counts win for refreshed rows (0 when the key is absent,
+        // e.g. all comments deleted); rows outside the window keep theirs.
+        setCommentCounts((prev) => {
+          const next = { ...prev };
+          let changed = false;
+          for (const d of fresh) {
+            const count = freshCounts[d.id] ?? 0;
+            if ((next[d.id] ?? 0) !== count) {
+              next[d.id] = count;
+              changed = true;
+            }
+          }
+          return changed ? next : prev;
+        });
+        setHasMore(merged.length < newTotal);
+      } catch {
+        // A failed background refresh is silent — the loaded list stays
+        // and the next tick retries.
+      } finally {
+        pollingRef.current = false;
+      }
+    };
+    const onVisibility = () => {
+      if (document.visibilityState === "visible") void refresh();
+    };
+    document.addEventListener("visibilitychange", onVisibility);
+    const timer = window.setInterval(() => {
+      void refresh();
+    }, FEED_POLL_MS);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener("visibilitychange", onVisibility);
+    };
+  }, [loading]);
 
   const getStatusBadge = (status: string) => <DefectStatusBadge status={status} />;
 
@@ -385,7 +539,7 @@ function IssuesTrackerContent() {
         ) : (
           <>
             <p className="mb-4 text-sm text-text2" aria-live="polite">
-              Showing {filteredDefects.length} of {defects.length} issue{defects.length === 1 ? "" : "s"}
+              Showing {filteredDefects.length} of {total} issue{total === 1 ? "" : "s"}
             </p>
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
               {filteredDefects.map((defect) => {
@@ -438,6 +592,21 @@ function IssuesTrackerContent() {
                 );
               })}
             </div>
+            {/* Pagination: one feed page (50) loads at a time — with 9
+                defects today this never shows; as reports grow, no
+                visitor ever downloads the whole table. */}
+            {hasMore && (
+              <div className="mt-6 text-center">
+                <button
+                  type="button"
+                  onClick={loadMore}
+                  disabled={loadingMore}
+                  className="btn-outline disabled:cursor-not-allowed disabled:opacity-50"
+                >
+                  {loadingMore ? "Loading…" : `Load more issues (${total - defects.length} remaining)`}
+                </button>
+              </div>
+            )}
           </>
         )}
       </motion.div>
