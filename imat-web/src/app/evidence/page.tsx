@@ -53,6 +53,9 @@ function EvidenceContent() {
     });
   const [items, setItems] = useState<EvidenceGalleryItem[]>([]);
   const [loading, setLoading] = useState(true);
+  // Main-content grid: 9 cards at a time with "Show more", so the page
+  // never grows unboundedly as repairs are documented.
+  const [visibleCount, setVisibleCount] = useState(9);
 
   useEffect(() => {
     const loadEvidence = async () => {
@@ -133,6 +136,38 @@ function EvidenceContent() {
     [filters, items],
   );
 
+  // "Show more" resets when the filters change.
+  useEffect(() => {
+    setVisibleCount(9);
+  }, [filters]);
+
+  // A shared #evidence-<id> link must still open its card even when the
+  // card sits past the first "Show more" page — expand the visible rows
+  // to include it. The grid resolves the hash from the items it receives,
+  // so the slice must cover the target (its [items] effect re-runs when
+  // the slice grows and opens the modal).
+  useEffect(() => {
+    if (typeof window === "undefined" || filteredItems.length === 0) return;
+    const expandToHashTarget = () => {
+      const match = window.location.hash.match(/^#evidence-(.+)$/);
+      if (!match) return;
+      const key = match[1];
+      let index = filteredItems.findIndex((entry) => entry.id === key);
+      if (index === -1) {
+        const prefixed = filteredItems
+          .map((entry, i) => ({ entry, i }))
+          .filter(({ entry }) => entry.id.startsWith(key));
+        index = prefixed.length === 1 ? prefixed[0].i : -1;
+      }
+      if (index >= 0) {
+        setVisibleCount((count) => Math.max(count, Math.ceil((index + 1) / 9) * 9));
+      }
+    };
+    expandToHashTarget();
+    window.addEventListener("hashchange", expandToHashTarget);
+    return () => window.removeEventListener("hashchange", expandToHashTarget);
+  }, [filteredItems]);
+
   return (
     <div className="mx-auto flex min-h-screen max-w-6xl flex-col px-4 py-12 sm:px-6">
       <Breadcrumbs className="mb-8" />
@@ -206,7 +241,20 @@ function EvidenceContent() {
           )}
         </div>
       ) : (
-        <EvidenceGalleryGrid items={filteredItems} mobileHorizontal={false} compact className="md:overflow-visible" />
+        <>
+          <EvidenceGalleryGrid items={filteredItems.slice(0, visibleCount)} mobileHorizontal={false} compact className="md:overflow-visible" />
+          {filteredItems.length > visibleCount && (
+            <div className="mt-8 text-center">
+              <button
+                type="button"
+                onClick={() => setVisibleCount((count) => count + 9)}
+                className="btn-outline btn-sm"
+              >
+                Show more evidence ({filteredItems.length - visibleCount} remaining)
+              </button>
+            </div>
+          )}
+        </>
       )}
     </div>
   );

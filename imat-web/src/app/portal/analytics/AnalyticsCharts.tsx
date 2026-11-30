@@ -702,12 +702,14 @@ export default function AnalyticsCharts() {
           title="Overdue Defects"
           subtitle="Not resolved and past the severity target (90 / 60 / 30 / 7 / 1 days for levels 1–5)"
         >
+          {/* Capped to ~5 rows: the table scrolls inside its card instead
+              of pushing the page down as defects go overdue. */}
           {overdueList.length === 0 ? (
             <div className="h-[200px] flex items-center justify-center text-text3 font-mono text-sm">
               No overdue defects — everything is within its SLA target.
             </div>
           ) : (
-            <div className="overflow-x-auto">
+            <div className="max-h-[320px] overflow-x-auto overflow-y-auto scrollbar-thin">
               <table className="w-full min-w-[560px] text-left text-sm text-textDefault">
                 <thead>
                   <tr className="border-b border-borderDark font-mono text-[10px] uppercase text-text3 tracking-wider">

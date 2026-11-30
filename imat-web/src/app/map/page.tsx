@@ -614,7 +614,13 @@ function CampusMapContent() {
           <h2 className="mb-3 text-xs font-mono uppercase tracking-wider text-text3">
             Issues in view ({visible.length})
           </h2>
-          <ul className="space-y-2">
+          {/* Capped to ~5 rows: the list scrolls inside itself instead of
+              pushing the page down as new issues are reported. Rows are
+              ~45px (single-line) to ~65px (two-line on phones) with 8px
+              gaps, so 300px shows five rows with a peek of the next one
+              as the scroll cue. The <ul> node persists across the silent
+              30s refreshes, so its scrollTop is preserved. */}
+          <ul className="max-h-[300px] space-y-2 overflow-y-auto pr-1 scrollbar-thin">
             {visible.map((d) => (
               <li key={d.id}>
                 <Link

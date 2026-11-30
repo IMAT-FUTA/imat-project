@@ -624,12 +624,17 @@ export default function PublicComments({ defectId }: { defectId: string }) {
         issue. Members can hide comments that break the rules.
       </p>
 
+      {/* Capped to ~5 threads: the list scrolls inside itself instead of
+          pushing the page down as a defect gathers comments. Threads are
+          variable height, so 560px shows about five typical ones; the
+          comment form below stays put. scrollIntoView for #comment-<id>
+          anchors still works — it scrolls this container too. */}
       {comments.length === 0 ? (
         <p className="rounded-lg border border-dashed border-soft bg-bg p-5 text-sm italic text-text3">
           No public comments yet — if you have seen this issue on campus, share what you know.
         </p>
       ) : (
-        <div className="space-y-3">
+        <div className="max-h-[560px] space-y-3 overflow-y-auto pr-1 scrollbar-thin">
           {topLevel.map((c) => {
             const replies = repliesFor(c.id);
             return (

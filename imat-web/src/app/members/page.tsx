@@ -42,6 +42,9 @@ export default function MembersPage() {
 function MembersContent() {
   const [members, setMembers] = useState<Member[]>([]);
   const [loading, setLoading] = useState(true);
+  // Main-content grid: 9 cards at a time with "Show more", so the page
+  // never grows unboundedly as members join.
+  const [visibleCount, setVisibleCount] = useState(9);
   // Search + role live in the URL (?q=&role=) so Back, refresh, and a
   // shared link restore the list — and so the About org chart can link
   // straight to a role's members.
@@ -116,6 +119,11 @@ function MembersContent() {
     );
   }, [members, search, activeRole]);
 
+  // "Show more" resets when the search or role filter changes.
+  useEffect(() => {
+    setVisibleCount(9);
+  }, [search, activeRole]);
+
   return (
     <div className="mx-auto min-h-screen max-w-7xl px-4 py-14 sm:px-6 md:py-20">
       <Breadcrumbs className="mb-8" />
@@ -184,8 +192,9 @@ function MembersContent() {
           )}
         </div>
       ) : (
+        <>
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
-          {filtered.map((member) => {
+          {filtered.slice(0, visibleCount).map((member) => {
             const initials = (member.full_name || "M").slice(0, 1).toUpperCase();
             const isNew = isNewThisIntake(member.joined_at);
             const joinedLabel = member.joined_at
@@ -232,6 +241,18 @@ function MembersContent() {
             );
           })}
         </div>
+        {filtered.length > visibleCount && (
+          <div className="mt-8 text-center">
+            <button
+              type="button"
+              onClick={() => setVisibleCount((count) => count + 9)}
+              className="btn-outline btn-sm"
+            >
+              Show more members ({filtered.length - visibleCount} remaining)
+            </button>
+          </div>
+        )}
+        </>
       )}
     </div>
   );

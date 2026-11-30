@@ -89,6 +89,9 @@ export default function NewsroomClient() {
   // Read state for the grid cards, from the same seen-IDs store the
   // History panel keeps.
   const [seenIds, setSeenIds] = useState<Set<string>>(new Set());
+  // Main-content list: 9 cards at a time with "Show more", so the page
+  // never grows unboundedly as broadcasts are added.
+  const [visibleCount, setVisibleCount] = useState(9);
   useEffect(() => {
     setSeenIds(loadSeenNewsIds());
   }, []);
@@ -193,6 +196,11 @@ export default function NewsroomClient() {
         .includes(q);
     });
   }, [newsItems, query, effectiveTopic]);
+
+  // "Show more" resets when the search or topic changes.
+  useEffect(() => {
+    setVisibleCount(9);
+  }, [query, effectiveTopic]);
 
   return (
     <div className="relative min-h-screen">
@@ -299,8 +307,9 @@ export default function NewsroomClient() {
             }
           />
         ) : (
+          <>
           <div className="grid grid-cols-1 gap-8 md:grid-cols-2 lg:grid-cols-3">
-            {visibleItems.map((item) => {
+            {visibleItems.slice(0, visibleCount).map((item) => {
               const authorName = item.author?.full_name ?? "IMAT Official";
               const isRead = seenIds.has(item.id);
               return (
@@ -383,6 +392,18 @@ export default function NewsroomClient() {
               );
             })}
           </div>
+          {visibleItems.length > visibleCount && (
+            <div className="mt-8 text-center">
+              <button
+                type="button"
+                onClick={() => setVisibleCount((count) => count + 9)}
+                className="btn-outline btn-sm"
+              >
+                Show more broadcasts ({visibleItems.length - visibleCount} remaining)
+              </button>
+            </div>
+          )}
+        </>
         )}
       </div>
 
