@@ -28,6 +28,20 @@ export type TrackedReport = {
    * differs from the live status.
    */
   lastSeenStatus: string | null;
+  /**
+   * The one-time delete token returned when this report was submitted, or
+   * null when the report predates delete tokens (or was submitted on
+   * another device). Only the SHA-256 hash lives on the server; the raw
+   * token lives here, on this device, and is never sent anywhere except
+   * in the delete request itself.
+   */
+  deleteToken: string | null;
+  /**
+   * When this report was submitted (ISO string), or null when unknown.
+   * The 10-minute delete window is measured from it; the server enforces
+   * the real window from the defect's created_at.
+   */
+  createdAt: string | null;
 };
 
 function parseStored(raw: string | null): TrackedReport | null {
@@ -38,6 +52,8 @@ function parseStored(raw: string | null): TrackedReport | null {
     return {
       id: parsed.id.trim().toUpperCase(),
       lastSeenStatus: typeof parsed.lastSeenStatus === "string" ? parsed.lastSeenStatus : null,
+      deleteToken: typeof parsed.deleteToken === "string" && parsed.deleteToken.length > 0 ? parsed.deleteToken : null,
+      createdAt: typeof parsed.createdAt === "string" && parsed.createdAt.length > 0 ? parsed.createdAt : null,
     };
   } catch {
     return null;
@@ -61,10 +77,18 @@ function writeTrackedReport(tracked: TrackedReport): void {
 }
 
 /** Remember a freshly submitted report. Replaces any older stored ID. */
-export function rememberTrackedReport(id: string): void {
+export function rememberTrackedReport(
+  id: string,
+  opts?: { deleteToken?: string | null; createdAt?: string | null },
+): void {
   const clean = id.trim().toUpperCase();
   if (!clean) return;
-  writeTrackedReport({ id: clean, lastSeenStatus: null });
+  writeTrackedReport({
+    id: clean,
+    lastSeenStatus: null,
+    deleteToken: opts?.deleteToken ?? null,
+    createdAt: opts?.createdAt ?? null,
+  });
 }
 
 /**

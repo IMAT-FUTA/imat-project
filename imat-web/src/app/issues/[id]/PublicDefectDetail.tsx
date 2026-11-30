@@ -1,14 +1,18 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Camera, Check, Clock, Copy, History, ImageOff, MapPin, Ruler, X } from "lucide-react";
+import { useRouter } from "next/navigation";
+import { Camera, Check, Clock, Copy, History, ImageOff, MapPin, Ruler, Trash2, X } from "lucide-react";
 import Link from "next/link";
 import { formatDistanceToNow } from "date-fns";
+import { toast } from "react-hot-toast";
 import { Breadcrumbs } from "@/components/layout/Breadcrumbs";
 import BackLink from "@/components/layout/BackLink";
 import DefectStatusBadge from "@/components/defects/DefectStatusBadge";
 import { publicStatusMeta } from "@/lib/defects";
-import { markTrackedReportSeen, readTrackedReport } from "@/lib/trackedReport";
+import { clearTrackedReport, markTrackedReportSeen, readTrackedReport, type TrackedReport } from "@/lib/trackedReport";
+import { isWithinReporterDeleteWindow } from "@/lib/defectDeleteWindow";
+import ConfirmDialog from "@/components/ui/ConfirmDialog";
 import DefectTimeline, { type TimelineEntry } from "@/components/defects/DefectTimeline";
 import ShareButton from "@/components/ui/ShareButton";
 import optimizeCloudinaryUrl from "@/lib/cloudinary";
@@ -69,6 +73,54 @@ export default function PublicDefectDetail({
   const canonicalUrl =
     typeof window !== "undefined" ? `${window.location.origin}/issues/${defect.id}` : `/issues/${defect.id}`;
 
+  const router = useRouter();
+
+  // Reporter self-delete (10-minute window): the visitor's own report is
+  // recognised from the tracked report stored on this device. The button
+  // only shows while the stored delete token matches this defect and the
+  // defect is still inside its 10 minutes; the server enforces both.
+  const [tracked, setTracked] = useState<TrackedReport | null>(null);
+  const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);
+  const [deletingReport, setDeletingReport] = useState(false);
+  const canDeleteReport =
+    tracked !== null &&
+    tracked.id === defect.id &&
+    tracked.deleteToken !== null &&
+    isWithinReporterDeleteWindow(defect.created_at);
+  // Re-render every 30s while the button is up, so it disappears when
+  // the 10 minutes run out.
+  const [, setNowTick] = useState(0);
+  useEffect(() => {
+    if (!canDeleteReport) return;
+    const timer = window.setInterval(() => setNowTick((t) => t + 1), 30_000);
+    return () => window.clearInterval(timer);
+  }, [canDeleteReport]);
+
+  const deleteReport = async () => {
+    if (!tracked?.deleteToken) return;
+    setDeletingReport(true);
+    try {
+      const res = await fetch(`/api/defects/${encodeURIComponent(defect.id)}`, {
+        method: "DELETE",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ deleteToken: tracked.deleteToken }),
+      });
+      const json = (await res.json().catch(() => null)) as { error?: string } | null;
+      if (!res.ok) {
+        toast.error(json?.error ?? "Failed to delete the report.");
+        return;
+      }
+      clearTrackedReport();
+      setConfirmDeleteOpen(false);
+      toast.success("Report deleted.");
+      router.push("/issues");
+    } catch {
+      toast.error("Failed to delete the report.");
+    } finally {
+      setDeletingReport(false);
+    }
+  };
+
   // "Status changed since you last looked" (retention audit TOP 5 #4) —
   // only for the visitor's own remembered report. First view of the
   // detail page records the status silently; a later visit with a
@@ -87,14 +139,15 @@ export default function PublicDefectDetail({
     }
   };
   useEffect(() => {
-    const tracked = readTrackedReport();
-    if (!tracked || tracked.id !== defect.id) return;
-    if (tracked.lastSeenStatus === null) {
+    const trackedReport = readTrackedReport();
+    setTracked(trackedReport);
+    if (!trackedReport || trackedReport.id !== defect.id) return;
+    if (trackedReport.lastSeenStatus === null) {
       markTrackedReportSeen(defect.id, defect.status);
       return;
     }
-    if (tracked.lastSeenStatus !== defect.status) {
-      setStatusChange({ from: tracked.lastSeenStatus, to: defect.status });
+    if (trackedReport.lastSeenStatus !== defect.status) {
+      setStatusChange({ from: trackedReport.lastSeenStatus, to: defect.status });
     }
   }, [defect.id, defect.status]);
 
@@ -292,7 +345,21 @@ export default function PublicDefectDetail({
             <Link href="/issues" className="btn btn-outline w-full sm:w-auto">
               View all issues
             </Link>
+            {canDeleteReport ? (
+              <button
+                type="button"
+                onClick={() => setConfirmDeleteOpen(true)}
+                className="inline-flex w-full items-center justify-center gap-1.5 rounded-lg border border-danger/40 bg-danger/10 px-4 py-2 text-sm font-bold text-danger transition-colors hover:bg-danger/15 sm:w-auto"
+              >
+                <Trash2 size={14} /> Delete this report
+              </button>
+            ) : null}
           </div>
+          {canDeleteReport ? (
+            <p className="mt-2 text-xs text-text3">
+              This is your report — you can delete it within 10 minutes of submitting it. After that, only an IMAT admin can remove it.
+            </p>
+          ) : null}
         </div>
       </div>
 
@@ -346,6 +413,16 @@ export default function PublicDefectDetail({
           </ul>
         </section>
       )}
+
+      <ConfirmDialog
+        open={confirmDeleteOpen}
+        title="Delete this report?"
+        description="This permanently removes the report from the tracker and the map, along with any comments on it. You can only delete it yourself within 10 minutes of submitting — after that, only an IMAT admin can remove it."
+        confirmLabel="Yes, delete"
+        busy={deletingReport}
+        onConfirm={() => void deleteReport()}
+        onClose={() => setConfirmDeleteOpen(false)}
+      />
     </div>
   );
 }

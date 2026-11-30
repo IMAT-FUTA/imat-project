@@ -6,16 +6,19 @@ import { formatDraftTime } from "@/lib/drafts";
 /**
  * "Resume your draft from HH:MM — Discard" banner (retention audit TOP 5 #2).
  * Shown when a form has a saved localStorage draft; Resume applies it,
- * Discard throws it away. Never auto-applies.
+ * Discard throws it away. Never auto-applies. Callers that can show a
+ * read-only review of the draft pass onReview for a third button.
  */
 export default function DraftResumeBanner({
   savedAt,
   onResume,
   onDiscard,
+  onReview,
 }: {
   savedAt: number;
   onResume: () => void;
   onDiscard: () => void;
+  onReview?: () => void;
 }) {
   return (
     <div
@@ -28,6 +31,15 @@ export default function DraftResumeBanner({
         <span className="text-text2">Resume it, or discard it to start fresh.</span>
       </p>
       <div className="flex shrink-0 gap-2">
+        {onReview ? (
+          <button
+            type="button"
+            onClick={onReview}
+            className="rounded-lg border border-soft bg-bg px-3 py-1.5 text-xs font-semibold text-textDefault transition-colors hover:border-primary hover:text-primary"
+          >
+            Review draft
+          </button>
+        ) : null}
         <button
           type="button"
           onClick={onResume}

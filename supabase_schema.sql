@@ -236,7 +236,11 @@ CREATE TABLE IF NOT EXISTS defects (
   photos JSONB DEFAULT '[]'::jsonb,
   created_at TIMESTAMPTZ DEFAULT now(),
   updated_at TIMESTAMPTZ DEFAULT now(),
-  resolved_at TIMESTAMPTZ
+  resolved_at TIMESTAMPTZ,
+  -- Visitor delete token hash (migration 20261130_defect_delete_tokens):
+  -- SHA-256 of the token returned once at report time; the reporter can
+  -- delete the defect within 10 minutes of submitting it.
+  delete_token_hash TEXT
 );
 
 CREATE INDEX IF NOT EXISTS defects_created_at_idx ON defects(created_at DESC);

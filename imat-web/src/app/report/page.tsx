@@ -2,9 +2,11 @@
 
 import { useState, FormEvent, useEffect, ChangeEvent, useCallback, useRef } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import dynamic from "next/dynamic";
-import { AlertTriangle, Camera, Check, CheckCircle, ClipboardList, Copy, Crosshair, ShieldCheck, UploadCloud, X } from "lucide-react";
-import { rememberTrackedReport } from "@/lib/trackedReport";
+import { AlertTriangle, Camera, Check, CheckCircle, ClipboardList, Copy, Crosshair, ShieldCheck, Trash2, UploadCloud, X } from "lucide-react";
+import { clearTrackedReport, rememberTrackedReport } from "@/lib/trackedReport";
+import { isWithinReporterDeleteWindow } from "@/lib/defectDeleteWindow";
 import { createSupabaseClient } from "@/lib/supabase/client";
 import { toast } from "react-hot-toast";
 import Image from "next/image";
@@ -18,7 +20,10 @@ import { useTheme } from "@/components/ThemeProvider";
 import ConfirmDialog from "@/components/ui/ConfirmDialog";
 import DraftResumeBanner from "@/components/ui/DraftResumeBanner";
 import { formatDraftTime } from "@/lib/drafts";
-import { decideReportDraftRestore } from "@/lib/reportDraft";
+import { decideReportDraftRestore, draftHasContent } from "@/lib/reportDraft";
+import { severityLabel } from "@/lib/severity";
+import { boardCategory } from "@/lib/defects";
+import { locationSourceLabel } from "@/lib/landmarks";
 import { TURNSTILE_DEV_BYPASS_TOKEN, isTurnstileDevBypassEnabled } from "@/lib/turnstile";
 import type { PickedLocation } from "@/components/map/LocationPicker";
 
@@ -80,6 +85,7 @@ const DEFECT_TYPES: Record<string, string[]> = {
 };
 
 export default function ReportPage() {
+  const router = useRouter();
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [isUploadingPhotos, setIsUploadingPhotos] = useState(false);
   const [pendingQueuedReports, setPendingQueuedReports] = useState(0);
@@ -120,6 +126,42 @@ export default function ReportPage() {
   // restored draft always warns they must be re-attached.
   const [draftNotice, setDraftNotice] = useState<{ savedAt: number; expired: boolean } | null>(null);
   const [pendingDraft, setPendingDraft] = useState<ReportDraft | null>(null);
+  // Reporter self-delete (10-minute window): the token returned at submit
+  // time, and when the report was submitted. The button lives on the
+  // confirmation panel below and disappears once the window closes; the
+  // server enforces the real window from the defect's created_at.
+  const [submittedDeleteToken, setSubmittedDeleteToken] = useState<string | null>(null);
+  const [submittedAt, setSubmittedAt] = useState<number | null>(null);
+  const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);
+  const [deletingReport, setDeletingReport] = useState(false);
+  // Read-only review before submitting: the form sections swap for a
+  // summary; the form element, Turnstile box and submit path stay the
+  // same, so reviewing never bypasses the bot check.
+  const [showReview, setShowReview] = useState(false);
+  // Re-render every 30s while the confirmation panel is up, so the
+  // delete button disappears when its 10 minutes run out.
+  const [, setNowTick] = useState(0);
+  useEffect(() => {
+    if (!submittedDefectId) return;
+    const timer = window.setInterval(() => setNowTick((t) => t + 1), 30_000);
+    return () => window.clearInterval(timer);
+  }, [submittedDefectId]);
+
+  // What the review needs before "Submit this report" can run — the same
+  // minimums the server enforces (title 3+, type picked, severity 1–5,
+  // description 10+). Missing fields are listed in the review instead of
+  // blocking the reporter from reading it.
+  const reviewMissing: string[] = [];
+  if (draft.title.trim().length < 3) reviewMissing.push("a title");
+  if (!draft.defect_type) reviewMissing.push("a defect type");
+  const reviewSeverity = Number.parseInt(draft.severity, 10);
+  if (!draft.severity || Number.isNaN(reviewSeverity) || reviewSeverity < 1 || reviewSeverity > 5) reviewMissing.push("a severity level");
+  if (draft.description.trim().length < 10) reviewMissing.push("a description");
+  const draftSubmittable = reviewMissing.length === 0;
+  const deleteWindowOpen =
+    submittedDeleteToken !== null &&
+    submittedAt !== null &&
+    isWithinReporterDeleteWindow(new Date(submittedAt).toISOString());
 
   const copyTrackingId = async () => {
     if (!submittedDefectId) return;
@@ -405,10 +447,62 @@ export default function ReportPage() {
     setTurnstileToken("");
     setTurnstileKey((k) => k + 1);
     setHoneypot("");
+    setShowReview(false);
     if (typeof window !== "undefined") {
       window.localStorage.removeItem(REPORT_DRAFT_KEY);
     }
     toast.success("Form cleared.");
+  };
+
+  // Explicit "Save as draft": the form already autosaves on every change,
+  // but this confirms it and stamps the save time, so the reporter knows
+  // the draft is kept. Stays on the form. Drafts expire after 7 days.
+  const saveDraftNow = () => {
+    if (!draftHasContent(draft, DEFAULT_DRAFT)) {
+      toast("Nothing to save yet — fill in the report first.");
+      return;
+    }
+    const savedAt = Date.now();
+    try {
+      window.localStorage.setItem(REPORT_DRAFT_KEY, JSON.stringify({ savedAt, data: draft }));
+    } catch {
+      toast.error("Could not save the draft on this device.");
+      return;
+    }
+    setDraftNotice({ savedAt, expired: false });
+    toast.success("Draft saved — you have 7 days to come back and submit it.");
+  };
+
+  // Delete the just-submitted report, within its 10-minute window. The
+  // token is the one returned at submit time and kept on this device;
+  // the server checks the hash and the window. On success the tracked
+  // report is forgotten and the visitor lands on the tracker.
+  const deleteSubmittedReport = async () => {
+    if (!submittedDefectId || !submittedDeleteToken) return;
+    setDeletingReport(true);
+    try {
+      const res = await fetch(`/api/defects/${encodeURIComponent(submittedDefectId)}`, {
+        method: "DELETE",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ deleteToken: submittedDeleteToken }),
+      });
+      const json = (await res.json().catch(() => null)) as { error?: string } | null;
+      if (!res.ok) {
+        toast.error(json?.error ?? "Failed to delete the report.");
+        return;
+      }
+      clearTrackedReport();
+      setSubmittedDefectId(null);
+      setSubmittedDeleteToken(null);
+      setSubmittedAt(null);
+      setConfirmDeleteOpen(false);
+      toast.success("Report deleted.");
+      router.push("/issues");
+    } catch {
+      toast.error("Failed to delete the report.");
+    } finally {
+      setDeletingReport(false);
+    }
   };
 
   const setPickedLocation = (picked: PickedLocation | null) => {
@@ -578,7 +672,7 @@ export default function ReportPage() {
     }
   };
 
-  const submitReportImmediately = async (payload: QueuedReportPayload, photos: File[], token: string, honeypotValue: string): Promise<string> => {
+  const submitReportImmediately = async (payload: QueuedReportPayload, photos: File[], token: string, honeypotValue: string): Promise<{ id: string; deleteToken?: string }> => {
     const uploadedPhotoUrls = await uploadPhotos(photos);
 
     const response = await fetch("/api/public-report", {
@@ -611,38 +705,61 @@ export default function ReportPage() {
       throw new Error(errorMessage);
     }
 
-    // The API returns the created defect ID so the visitor can track it.
-    const created = (await response.json().catch(() => null)) as { id?: string } | null;
+    // The API returns the created defect ID so the visitor can track it,
+    // plus a one-time delete token kept on this device for 10 minutes.
+    const created = (await response.json().catch(() => null)) as { id?: string; deleteToken?: string } | null;
     if (!created?.id) {
       throw new Error("Report saved, but no tracking ID came back. Please check the issue tracker.");
     }
-    return created.id;
+    return { id: created.id, deleteToken: created.deleteToken };
   };
 
-  const handleSubmit = async (e: FormEvent<HTMLFormElement>) => {
-    e.preventDefault();
+  const handleSubmit = async (e?: FormEvent<HTMLFormElement>) => {
+    e?.preventDefault();
     setIsSubmitting(true);
 
-    const formDataObj = new FormData(e.currentTarget);
+    // The payload is built from the draft state, not from the form's
+    // FormData: the review view unmounts the inputs, so the same submit
+    // path has to work with the form hidden. The draft state is the
+    // source of truth for every controlled input anyway.
+    if (draft.title.trim().length < 3) {
+      toast.error("Give the report a short title (at least 3 characters).");
+      setIsSubmitting(false);
+      return;
+    }
+    if (!draft.defect_type) {
+      toast.error("Pick the type of defect.");
+      setIsSubmitting(false);
+      return;
+    }
+    const severityValue = Number.parseInt(draft.severity, 10);
+    if (Number.isNaN(severityValue) || severityValue < 1 || severityValue > 5) {
+      toast.error("Pick a severity level.");
+      setIsSubmitting(false);
+      return;
+    }
+    if (draft.description.trim().length < 10) {
+      toast.error("Describe the defect in a little more detail (at least 10 characters).");
+      setIsSubmitting(false);
+      return;
+    }
 
-    const campusZone = (formDataObj.get("campus_zone_id") as string) || null;
-    const areaValue = formDataObj.get("affected_area_sqm") as string;
-    const parsedArea = areaValue ? Number.parseFloat(areaValue) : null;
+    const parsedArea = draft.affected_area_sqm ? Number.parseFloat(draft.affected_area_sqm) : null;
 
     const dataPayload: QueuedReportPayload = {
-      title: sanitizePlainText(formDataObj.get("title") as string, 120),
-      category: sanitizePlainText(formDataObj.get("category") as string, 20),
-      defect_type: sanitizePlainText(formDataObj.get("defect_type") as string, 120),
-      severity: Number.parseInt(formDataObj.get("severity") as string, 10),
-      campus_zone_id: campusZone,
-      affected_area_sqm: Number.isNaN(parsedArea as number) ? null : parsedArea,
-      description: sanitizeMultilineText(formDataObj.get("description") as string, 3000),
+      title: sanitizePlainText(draft.title, 120),
+      category: sanitizePlainText(draft.category, 20),
+      defect_type: sanitizePlainText(draft.defect_type, 120),
+      severity: severityValue,
+      campus_zone_id: draft.campus_zone_id || null,
+      affected_area_sqm: parsedArea !== null && Number.isNaN(parsedArea) ? null : parsedArea,
+      description: sanitizeMultilineText(draft.description, 3000),
       location_lat: draft.location_lat,
       location_lng: draft.location_lng,
       location_source: draft.location_source,
-      reporter_name: sanitizePlainText(formDataObj.get("reporter_name") as string, 120) || undefined,
-      reporter_email: sanitizePlainText(formDataObj.get("reporter_email") as string, 254) || undefined,
-      reporter_phone: sanitizePlainText(formDataObj.get("reporter_phone") as string, 40) || undefined,
+      reporter_name: sanitizePlainText(draft.reporter_name, 120) || undefined,
+      reporter_email: sanitizePlainText(draft.reporter_email, 254) || undefined,
+      reporter_phone: sanitizePlainText(draft.reporter_phone, 40) || undefined,
     };
 
     // Client-side check for the optional email (the API validates too).
@@ -671,15 +788,23 @@ export default function ReportPage() {
         return;
       }
 
-      const defectId = await submitReportImmediately(dataPayload, selectedPhotos, turnstileValue, honeypotValue);
-      setSubmittedDefectId(defectId);
+      const created = await submitReportImmediately(dataPayload, selectedPhotos, turnstileValue, honeypotValue);
+      setSubmittedDefectId(created.id);
+      // The delete token lives on this device only, for 10 minutes.
+      setSubmittedDeleteToken(created.deleteToken ?? null);
+      setSubmittedAt(Date.now());
+      setShowReview(false);
       // Keep the category + zone so "Report another issue" reopens the
       // form with them already filled in.
       setLastCategoryZone({ category: dataPayload.category, campus_zone_id: dataPayload.campus_zone_id ?? "" });
       // Remember the report on this device so the tracker prefills, the
       // homepage shows "Your report", and the detail page can flag status
-      // changes (retention audit TOP 5 #4).
-      rememberTrackedReport(defectId);
+      // changes (retention audit TOP 5 #4) — plus the delete token, so
+      // the reporter can remove the report within 10 minutes.
+      rememberTrackedReport(created.id, {
+        deleteToken: created.deleteToken ?? null,
+        createdAt: new Date().toISOString(),
+      });
 
       toast.success("Defect successfully reported! Thank you for your vigilance.", { duration: 6000 });
       clearFormDraft();
@@ -760,6 +885,16 @@ export default function ReportPage() {
               setDraftNotice({ savedAt: draftNotice.savedAt, expired: false });
               toast("Draft from " + formatDraftTime(draftNotice.savedAt) + " restored — photos were not saved, please re-attach them.");
             }}
+            onReview={() => {
+              // Reviewing applies the draft first (same as Resume), then
+              // shows the read-only summary — it never submits anything.
+              expiredOfferPendingRef.current = false;
+              applyStoredDraft(pendingDraft);
+              setPendingDraft(null);
+              setDraftNotice({ savedAt: draftNotice.savedAt, expired: false });
+              setShowReview(true);
+              window.scrollTo({ top: 0, behavior: "smooth" });
+            }}
             onDiscard={() => {
               expiredOfferPendingRef.current = false;
               setPendingDraft(null);
@@ -781,14 +916,26 @@ export default function ReportPage() {
               Your text is back — but photos are not saved in drafts, so please re-attach any photos you had selected.
             </span>
           </p>
-          <button
-            type="button"
-            onClick={() => setDraftNotice(null)}
-            className="shrink-0 rounded-md p-1 text-text3 transition-colors hover:text-textDefault"
-            aria-label="Dismiss draft notice"
-          >
-            <X size={16} />
-          </button>
+          <div className="flex shrink-0 items-center gap-2">
+            <button
+              type="button"
+              onClick={() => {
+                setShowReview(true);
+                window.scrollTo({ top: 0, behavior: "smooth" });
+              }}
+              className="rounded-lg border border-soft bg-bg px-3 py-1.5 text-xs font-semibold text-textDefault transition-colors hover:border-primary hover:text-primary"
+            >
+              Review draft
+            </button>
+            <button
+              type="button"
+              onClick={() => setDraftNotice(null)}
+              className="rounded-md p-1 text-text3 transition-colors hover:text-textDefault"
+              aria-label="Dismiss draft notice"
+            >
+              <X size={16} />
+            </button>
+          </div>
         </div>
       ) : null}
 
@@ -853,6 +1000,8 @@ export default function ReportPage() {
                       campus_zone_id: lastCategoryZone?.campus_zone_id ?? prev.campus_zone_id,
                     }));
                     setSubmittedDefectId(null);
+                    setSubmittedDeleteToken(null);
+                    setSubmittedAt(null);
                     setCopiedId(false);
                     window.scrollTo({ top: 0, behavior: "smooth" });
                   }}
@@ -860,12 +1009,28 @@ export default function ReportPage() {
                 >
                   Report another issue
                 </button>
+                {deleteWindowOpen ? (
+                  <button
+                    type="button"
+                    onClick={() => setConfirmDeleteOpen(true)}
+                    className="inline-flex items-center gap-1 text-sm font-bold text-danger hover:underline"
+                  >
+                    <Trash2 size={14} /> Delete this report
+                  </button>
+                ) : null}
               </div>
+              {deleteWindowOpen ? (
+                <p className="mt-2 text-xs text-text3">
+                  Changed your mind? You can delete this report for 10 minutes after submitting it — after that, only an IMAT admin can remove it.
+                </p>
+              ) : null}
             </div>
             <button
               type="button"
               onClick={() => {
                 setSubmittedDefectId(null);
+                setSubmittedDeleteToken(null);
+                setSubmittedAt(null);
                 setCopiedId(false);
               }}
               className="rounded-md p-1 text-text3 transition-colors hover:text-textDefault"
@@ -876,6 +1041,16 @@ export default function ReportPage() {
           </div>
         </div>
       )}
+
+      <ConfirmDialog
+        open={confirmDeleteOpen}
+        title="Delete this report?"
+        description="This permanently removes the report from the tracker and the map, along with any comments on it. You can only delete it yourself within 10 minutes of submitting — after that, only an IMAT admin can remove it."
+        confirmLabel="Yes, delete"
+        busy={deletingReport}
+        onConfirm={() => void deleteSubmittedReport()}
+        onClose={() => setConfirmDeleteOpen(false)}
+      />
 
       <form onSubmit={handleSubmit} className="command-surface space-y-7 rounded-lg p-4 md:p-7">
         <input
@@ -888,7 +1063,105 @@ export default function ReportPage() {
           className="hidden"
           aria-hidden="true"
         />
-        
+
+        {showReview ? (
+          <section aria-label="Review your report" className="rounded-lg border border-borderDark bg-bg p-4 sm:p-5">
+            <div className="mb-6 flex items-center gap-3">
+              <div className="flex h-9 w-9 items-center justify-center rounded-md border border-accent/40 bg-accent/10 font-mono font-black text-accent">✓</div>
+              <div>
+                <h2 className="text-xl font-black text-textDefault">Review your report</h2>
+                <p className="text-xs text-text3">Read it through before it goes live — nothing is submitted yet.</p>
+              </div>
+            </div>
+
+            <dl className="space-y-4 text-sm">
+              <div>
+                <dt className="mb-1 text-xs font-black uppercase tracking-wider text-text3">Title</dt>
+                <dd className="font-bold text-textDefault">{draft.title.trim() || "—"}</dd>
+              </div>
+              <div className="grid gap-4 sm:grid-cols-2">
+                <div>
+                  <dt className="mb-1 text-xs font-black uppercase tracking-wider text-text3">Category</dt>
+                  <dd className="text-textDefault">{boardCategory(draft.category) ?? draft.category}</dd>
+                </div>
+                <div>
+                  <dt className="mb-1 text-xs font-black uppercase tracking-wider text-text3">Type of defect</dt>
+                  <dd className="text-textDefault">{draft.defect_type || "—"}</dd>
+                </div>
+                <div>
+                  <dt className="mb-1 text-xs font-black uppercase tracking-wider text-text3">Severity</dt>
+                  <dd className="text-textDefault">
+                    {draft.severity ? `Level ${reviewSeverity} — ${severityLabel(reviewSeverity)}` : "—"}
+                  </dd>
+                </div>
+                <div>
+                  <dt className="mb-1 text-xs font-black uppercase tracking-wider text-text3">Campus zone</dt>
+                  <dd className="text-textDefault">
+                    {zones.find((z) => z.id === draft.campus_zone_id)?.name ?? "Not set"}
+                  </dd>
+                </div>
+                <div>
+                  <dt className="mb-1 text-xs font-black uppercase tracking-wider text-text3">Estimated area</dt>
+                  <dd className="text-textDefault">{draft.affected_area_sqm ? `${draft.affected_area_sqm} m²` : "—"}</dd>
+                </div>
+                <div>
+                  <dt className="mb-1 text-xs font-black uppercase tracking-wider text-text3">Location</dt>
+                  <dd className="text-textDefault">
+                    {draft.location_lat !== null && draft.location_lng !== null
+                      ? `${locationSourceLabel(draft.location_source)} — ${draft.location_lat.toFixed(5)}, ${draft.location_lng.toFixed(5)}`
+                      : "No pin placed"}
+                  </dd>
+                </div>
+              </div>
+              <div>
+                <dt className="mb-1 text-xs font-black uppercase tracking-wider text-text3">Description</dt>
+                <dd className="whitespace-pre-wrap leading-relaxed text-text2">{draft.description.trim() || "—"}</dd>
+              </div>
+              <div>
+                <dt className="mb-1 text-xs font-black uppercase tracking-wider text-text3">Your contact details</dt>
+                <dd className="text-text2">
+                  {[draft.reporter_name, draft.reporter_email, draft.reporter_phone].filter(Boolean).join(" · ") || "Not given (optional)"}
+                </dd>
+              </div>
+              <div>
+                <dt className="mb-1 text-xs font-black uppercase tracking-wider text-text3">Photos</dt>
+                <dd className="text-text2">
+                  {selectedPhotos.length > 0
+                    ? `${selectedPhotos.length} photo${selectedPhotos.length > 1 ? "s" : ""} ready to upload with this report.`
+                    : "No photos attached — you can submit without photos."}
+                </dd>
+                <p className="mt-1 text-xs text-text3">
+                  Photos are not saved in drafts, so a draft restored from an earlier visit loses them — re-attach any photos before submitting.
+                </p>
+              </div>
+            </dl>
+
+            {!draftSubmittable ? (
+              <p role="alert" className="mt-5 rounded-lg border border-warning/40 bg-warning/10 p-3 text-sm text-textDefault">
+                Still missing {reviewMissing.join(", ")} — go back and fill {reviewMissing.length > 1 ? "them" : "it"} in to submit.
+              </p>
+            ) : null}
+
+            <div className="mt-6 flex flex-col gap-3 sm:flex-row sm:justify-end">
+              <button
+                type="button"
+                onClick={() => setShowReview(false)}
+                className="w-full rounded-md border border-borderDark bg-surfaceStrong px-4 py-2.5 font-bold text-text2 transition-colors hover:border-text3 sm:w-auto"
+              >
+                Edit
+              </button>
+              <button
+                type="submit"
+                disabled={!draftSubmittable || isSubmitting || isUploadingPhotos}
+                className="flex w-full items-center justify-center gap-2 rounded-md bg-accent px-5 py-2.5 text-sm font-black uppercase tracking-[0.1em] text-white transition-colors hover:bg-accent2 disabled:cursor-not-allowed disabled:opacity-70 sm:w-auto sm:text-base"
+              >
+                <CheckCircle size={16} />
+                {isUploadingPhotos ? <span className="animate-pulse">Uploading images...</span> : isSubmitting ? <span className="animate-pulse">Submitting Report...</span> : "Submit this report"}
+              </button>
+            </div>
+          </section>
+        ) : (
+          <>
         <section className="rounded-lg border border-borderDark bg-bg p-4 sm:p-5">
           <div className="mb-6 flex items-center gap-3">
              <div className="flex h-9 w-9 items-center justify-center rounded-md border border-accent/40 bg-accent/10 font-mono font-black text-accent">01</div>
@@ -1101,6 +1374,8 @@ export default function ReportPage() {
             </div>
           </div>
         </section>
+          </>
+        )}
 
         <div className="flex flex-col gap-3 rounded-lg border border-borderDark bg-bg p-4 md:flex-row md:items-start md:justify-end">
           <div className="w-full md:mr-auto md:max-w-md">
@@ -1119,14 +1394,37 @@ export default function ReportPage() {
               />
             </div>
           </div>
+          {!showReview ? (
+            <button
+              type="button"
+              onClick={() => setConfirmClearOpen(true)}
+              disabled={isSubmitting || isUploadingPhotos}
+              className="w-full rounded-md border border-borderDark bg-surfaceStrong px-4 py-2.5 font-bold text-text2 transition-colors hover:border-text3 disabled:cursor-not-allowed disabled:opacity-70 md:w-auto"
+            >
+              Clear Form
+            </button>
+          ) : null}
           <button
             type="button"
-            onClick={() => setConfirmClearOpen(true)}
+            onClick={saveDraftNow}
             disabled={isSubmitting || isUploadingPhotos}
             className="w-full rounded-md border border-borderDark bg-surfaceStrong px-4 py-2.5 font-bold text-text2 transition-colors hover:border-text3 disabled:cursor-not-allowed disabled:opacity-70 md:w-auto"
           >
-            Clear Form
+            Save as draft
           </button>
+          {!showReview ? (
+            <button
+              type="button"
+              onClick={() => {
+                setShowReview(true);
+                window.scrollTo({ top: 0, behavior: "smooth" });
+              }}
+              disabled={isSubmitting || isUploadingPhotos}
+              className="w-full rounded-md border border-primary/40 bg-primary/10 px-4 py-2.5 font-bold text-primary transition-colors hover:bg-primary/15 disabled:cursor-not-allowed disabled:opacity-70 md:w-auto"
+            >
+              Review draft
+            </button>
+          ) : null}
           <ConfirmDialog
             open={confirmClearOpen}
             title="Clear the whole report?"
@@ -1138,10 +1436,12 @@ export default function ReportPage() {
             }}
             onClose={() => setConfirmClearOpen(false)}
           />
-          <button type="submit" disabled={isSubmitting || isUploadingPhotos} className="flex w-full items-center justify-center gap-2 rounded-md bg-accent px-5 py-2.5 text-sm font-black uppercase tracking-[0.1em] text-white transition-colors hover:bg-accent2 disabled:cursor-not-allowed disabled:opacity-70 md:w-auto md:text-base">
-            <CheckCircle size={16} />
-            {isUploadingPhotos ? <span className="animate-pulse">Uploading images...</span> : isSubmitting ? <span className="animate-pulse">Submitting Report...</span> : "Submit Report"}
-          </button>
+          {!showReview ? (
+            <button type="submit" disabled={isSubmitting || isUploadingPhotos} className="flex w-full items-center justify-center gap-2 rounded-md bg-accent px-5 py-2.5 text-sm font-black uppercase tracking-[0.1em] text-white transition-colors hover:bg-accent2 disabled:cursor-not-allowed disabled:opacity-70 md:w-auto md:text-base">
+              <CheckCircle size={16} />
+              {isUploadingPhotos ? <span className="animate-pulse">Uploading images...</span> : isSubmitting ? <span className="animate-pulse">Submitting Report...</span> : "Submit Report"}
+            </button>
+          ) : null}
         </div>
 
       </form>

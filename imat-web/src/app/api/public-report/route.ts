@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
+import { createHash, randomUUID } from "crypto";
 import { z } from "zod";
 import { enforceRateLimit } from "@/lib/serverRateLimit";
 import { sanitizeMultilineText, sanitizePlainText, sanitizeUrlList } from "@/lib/inputSanitizer";
@@ -150,6 +151,14 @@ export async function POST(request: NextRequest) {
     }
 
     const supabase = getSupabaseAdminClient();
+
+    // A visitor report gets a delete token: the raw token goes back to
+    // that browser once, only its SHA-256 hash is stored. The reporter
+    // can delete the defect within 10 minutes of submitting it (the
+    // window is enforced in DELETE /api/defects/[id]).
+    const deleteToken = randomUUID();
+    const deleteTokenHash = createHash("sha256").update(deleteToken).digest("hex");
+
     const { data: inserted, error } = await supabase.from("defects").insert([
       {
         title: parsed.data.title,
@@ -166,6 +175,7 @@ export async function POST(request: NextRequest) {
         reporter_name: parsed.data.reporter_name ?? null,
         reporter_email: parsed.data.reporter_email ?? null,
         reporter_phone: parsed.data.reporter_phone ?? null,
+        delete_token_hash: deleteTokenHash,
       },
     ]).select("id").single();
 
@@ -178,8 +188,10 @@ export async function POST(request: NextRequest) {
     // after the feed's 30s cache window.
     revalidatePublicDefectsFeed();
 
-    // The caller shows this ID so the visitor can track the report.
-    return NextResponse.json({ ok: true, id: inserted.id }, { status: 201 });
+    // The caller shows this ID so the visitor can track the report, and
+    // keeps the delete token on this device so the report can be deleted
+    // within 10 minutes.
+    return NextResponse.json({ ok: true, id: inserted.id, deleteToken }, { status: 201 });
   } catch {
     console.error("Public report API error.");
     return NextResponse.json({ error: "Unexpected server error." }, { status: 500 });

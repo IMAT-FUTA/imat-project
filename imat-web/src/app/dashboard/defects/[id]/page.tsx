@@ -8,7 +8,7 @@ import optimizeCloudinaryUrl from "@/lib/cloudinary";
 import { platformPublicId, validateImageFile } from "@/lib/validateImageFile";
 import { formatDistanceToNow } from "date-fns";
 import { toast } from "react-hot-toast";
-import { useParams } from "next/navigation";
+import { useParams, useRouter } from "next/navigation";
 import { Breadcrumbs } from "@/components/layout/Breadcrumbs";
 import BackLink from "@/components/layout/BackLink";
 import ConfirmDialog from "@/components/ui/ConfirmDialog";
@@ -93,6 +93,7 @@ const OFFICER_ROLES = ["field_officer", "technical_officer", "works_dept", "admi
 export default function DefectDetailsPage() {
   const params = useParams<{ id: string }>();
   const defectId = params.id;
+  const router = useRouter();
   // Comment + status-note drafts autosave per defect id (retention audit
   // TOP 5 #2): typing survives a navigation away and is offered back on
   // return; posting/confirming clears the stored draft.
@@ -215,6 +216,10 @@ export default function DefectDetailsPage() {
   const [savingComment, setSavingComment] = useState(false);
   const [commentToDelete, setCommentToDelete] = useState<string | null>(null);
   const [deletingComment, setDeletingComment] = useState(false);
+  // Owner/admin defect delete (no time limit — for wrong or test reports).
+  // The route re-checks the role server-side.
+  const [confirmDeleteDefectOpen, setConfirmDeleteDefectOpen] = useState(false);
+  const [deletingDefect, setDeletingDefect] = useState(false);
   const [hideBusyId, setHideBusyId] = useState<string | null>(null);
   // The kebab menu (⋮) open on one discussion comment at a time.
   const [openMenuId, setOpenMenuId] = useState<string | null>(null);
@@ -684,6 +689,33 @@ export default function DefectDetailsPage() {
     }
   };
 
+  // Owner/admin delete of the whole defect: permanent, removes the
+  // public comments too (the route cascades them). Same in-app
+  // ConfirmDialog pattern as the comment delete above.
+  const deleteDefect = async () => {
+    if (!defect) return;
+    setDeletingDefect(true);
+    try {
+      const res = await fetch(`/api/defects/${encodeURIComponent(defectId)}`, {
+        method: "DELETE",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({}),
+      });
+      const json = (await res.json().catch(() => null)) as { error?: string } | null;
+      if (!res.ok) {
+        toast.error(json?.error ?? "Failed to delete the defect.");
+        return;
+      }
+      setConfirmDeleteDefectOpen(false);
+      toast.success("Defect deleted.");
+      router.push("/dashboard/defects");
+    } catch {
+      toast.error("Failed to delete the defect.");
+    } finally {
+      setDeletingDefect(false);
+    }
+  };
+
   // Hide/unhide a public comment (same route as the public page). Member
   // discussion comments are never public, so the route refuses them.
   const toggleHideComment = async (comment: CommentRow) => {
@@ -783,6 +815,15 @@ export default function DefectDetailsPage() {
                    >
                      {following ? <BellOff size={13} /> : <Bell size={13} />}
                      {following ? "Following" : "Follow this defect"}
+                   </button>
+                 )}
+                 {isAdminOrOwner(viewerRole) && (
+                   <button
+                     type="button"
+                     onClick={() => setConfirmDeleteDefectOpen(true)}
+                     className="mt-3 inline-flex items-center gap-1.5 rounded-lg border border-danger/40 bg-danger/10 px-3 py-1.5 text-xs font-bold text-danger transition-colors hover:bg-danger/15"
+                   >
+                     <Trash2 size={13} /> Delete defect
                    </button>
                  )}
                  {following && (
@@ -1562,6 +1603,15 @@ export default function DefectDetailsPage() {
           if (id) void deleteComment(id);
         }}
         onClose={() => setCommentToDelete(null)}
+      />
+      <ConfirmDialog
+        open={confirmDeleteDefectOpen}
+        title="Delete this defect?"
+        description="This permanently removes the defect from the tracker and the map, along with its public comments, status history and assessments. Evidence linked to it is kept but unlinked. This cannot be undone."
+        confirmLabel="Yes, delete"
+        busy={deletingDefect}
+        onConfirm={() => void deleteDefect()}
+        onClose={() => setConfirmDeleteDefectOpen(false)}
       />
     </div>
   );

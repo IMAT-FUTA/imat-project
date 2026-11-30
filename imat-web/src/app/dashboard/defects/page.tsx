@@ -2,9 +2,12 @@
 
 import { Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { createSupabaseClient } from "@/lib/supabase/client";
-import { Map as MapIcon, Filter, AlertTriangle, FileText } from "lucide-react";
+import { Map as MapIcon, Filter, AlertTriangle, FileText, Trash2 } from "lucide-react";
+import { toast } from "react-hot-toast";
 import { ExpandableSearch } from "@/components/ExpandableSearch";
 import FilterChips from "@/components/list/FilterChips";
+import ConfirmDialog from "@/components/ui/ConfirmDialog";
+import { isAdminOrOwner } from "@/lib/access";
 import Link from "next/link";
 import { formatDistanceToNow } from "date-fns";
 import { Breadcrumbs } from "@/components/layout/Breadcrumbs";
@@ -83,6 +86,10 @@ function InternalDefectsLogContent() {
   const reporterId = urlFilters.reporter;
   const [reporterName, setReporterName] = useState<string | null>(null);
   const [currentUserId, setCurrentUserId] = useState<string | null>(null);
+  // Owner/admin only: the delete button. The server re-checks the role.
+  const [viewerRole, setViewerRole] = useState<string | null>(null);
+  const [defectToDelete, setDefectToDelete] = useState<DefectRecord | null>(null);
+  const [deletingDefect, setDeletingDefect] = useState(false);
   const [zones, setZones] = useState<Array<{ id: string; name: string }>>([]);
   const [criteria, setCriteria] = useState<SlaCriteria[]>([]);
 
@@ -173,6 +180,14 @@ function InternalDefectsLogContent() {
       const supabase = createSupabaseClient();
       const { data: { session } } = await supabase.auth.getSession();
       setCurrentUserId(session?.user?.id ?? null);
+      if (session?.user?.id) {
+        const { data: profile } = await supabase
+          .from("users")
+          .select("role")
+          .eq("id", session.user.id)
+          .maybeSingle();
+        setViewerRole((profile as { role: string | null } | null)?.role ?? null);
+      }
       const { data, error } = await supabase
         .from("defects")
         .select(`
@@ -270,6 +285,32 @@ function InternalDefectsLogContent() {
     () => searchedDefects.filter((d) => isOverdue(d, criteria)).length,
     [searchedDefects, criteria]
   );
+
+  // Owner/admin delete: the route re-checks the role server-side and
+  // hard-deletes the defect (comments, history, follows and assessments
+  // cascade; evidence unlinks). The row drops out of this list at once.
+  const deleteDefect = async (defect: DefectRecord) => {
+    setDeletingDefect(true);
+    try {
+      const res = await fetch(`/api/defects/${encodeURIComponent(defect.id)}`, {
+        method: "DELETE",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({}),
+      });
+      const json = (await res.json().catch(() => null)) as { error?: string } | null;
+      if (!res.ok) {
+        toast.error(json?.error ?? "Failed to delete the defect.");
+        return;
+      }
+      setDefects((prev) => prev.filter((d) => d.id !== defect.id));
+      setDefectToDelete(null);
+      toast.success("Defect deleted.");
+    } catch {
+      toast.error("Failed to delete the defect.");
+    } finally {
+      setDeletingDefect(false);
+    }
+  };
 
    return (
      <div className="mx-auto max-w-7xl px-4 py-6 animate-in fade-in duration-500 sm:px-6">
@@ -517,9 +558,20 @@ function InternalDefectsLogContent() {
                     </div>
                   </td>
                   <td className="p-4 text-right">
-                    <Link href={`/dashboard/defects/${defect.id}`} className="text-xs text-text2 hover:text-primary underline flex items-center justify-end gap-1 w-full">
-                       <FileText size={14}/> Open details
-                    </Link>
+                    <div className="flex items-center justify-end gap-3">
+                      <Link href={`/dashboard/defects/${defect.id}`} className="text-xs text-text2 hover:text-primary underline flex items-center justify-end gap-1">
+                         <FileText size={14}/> Open details
+                      </Link>
+                      {isAdminOrOwner(viewerRole) ? (
+                        <button
+                          type="button"
+                          onClick={() => setDefectToDelete(defect)}
+                          className="inline-flex items-center gap-1 text-xs font-bold text-danger hover:underline"
+                        >
+                          <Trash2 size={13} /> Delete
+                        </button>
+                      ) : null}
+                    </div>
                   </td>
                 </tr>
               ))
@@ -586,11 +638,33 @@ function InternalDefectsLogContent() {
                 >
                   <FileText size={14} /> Open details
                 </Link>
+                {isAdminOrOwner(viewerRole) ? (
+                  <button
+                    type="button"
+                    onClick={() => setDefectToDelete(defect)}
+                    className="mt-2 inline-flex w-full items-center justify-center gap-1.5 rounded-lg border border-danger/40 bg-danger/10 px-4 py-2 text-sm font-bold text-danger transition-colors hover:bg-danger/15"
+                  >
+                    <Trash2 size={14} /> Delete defect
+                  </button>
+                ) : null}
               </div>
             </article>
           ))
         )}
       </div>
+
+      <ConfirmDialog
+        open={defectToDelete !== null}
+        title="Delete this defect?"
+        description="This permanently removes the defect from the tracker and the map, along with its public comments, status history and assessments. Evidence linked to it is kept but unlinked. This cannot be undone."
+        confirmLabel="Yes, delete"
+        busy={deletingDefect}
+        onConfirm={() => {
+          const target = defectToDelete;
+          if (target) void deleteDefect(target);
+        }}
+        onClose={() => setDefectToDelete(null)}
+      />
     </div>
   );
 }
