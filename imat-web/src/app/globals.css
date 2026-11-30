@@ -30,6 +30,7 @@
     --successDim: #dcfce7;
     --danger: #b91c1c;
     --dangerDim: #fee2e2;
+    --escalated: #7c3aed;
     --warning: #d97706;
     --warningDim: #fef3c7;
     --surface: rgba(255, 255, 255, 0.86);
@@ -60,6 +61,7 @@
     --successDim: #123b24;
     --danger: #f87171;
     --dangerDim: #431717;
+    --escalated: #a78bfa;
     --warning: #facc15;
     --warningDim: #3f3210;
     --surface: rgba(17, 26, 34, 0.86);
@@ -390,6 +392,11 @@
     border-color: color-mix(in oklab, var(--danger) 25%, transparent);
     background: color-mix(in oklab, var(--danger) 10%, transparent);
     color: var(--danger);
+  }
+  .badge-escalated {
+    border-color: color-mix(in oklab, var(--escalated) 25%, transparent);
+    background: color-mix(in oklab, var(--escalated) 10%, transparent);
+    color: var(--escalated);
   }
   .badge-info {
     border-color: color-mix(in oklab, var(--primary) 25%, transparent);

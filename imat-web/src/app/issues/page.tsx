@@ -1,7 +1,7 @@
 "use client";
 
 import { Suspense, useEffect, useMemo, useState } from "react";
-import { BarChart2, ImageOff, MapPin, Plus, SearchX } from "lucide-react";
+import { BarChart2, ImageOff, MapPin, MessageSquare, Plus, SearchX } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { createSupabaseClient } from "@/lib/supabase/client";
@@ -49,6 +49,7 @@ let cachedStatusCounts: Record<string, number> | null = null;
 function IssuesTrackerContent() {
   const router = useRouter();
   const [defects, setDefects] = useState<Defect[]>([]);
+  const [commentCounts, setCommentCounts] = useState<Record<string, number>>({});
   const [loading, setLoading] = useState(true);
   // Search + status + category + zone + sort live in the URL
   // (?q=&status=&category=&zone=&sort=) so Back, refresh, and a shared
@@ -118,6 +119,24 @@ function IssuesTrackerContent() {
 
       if (data && !error) {
         setDefects(data as unknown as Defect[]);
+        // One grouped read for visible public comment counts across
+        // the listed defects — same visibility as the detail page
+        // (public and not hidden, replies included), no per-card query.
+        const ids = (data as unknown as Defect[]).map((d) => d.id);
+        if (ids.length > 0) {
+          const { data: commentRows } = await supabase
+            .from("defect_comments")
+            .select("defect_id")
+            .in("defect_id", ids)
+            .eq("is_public", true)
+            .eq("is_hidden", false);
+          const counts: Record<string, number> = {};
+          for (const row of commentRows ?? []) {
+            const defectId = (row as { defect_id: string }).defect_id;
+            counts[defectId] = (counts[defectId] ?? 0) + 1;
+          }
+          setCommentCounts(counts);
+        }
       }
       const { data: zoneRows } = await supabase.from("campus_zones").select("id, name").order("name");
       setZones((zoneRows ?? []) as Array<{ id: string; name: string }>);
@@ -402,6 +421,18 @@ function IssuesTrackerContent() {
                         <div><dt className="font-mono uppercase tracking-wider text-text3">Category</dt><dd className="uppercase tracking-wider">{defect.category}</dd></div>
                         <div><dt className="font-mono uppercase tracking-wider text-text3">Reported</dt><dd>{new Date(defect.created_at).toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric" })}</dd></div>
                       </dl>
+                      {/* The whole card is a link — the footer is plain
+                          spans (no nested <a>), telling visitors the card
+                          opens the full issue and its comments. */}
+                      <div className="mt-3 flex items-center justify-between gap-2 border-t border-soft pt-3">
+                        <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-text2">
+                          <MessageSquare size={14} aria-hidden="true" />
+                          {commentCounts[defect.id]
+                            ? `${commentCounts[defect.id]} comment${commentCounts[defect.id] === 1 ? "" : "s"}`
+                            : "Be the first to comment"}
+                        </span>
+                        <span className="shrink-0 text-xs font-bold text-primary">Read more &amp; comment →</span>
+                      </div>
                     </div>
                   </Link>
                 );

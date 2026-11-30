@@ -212,7 +212,7 @@ function InternalDefectsLogContent() {
   const STATUS_BADGE: Record<string, string> = {
     reported: "badge-warning",
     assessed: "badge-info",
-    escalated: "badge-danger",
+    escalated: "badge-escalated",
     acknowledged_by_works: "badge-accent",
     resolved: "badge-success",
   };

@@ -7,6 +7,10 @@ const config: Config = {
     "./src/pages/**/*.{js,ts,jsx,tsx,mdx}",
     "./src/components/**/*.{js,ts,jsx,tsx,mdx}",
     "./src/app/**/*.{js,ts,jsx,tsx,mdx}",
+    // Class strings in src/lib (e.g. the status colours in
+    // lib/defects.ts) are real UI classes too — without this glob
+    // Tailwind never generates them and the badge renders unstyled.
+    "./src/lib/**/*.{js,ts,jsx,tsx,mdx}",
   ],
   theme: {
     extend: {
