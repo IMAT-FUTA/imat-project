@@ -84,7 +84,7 @@ export function SkListRows({ count = 5, withImage = false }: { count?: number; w
   );
 }
 
-function SkCards({ count = 6 }: { count?: number }) {
+export function SkCards({ count = 6 }: { count?: number }) {
   return (
     <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3" aria-hidden="true">
       {Array.from({ length: count }).map((_, i) => (

@@ -30,7 +30,9 @@ export function publicStatusMeta(status: string): {
     case "assessed":
       return { label: "Under Assessment", className: "border-warning/35 bg-warning/10 text-warning", Icon: AlertCircle };
     case "escalated":
-      return { label: "Escalated", className: "border-danger/35 bg-danger/10 text-danger", Icon: ArrowUpCircle };
+      // Purple, not red: Reported is already red, and the map pins use
+      // purple (#7c3aed) for Escalated — badges and pins agree.
+      return { label: "Escalated", className: "border-violet-600/35 bg-violet-600/10 text-violet-700 dark:text-violet-300", Icon: ArrowUpCircle };
     case "acknowledged_by_works":
       return { label: "Works Notified", className: "border-primary/35 bg-primary/10 text-primary", Icon: AlertCircle };
     case "resolved":

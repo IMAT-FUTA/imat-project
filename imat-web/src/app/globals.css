@@ -109,10 +109,16 @@
     min-width: 0;
   }
 
+  /* Plain <img> elements must never blow out their container — but do
+     NOT set width/height here. This selector (0,1,1) outranks every
+     single-class Tailwind size utility (0,1,0), and the shipped CSS
+     carries no @layer wrappers, so "width: auto; height: auto" here
+     used to defeat h- and w- size classes outright: the /issues table
+     thumbnail (h-12 w-12) rendered at its natural 588x393px and broke
+     the whole table. Preflight already supplies height: auto, so
+     aspect ratio is preserved without these declarations. */
   img:not([data-nimg]) {
     max-width: 100%;
-    width: auto;
-    height: auto;
   }
 
   video,

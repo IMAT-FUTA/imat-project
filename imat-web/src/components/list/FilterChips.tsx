@@ -7,35 +7,30 @@ export type FilterChip = {
 };
 
 /**
- * Shared category chips: horizontally scrollable, wrapping on desktop.
- * The active chip uses the site teal; every chip is >=40px tall.
- * Counts come from the list being filtered (they update with search).
- * `wrapOnMobile` — used by the map page — wraps the chips onto two rows
- * on small screens instead of scrolling sideways, so every chip is
- * visible without swiping; desktop keeps the scrollable row.
+ * Shared category chips: the chips always wrap onto two rows instead of
+ * scrolling sideways, so every chip is visible without swiping — on
+ * phones and on desktop (the old scrollable row cut "Escalated" off
+ * even at 1919px, because the chips + the controls beside them exceeded
+ * the container). The active chip uses the site teal; every chip is
+ * >=40px tall. Counts come from the list being filtered (they update
+ * with search).
  */
 export default function FilterChips({
   chips,
   activeId,
   onChange,
   ariaLabel,
-  wrapOnMobile = false,
 }: {
   chips: FilterChip[];
   activeId: string;
   onChange: (id: string) => void;
   ariaLabel: string;
-  wrapOnMobile?: boolean;
 }) {
   return (
     <div
       role="tablist"
       aria-label={ariaLabel}
-      className={
-        wrapOnMobile
-          ? "scrollbar-thin flex flex-wrap gap-2 sm:flex-nowrap sm:overflow-x-auto sm:pb-1 sm:[mask-image:linear-gradient(to_right,black_calc(100%-2rem),transparent)]"
-          : "scrollbar-thin flex gap-2 overflow-x-auto pb-1 [mask-image:linear-gradient(to_right,black_calc(100%-2rem),transparent)]"
-      }
+      className="flex flex-wrap gap-2"
     >
       {chips.map((chip) => {
         const isActive = activeId === chip.id;

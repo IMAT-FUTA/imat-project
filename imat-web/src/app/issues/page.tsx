@@ -5,20 +5,18 @@ import { BarChart2, ImageOff, MapPin, Plus, SearchX } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { createSupabaseClient } from "@/lib/supabase/client";
-import { formatDistanceToNow } from "date-fns";
 import { ExpandableSearch } from "@/components/ExpandableSearch";
 import FilterChips from "@/components/list/FilterChips";
 import DefectStatusBadge from "@/components/defects/DefectStatusBadge";
 import { publicStatusGroup } from "@/lib/defects";
 import NewBadge from "@/components/lastVisit/NewBadge";
 import EmptyState from "@/components/ui/EmptyState";
-import { markdownToPlainText } from "@/lib/markdown";
 import { Breadcrumbs } from "@/components/layout/Breadcrumbs";
 import { useListUrlState } from "@/lib/useListUrlState";
 import { readTrackedReport } from "@/lib/trackedReport";
 import NotificationsHistoryPanel from "@/app/newsroom/NotificationsHistoryPanel";
 import { motion } from "framer-motion";
-import { PublicListSkeleton, SkListRows } from "@/components/ui/skeleton";
+import { PublicListSkeleton, SkCards } from "@/components/ui/skeleton";
 import { sectionReveal } from "@/lib/animations";
 
 type Defect = {
@@ -36,11 +34,17 @@ type Defect = {
 
 export default function IssuesTrackerPage() {
   return (
-    <Suspense fallback={<PublicListSkeleton variant="rows" />}>
+    <Suspense fallback={<PublicListSkeleton variant="cards" />}>
       <IssuesTrackerContent />
     </Suspense>
   );
 }
+
+// Counts flicker to "All 0" when the page remounts (e.g. Back from a
+// detail page) while the refetch runs — keep the last non-empty counts
+// visible until the fresh ones land. Module-level so it survives the
+// remount; only used while loading, never in place of live counts.
+let cachedStatusCounts: Record<string, number> | null = null;
 
 function IssuesTrackerContent() {
   const router = useRouter();
@@ -156,6 +160,14 @@ function IssuesTrackerContent() {
     return counts;
   }, [searchedDefects]);
 
+  // Remember the last non-empty counts so the chips don't flash "All 0"
+  // while a refetch is running (Back from a detail page remounts us).
+  useEffect(() => {
+    if (searchedDefects.length > 0) cachedStatusCounts = statusCounts;
+  }, [statusCounts, searchedDefects.length]);
+
+  const chipsCounts = loading && cachedStatusCounts ? cachedStatusCounts : statusCounts;
+
   const filteredDefects = useMemo(
     () =>
       searchedDefects
@@ -176,11 +188,11 @@ function IssuesTrackerContent() {
   );
 
   return (
-    <div className="mx-auto flex min-h-screen max-w-6xl flex-col px-4 py-12 sm:px-6 sm:py-16">
+    <div className="mx-auto flex min-h-screen max-w-6xl flex-col px-4 py-6 sm:px-6 sm:py-8">
       {/* The newsroom History button lives here too, so a visitor on the
           tracker can see what's new or unread without going to /newsroom. */}
       <NotificationsHistoryPanel />
-      <Breadcrumbs className="mb-8" />
+      <Breadcrumbs className="mb-5" />
 
       <motion.div
         variants={sectionReveal}
@@ -188,11 +200,11 @@ function IssuesTrackerContent() {
         whileInView="visible"
         viewport={{ once: true }}
       >
-        <div className="hero-panel mb-8 p-5 sm:p-7">
-          <div className="mb-4 inline-flex items-center gap-2 rounded border border-accent/40 bg-accent/10 px-3 py-1 font-mono text-xs font-black uppercase tracking-[0.16em] text-accent">
+        <div className="hero-panel mb-5 p-4 sm:p-5">
+          <div className="mb-2 inline-flex items-center gap-2 rounded border border-accent/40 bg-accent/10 px-3 py-1 font-mono text-xs font-black uppercase tracking-[0.16em] text-accent">
             Live Defect Registry
           </div>
-          <h1 className="mb-4 text-3xl font-black text-textDefault md:text-5xl">Public Issue Tracker</h1>
+          <h1 className="mb-2 text-2xl font-black text-textDefault md:text-4xl">Public Issue Tracker</h1>
           <p className="max-w-2xl text-sm leading-relaxed text-text2 sm:text-base">
             Live tracking of all reported infrastructural issues on campus. To protect student privacy and field operations, internal severity metrics and officer assignments are hidden.
           </p>
@@ -200,7 +212,7 @@ function IssuesTrackerContent() {
 
         <form
           onSubmit={submitTrackLookup}
-          className="mb-8 flex flex-col gap-3 rounded-lg border border-soft bg-bg2 p-4 sm:flex-row sm:items-end"
+          className="mb-5 flex flex-col gap-3 rounded-lg border border-soft bg-bg2 p-3 sm:flex-row sm:items-end sm:p-4"
         >
           <div className="min-w-0 flex-1">
             <label htmlFor="track-report-id" className="mb-1.5 block text-xs font-bold uppercase tracking-wider text-text2">
@@ -228,7 +240,7 @@ function IssuesTrackerContent() {
         </form>
 
         {storedTrackId && trackId.trim().toUpperCase() !== storedTrackId && (
-          <div className="-mt-5 mb-8">
+          <div className="-mt-3 mb-5">
             <button
               type="button"
               onClick={() => router.push(`/issues/${encodeURIComponent(storedTrackId)}`)}
@@ -239,28 +251,30 @@ function IssuesTrackerContent() {
           </div>
         )}
 
-        <div className="mb-8 flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-          <div className="sm:max-w-[34rem]">
-            <FilterChips
-              chips={[
-                { id: "all", label: "All", count: statusCounts.all },
-                { id: "reported", label: "Reported", count: statusCounts.reported },
-                { id: "under_assessment", label: "Under Assessment", count: statusCounts.under_assessment },
-                { id: "escalated", label: "Escalated", count: statusCounts.escalated },
-                { id: "acknowledged_by_works", label: "Works Notified", count: statusCounts.acknowledged_by_works },
-                { id: "resolved", label: "Resolved", count: statusCounts.resolved },
-              ]}
-              activeId={activeStatus}
-              onChange={setActiveStatus}
-              ariaLabel="Filter issues by status"
-            />
-          </div>
-          <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
+        {/* Chips get their own full-width row and wrap (FilterChips wraps
+            everywhere now); the search + actions sit on a second row
+            where the search flexes with a real minimum width instead
+            of being crushed by the buttons beside it. */}
+        <div className="mb-5 flex flex-col gap-3">
+          <FilterChips
+            chips={[
+              { id: "all", label: "All", count: chipsCounts.all },
+              { id: "reported", label: "Reported", count: chipsCounts.reported },
+              { id: "under_assessment", label: "Under Assessment", count: chipsCounts.under_assessment },
+              { id: "escalated", label: "Escalated", count: chipsCounts.escalated },
+              { id: "acknowledged_by_works", label: "Works Notified", count: chipsCounts.acknowledged_by_works },
+              { id: "resolved", label: "Resolved", count: chipsCounts.resolved },
+            ]}
+            activeId={activeStatus}
+            onChange={setActiveStatus}
+            ariaLabel="Filter issues by status"
+          />
+          <div className="flex flex-wrap items-center gap-3">
             <ExpandableSearch
               placeholder="Search title, ID, zone, category…"
               value={search}
               onChange={setSearch}
-              className="w-full sm:w-[22rem]"
+              className="min-w-[16rem] flex-1 sm:max-w-md"
             />
             <Link href="/map" className="btn-outline btn-sm shrink-0">
               <MapPin size={15} /> View map
@@ -274,7 +288,7 @@ function IssuesTrackerContent() {
           </div>
         </div>
 
-        <div className="mb-8 flex flex-col gap-3 sm:flex-row">
+        <div className="mb-5 flex flex-col gap-3 sm:flex-row">
           <select
             value={sort}
             onChange={(e) => setSort(e.target.value)}
@@ -326,10 +340,12 @@ function IssuesTrackerContent() {
         whileInView="visible"
         viewport={{ once: true }}
       >
-        {/* Desktop: table. Phones: stacked cards with a photo thumbnail —
-            tapping a card opens the public defect detail view. */}
+        {/* One card grid for every screen — the desktop table squeezed
+            photos and text into unusable columns, and the phone cards
+            already prove the design. 1 column on phones, 2 from sm,
+            3 from lg. Tapping a card opens the public defect detail. */}
         {loading ? (
-          <SkListRows count={6} withImage />
+          <SkCards count={6} />
         ) : filteredDefects.length === 0 ? (
           <EmptyState
             icon={SearchX}
@@ -349,102 +365,47 @@ function IssuesTrackerContent() {
           />
         ) : (
           <>
-            <div className="ticket-card hidden overflow-x-auto rounded-lg md:block">
-              <table className="w-full text-left border-collapse min-w-[700px]">
-                <thead>
-                  <tr className="border-b border-borderDark bg-bg font-mono text-xs uppercase tracking-wider text-text3">
-                    <th className="p-4 font-medium">Issue ID / Title</th>
-                    <th className="p-4 font-medium">Location Zone</th>
-                    <th className="p-4 font-medium">Category</th>
-                    <th className="p-4 font-medium">Date Reported</th>
-                    <th className="p-4 font-medium text-right">Current Status</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-borderDark/50 text-sm text-textDefault">
-                  {filteredDefects.map((defect) => (
-                    <tr key={defect.id} className="hover:bg-bg/50 transition-colors">
-                      <td className="p-4">
-                        <Link href={`/issues/${defect.id}`} className="flex items-start gap-3">
-                          {defect.photos?.[0] ? (
-                            // eslint-disable-next-line @next/next/no-img-element
-                            <img src={defect.photos[0]} alt={`${defect.title} — photo`} className="h-12 w-12 shrink-0 rounded-lg border border-soft object-cover" />
-                          ) : (
-                            <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-lg border border-soft bg-bg3 text-text3">
-                              <ImageOff size={16} />
-                            </span>
-                          )}
-                          <span>
-                            <span className="mb-1 flex flex-wrap items-center gap-2 font-mono text-xs text-text3">
-                              {defect.id}
-                              <NewBadge createdAt={defect.created_at} />
-                            </span>
-                            <span className="block max-w-sm font-medium text-textDefault hover:text-primary hover:underline">{defect.title}</span>
-                            {defect.description && (
-                              <span className="mt-1 block max-w-sm truncate text-xs text-text2">
-                                {markdownToPlainText(defect.description).slice(0, 120)}
-                              </span>
-                            )}
-                          </span>
-                        </Link>
-                      </td>
-                      <td className="p-4 text-text2">
-                        {defect.campus_zones?.name || <span className="text-text3 italic">Unspecified</span>}
-                      </td>
-                      <td className="p-4">
-                        <span className="px-2 py-1 uppercase tracking-wider text-[10px] font-bold bg-bg3 text-text2 rounded border border-borderDark">
-                          {defect.category}
-                        </span>
-                      </td>
-                      <td className="p-4 text-text2 font-mono text-xs" title={formatDistanceToNow(new Date(defect.created_at), { addSuffix: true })}>
-                        {new Date(defect.created_at).toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric" })}
-                      </td>
-                      <td className="p-4 text-right">
-                        {getStatusBadge(defect.status)}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-
-            <div className="space-y-4 md:hidden">
+            <p className="mb-4 text-sm text-text2" aria-live="polite">
+              Showing {filteredDefects.length} of {defects.length} issue{defects.length === 1 ? "" : "s"}
+            </p>
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
               {filteredDefects.map((defect) => {
-            const firstPhoto = defect.photos?.[0];
-            return (
-              <Link
-                key={defect.id}
-                href={`/issues/${defect.id}`}
-                className="ticket-card block overflow-hidden rounded-lg transition-colors hover:border-primary/50"
-              >
-                {firstPhoto ? (
-                  // eslint-disable-next-line @next/next/no-img-element
-                  <img src={firstPhoto} alt={`${defect.title} — photo`} className="h-40 w-full object-cover" />
-                ) : (
-                  <div className="flex h-40 w-full items-center justify-center gap-2 bg-bg3 text-text3">
-                    <ImageOff size={18} />
-                    <span className="text-xs font-mono uppercase tracking-wider">No photo</span>
-                  </div>
-                )}
-                <div className="p-4">
-                  <div className="flex flex-wrap items-start justify-between gap-2">
-                    <h2 className="min-w-0 flex-1 text-base font-bold leading-snug text-textDefault">
-                      {defect.title}
-                    </h2>
-                    <span className="flex items-center gap-2">
-                      <NewBadge createdAt={defect.created_at} />
-                      {getStatusBadge(defect.status)}
-                    </span>
-                  </div>
-                  <dl className="mt-2 grid grid-cols-2 gap-x-4 gap-y-1 text-xs text-text2">
-                    <div><dt className="font-mono uppercase tracking-wider text-text3">ID</dt><dd className="font-mono">{defect.id}</dd></div>
-                    <div><dt className="font-mono uppercase tracking-wider text-text3">Zone</dt><dd>{defect.campus_zones?.name || "Unspecified zone"}</dd></div>
-                    <div><dt className="font-mono uppercase tracking-wider text-text3">Category</dt><dd className="uppercase tracking-wider">{defect.category}</dd></div>
-                    <div><dt className="font-mono uppercase tracking-wider text-text3">Reported</dt><dd>{new Date(defect.created_at).toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric" })}</dd></div>
-                  </dl>
-                </div>
-              </Link>
-            );
-          })}
+                const firstPhoto = defect.photos?.[0];
+                return (
+                  <Link
+                    key={defect.id}
+                    href={`/issues/${defect.id}`}
+                    className="ticket-card block overflow-hidden rounded-lg transition-colors hover:border-primary/50"
+                  >
+                    {firstPhoto ? (
+                      // eslint-disable-next-line @next/next/no-img-element
+                      <img src={firstPhoto} alt={`${defect.title} — photo`} className="h-40 w-full object-cover" />
+                    ) : (
+                      <div className="flex h-40 w-full items-center justify-center gap-2 bg-bg3 text-text3">
+                        <ImageOff size={18} />
+                        <span className="text-xs font-mono uppercase tracking-wider">No photo</span>
+                      </div>
+                    )}
+                    <div className="p-4">
+                      <div className="flex flex-wrap items-start justify-between gap-2">
+                        <h2 className="min-w-0 flex-1 text-base font-bold leading-snug text-textDefault">
+                          {defect.title}
+                        </h2>
+                        <span className="flex items-center gap-2">
+                          <NewBadge createdAt={defect.created_at} />
+                          {getStatusBadge(defect.status)}
+                        </span>
+                      </div>
+                      <dl className="mt-2 grid grid-cols-2 gap-x-4 gap-y-1 text-xs text-text2">
+                        <div><dt className="font-mono uppercase tracking-wider text-text3">ID</dt><dd className="font-mono">{defect.id}</dd></div>
+                        <div><dt className="font-mono uppercase tracking-wider text-text3">Zone</dt><dd>{defect.campus_zones?.name || "Unspecified zone"}</dd></div>
+                        <div><dt className="font-mono uppercase tracking-wider text-text3">Category</dt><dd className="uppercase tracking-wider">{defect.category}</dd></div>
+                        <div><dt className="font-mono uppercase tracking-wider text-text3">Reported</dt><dd>{new Date(defect.created_at).toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric" })}</dd></div>
+                      </dl>
+                    </div>
+                  </Link>
+                );
+              })}
             </div>
           </>
         )}
