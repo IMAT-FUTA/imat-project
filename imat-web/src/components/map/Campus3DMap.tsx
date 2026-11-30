@@ -49,8 +49,8 @@ interface MarkerLike {
 }
 interface MapLike {
   addControl(control: unknown, position?: string): void;
-  on(type: string, listener: () => void): void;
-  off(type: string, listener: () => void): void;
+  on(type: string, listener: (e: unknown) => void): void;
+  off(type: string, listener: (e: unknown) => void): void;
   remove(): void;
   fitBounds(
     bounds: LngLatBoundsLike,
@@ -173,13 +173,50 @@ export default function Campus3DMap({
   const [loaded, setLoaded] = useState(false);
   const [failReason, setFailReason] = useState<FailReason>("none");
   const [mapKey, setMapKey] = useState(0);
+  // Diagnostic only: the last MapLibre error and how far loading got, shown
+  // in the fail panel so the real failure is visible instead of the generic
+  // "map server didn't respond" copy. No behaviour change.
+  const [errorDetail, setErrorDetail] = useState<string | null>(null);
+  const [stage, setStage] = useState("waiting for style");
+  const stageRef = useRef("waiting for style");
 
   useEffect(() => {
     let cancelled = false;
     let map: MapLike | null = null;
     let loadTimer: number | undefined;
-    const onError = () => {
-      if (!loadedRef.current && !cancelled) setFailReason("error");
+    const setStageIfChanged = (next: string) => {
+      if (stageRef.current !== next && !cancelled) {
+        stageRef.current = next;
+        setStage(next);
+      }
+    };
+    const onError = (e: unknown) => {
+      if (loadedRef.current || cancelled) return;
+      const ev = e as {
+        error?: { message?: string; status?: number };
+        sourceId?: string;
+        tile?: { z?: number; x?: number; y?: number };
+      };
+      const parts = [ev.error?.message ?? "unknown error"];
+      if (typeof ev.error?.status === "number") parts.push(`HTTP ${ev.error.status}`);
+      if (ev.sourceId) parts.push(`source: ${ev.sourceId}`);
+      if (ev.tile && ev.tile.z !== undefined) {
+        parts.push(`tile ${ev.tile.z}/${ev.tile.x}/${ev.tile.y}`);
+      }
+      const detail = parts.join(" · ").slice(0, 200);
+      console.error("[3d-map]", detail);
+      // Detail first, so the panel can show it with the fail reason.
+      setErrorDetail(detail);
+      setFailReason("error");
+    };
+    const onStyleLoad = () => {
+      setStageIfChanged("style loaded");
+    };
+    const onSourceData = (e: unknown) => {
+      const ev = e as { sourceId?: string };
+      setStageIfChanged(
+        ev.sourceId ? `source data received (${ev.sourceId})` : "source data received",
+      );
     };
     async function init() {
       if (!containerRef.current) return;
@@ -223,6 +260,8 @@ export default function Campus3DMap({
           if (!cancelled) setLoaded(true);
         });
         created.on("error", onError);
+        created.on("style.load", onStyleLoad);
+        created.on("sourcedata", onSourceData);
         map = created;
         mapRef.current = created;
       } catch {
@@ -237,6 +276,8 @@ export default function Campus3DMap({
       if (loadTimer !== undefined) window.clearTimeout(loadTimer);
       if (map) {
         map.off("error", onError);
+        map.off("style.load", onStyleLoad);
+        map.off("sourcedata", onSourceData);
         map.remove();
       }
       for (const marker of markersRef.current) marker.remove();
@@ -288,6 +329,9 @@ export default function Campus3DMap({
   const retry = () => {
     fittedRef.current = false;
     loadedRef.current = false;
+    stageRef.current = "waiting for style";
+    setStage("waiting for style");
+    setErrorDetail(null);
     setFailReason("none");
     setLoaded(false);
     setMapKey((k) => k + 1);
@@ -312,6 +356,14 @@ export default function Campus3DMap({
         <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 bg-bg2 p-6 text-center">
           <p className="font-bold text-textDefault">{fail.title}</p>
           <p className="max-w-xs text-sm text-text2">{fail.body}</p>
+          {errorDetail ? (
+            <p className="max-w-xs break-words text-xs leading-relaxed text-text3 line-clamp-2">
+              Details: {errorDetail}
+            </p>
+          ) : null}
+          <p className="max-w-xs break-words text-xs leading-relaxed text-text3 line-clamp-2">
+            Reached: {stage}
+          </p>
           {fail.retry && (
             <button
               type="button"
