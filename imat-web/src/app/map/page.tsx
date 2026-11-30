@@ -420,6 +420,7 @@ function CampusMapContent() {
           activeId={activeStatus}
           onChange={setActiveStatus}
           ariaLabel="Filter map pins by status"
+          wrapOnMobile
         />
         <select
           value={filterCategory}

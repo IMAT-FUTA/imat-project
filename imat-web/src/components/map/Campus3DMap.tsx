@@ -132,7 +132,7 @@ function pinElement(status: string): HTMLDivElement {
   const el = document.createElement("div");
   const shadow =
     status === "escalated"
-      ? "box-shadow:0 0 0 4px rgba(185,28,28,0.35), 0 1px 4px rgba(0,0,0,0.4);"
+      ? "box-shadow:0 0 0 4px rgba(124,58,237,0.35), 0 1px 4px rgba(0,0,0,0.4);"
       : "box-shadow:0 1px 4px rgba(0,0,0,0.4);";
   el.style.cssText = `width:20px;height:20px;border-radius:9999px;background:${color};border:2px solid #ffffff;${shadow}cursor:pointer`;
   return el;

@@ -3,7 +3,7 @@
 import { useEffect, useRef } from "react";
 import L from "leaflet";
 import "leaflet/dist/leaflet.css";
-import { CAMPUS_CENTER, CAMPUS_ZOOM, MAP_STATUS_LABEL, STATUS_PIN_COLOR, spreadDuplicatePins } from "@/lib/mapPins";
+import { CAMPUS_CENTER, CAMPUS_ZOOM, MAP_STATUS_LABEL, STATUS_PIN_COLOR, groupByExactLocation, spreadDuplicatePins } from "@/lib/mapPins";
 import { CAMPUS_LANDMARKS, locationSourceLabel } from "@/lib/landmarks";
 import { getStoredDirectionsChoice, requestDirections } from "@/lib/directions";
 
@@ -56,11 +56,10 @@ function directionsButtons(lat: number, lng: number, label: string): string {
 
 function pinIcon(status: string): L.DivIcon {
   const color = STATUS_PIN_COLOR[status] ?? "#525252";
-  // Escalated shares the danger red with Reported in the site's badge
-  // system, so it gets a halo ring to stay distinguishable on the map.
+  // Escalated is purple and keeps its halo ring as a second cue.
   const shadow =
     status === "escalated"
-      ? "box-shadow:0 0 0 4px rgba(185,28,28,0.35), 0 1px 4px rgba(0,0,0,0.4);"
+      ? "box-shadow:0 0 0 4px rgba(124,58,237,0.35), 0 1px 4px rgba(0,0,0,0.4);"
       : "box-shadow:0 1px 4px rgba(0,0,0,0.4);";
   return L.divIcon({
     className: "imat-map-pin",
@@ -83,6 +82,63 @@ function landmarkIcon(): L.DivIcon {
     iconAnchor: [10, 10],
     popupAnchor: [0, -10],
   });
+}
+
+/**
+ * Popup for a pin that shares its exact spot with other defects: lists
+ * every defect in the group — title, status, link — so none stays hidden
+ * under another pin. Same fonts and teal links as the single-defect
+ * popup. Directions use the tapped pin's (spread) position; the group
+ * shares one spot, so one directions button covers it.
+ */
+function groupPopupHtml(group: MapDefect[], lat: number, lng: number, label: string): string {
+  const rows = group
+    .map((d) => {
+      const statusLabel = MAP_STATUS_LABEL[d.status] ?? d.status;
+      return (
+        `<div style="border-top:1px solid #e5e5e5;padding-top:8px;margin-top:8px">` +
+        `<div style="font-weight:700;font-size:14px;line-height:1.3;margin-bottom:4px">${escapeHtml(d.title)}</div>` +
+        `<div style="font-size:12px;color:#525252;margin-bottom:2px">${escapeHtml(statusLabel)}${d.zoneName ? ` · ${escapeHtml(d.zoneName)}` : ""}</div>` +
+        `<div style="font-size:12px;color:#525252;margin-bottom:4px">${escapeHtml(d.category)} · ${escapeHtml(d.id)}</div>` +
+        `<a href="/issues/${encodeURIComponent(d.id)}" style="font-size:13px;font-weight:700;color:#0f766e">View issue →</a>` +
+        `</div>`
+      );
+    })
+    .join("");
+  return (
+    `<div style="min-width:220px">` +
+    `<div style="font-weight:700;font-size:13px;line-height:1.3;color:#0f766e">${group.length} issues at this spot</div>` +
+    rows +
+    `<div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;border-top:1px solid #e5e5e5;padding-top:8px;margin-top:8px">` +
+    directionsButtons(lat, lng, label) +
+    `</div>` +
+    `</div>`
+  );
+}
+
+/**
+ * Hover tooltip for a grouped pin (desktop only — touch devices get the
+ * grouped list from the tap popup instead). Shows the whole group on
+ * mouseover, so a hover already reveals what is hiding under the pin.
+ */
+function groupTooltipHtml(group: MapDefect[]): string {
+  const rows = group
+    .map((d) => {
+      const statusLabel = MAP_STATUS_LABEL[d.status] ?? d.status;
+      return (
+        `<div style="margin-top:6px">` +
+        `<div style="font-weight:700;font-size:13px;line-height:1.3">${escapeHtml(d.title)}</div>` +
+        `<div style="font-size:12px;color:#525252">${escapeHtml(statusLabel)} · <a href="/issues/${encodeURIComponent(d.id)}" style="font-weight:700;color:#0f766e">View issue →</a></div>` +
+        `</div>`
+      );
+    })
+    .join("");
+  return (
+    `<div style="min-width:200px">` +
+    `<div style="font-weight:700;font-size:13px;line-height:1.3;color:#0f766e">${group.length} issues at this spot</div>` +
+    rows +
+    `</div>`
+  );
 }
 
 /**
@@ -163,11 +219,36 @@ export default function CampusMap({
     layer.clearLayers();
     defectMarkersRef.current.clear();
     const points: L.LatLngExpression[] = [];
+    // Defects sharing an exact spot form a group (the same grouping the
+    // spread uses): hovering or tapping any pin in the group shows the
+    // whole group, so no defect hides under another pin.
+    const groups = groupByExactLocation(defects);
+    const groupOf = new Map<string, MapDefect[]>();
+    for (const group of groups.values()) {
+      for (const d of group) groupOf.set(d.id, group);
+    }
+    // Hover tooltips only exist on devices with a real mouse; touch
+    // devices get the grouped list from the tap popup instead.
+    const canHover =
+      typeof window !== "undefined" &&
+      window.matchMedia("(hover: hover) and (pointer: fine)").matches;
     // Exact-duplicate coordinates stack, hiding all but one pin (and its
-    // colour) — spread them onto a tiny ring so every pin is visible.
+    // colour) — spread them onto a ring so every pin is visible.
     const placed = spreadDuplicatePins(defects);
     for (const d of placed) {
       const marker = L.marker([d.location_lat, d.location_lng], { icon: pinIcon(d.status) });
+      const group = groupOf.get(d.id) ?? [d];
+      if (group.length > 1) {
+        marker.bindPopup(groupPopupHtml(group, d.location_lat, d.location_lng, d.title));
+        if (canHover) {
+          marker.bindTooltip(groupTooltipHtml(group), {
+            direction: "top",
+            offset: [0, -14],
+            opacity: 1,
+            interactive: true,
+          });
+        }
+      } else {
       const label = MAP_STATUS_LABEL[d.status] ?? d.status;
       marker.bindPopup(
         `<div style="min-width:200px">` +
@@ -181,11 +262,16 @@ export default function CampusMap({
           `</div>` +
           `</div>`,
       );
+      }
       marker.addTo(layer);
       defectMarkersRef.current.set(d.id, marker);
       points.push([d.location_lat, d.location_lng]);
     }
     if (points.length > 0) {
+      // Re-read the container size before fitting: a fit computed from a
+      // stale (zero or mid-layout) size zooms the map out to the whole
+      // city, which was seen once transiently after a filter tap.
+      map.invalidateSize();
       // Wider padding and a lower max zoom than the old 17 so the pins
       // and landmark diamonds don't all pile on top of each other at
       // first load, especially on phones.
