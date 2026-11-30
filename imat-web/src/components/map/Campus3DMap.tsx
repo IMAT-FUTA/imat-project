@@ -31,6 +31,19 @@ import MapSkeleton from "@/components/map/MapSkeleton";
  * blob:). The v6 stylesheet imported above already covers the v5 map too
  * (verified: v6 CSS is a superset of v5's maplibregl-* classes), so no
  * second stylesheet is loaded.
+ *
+ * v6 worker: MapLibre v6 resolves its web worker from `import.meta.url`, so
+ * it asks for `./maplibre-gl-worker.mjs` next to the bundled chunk — i.e.
+ * `/_next/static/chunks/maplibre-gl-worker.mjs`, which does not exist in a
+ * Next.js build (the file is emitted to `/_next/static/media/` under a
+ * hash). The worker then fails to load ("Worker failed to load. Check that
+ * the worker URL is correct.") and the map never fires "load" — this was
+ * the live failure on every device. So for v6 we point
+ * `config.WORKER_URL` at a stable same-origin copy served from public/
+ * (scripts/copy-maplibre-worker.mjs keeps it in sync with the installed
+ * maplibre-gl version via the npm `prebuild` hook; a committed copy also
+ * lives in public/ for builders that skip npm lifecycle hooks). The
+ * existing CSP already allows a same-origin worker (worker-src 'self').
  */
 const OFM_STYLE = "https://tiles.openfreemap.org/styles/liberty";
 
@@ -70,6 +83,8 @@ interface MapLibreLike {
   Popup: new (options: { offset: number; closeButton: boolean }) => PopupLike;
   NavigationControl: new (options: { visualizePitch: boolean }) => unknown;
   LngLatBounds: new () => LngLatBoundsLike;
+  /** Global MapLibre config — v6 only uses WORKER_URL here (v5 ignores it). */
+  config: { WORKER_URL: string };
 }
 
 /** 2 = WebGL2, 1 = WebGL1 only, 0 = no WebGL at all. */
@@ -192,6 +207,10 @@ export default function Campus3DMap({
     };
     const onError = (e: unknown) => {
       if (loadedRef.current || cancelled) return;
+      // Stop the 15s timer: without this it still fires after the error
+      // and overwrites the "error" reason with "timeout" (the panel body
+      // flipped to "taking too long" ~20s after the real error).
+      if (loadTimer !== undefined) window.clearTimeout(loadTimer);
       const ev = e as {
         error?: { message?: string; status?: number };
         sourceId?: string;
@@ -234,6 +253,14 @@ export default function Campus3DMap({
             : ((await import("maplibre-gl-v5")) as unknown as MapLibreLike);
         if (cancelled || !containerRef.current) return;
         mlRef.current = ml;
+        if (version === 2) {
+          // v6 resolves its worker from import.meta.url (next to the
+          // bundled chunk) — a path that does not exist in a Next.js
+          // build, so the worker fails to load and the map never renders.
+          // Point it at the copy served from public/ instead (see the
+          // header comment). v5 keeps its inlined blob worker.
+          ml.config.WORKER_URL = "/maplibre-gl-worker.mjs";
+        }
         loadedRef.current = false;
         // A stalled style/tiles fetch never fires "load" — the 15s timeout
         // is what stops the skeleton from spinning forever (seen on a real
@@ -267,6 +294,7 @@ export default function Campus3DMap({
       } catch {
         // Covers a constructor that throws (e.g. GPU init failure) and a
         // failed dynamic import of the map library itself.
+        if (loadTimer !== undefined) window.clearTimeout(loadTimer);
         if (!cancelled) setFailReason("init");
       }
     }

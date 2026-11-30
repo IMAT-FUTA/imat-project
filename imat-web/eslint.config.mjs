@@ -11,5 +11,7 @@ export default defineConfig([
       "react-hooks/static-components": "off",
     },
   },
-  globalIgnores([".next/**", "out/**", "build/**", "next-env.d.ts"]),
+  // Vendored MapLibre v6 worker (byte copy of the npm package file, kept in
+  // sync by scripts/copy-maplibre-worker.mjs) — not our code, do not lint.
+  globalIgnores([".next/**", "out/**", "build/**", "next-env.d.ts", "public/maplibre-gl-worker.mjs"]),
 ]);

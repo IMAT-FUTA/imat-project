@@ -4,6 +4,7 @@
   "private": true,
   "scripts": {
     "dev": "node scripts/dev-smart-host.mjs",
+    "prebuild": "node scripts/copy-maplibre-worker.mjs",
     "clean": "node scripts/clean-next-cache.mjs",
     "optimize:images": "node scripts/optimize-public-images.mjs",
     "build:clean": "npm run clean ; next build",
