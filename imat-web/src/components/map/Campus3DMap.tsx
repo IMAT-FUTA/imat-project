@@ -20,30 +20,26 @@ import MapSkeleton from "@/components/map/MapSkeleton";
  * directions in here: the tab just shows the campus in 3D with the defect
  * locations pinpointed, the same pins as the 2D map.
  *
- * WebGL version fallback: MapLibre v6 dropped WebGL1 — it needs WebGL2, and
- * its Map constructor throws GPUInitializationError on a device without it
- * (seen on a low-end phone: the fallback appeared immediately, while the
- * 2D map worked fine). So we probe first: WebGL2 → MapLibre v6 as before;
- * WebGL1 only → MapLibre v5 (the last version with WebGL1 support),
- * installed as the aliased "maplibre-gl-v5" dependency. The v5 map renders
- * the same style, pins and popups. Its web worker is inlined in the bundle
- * as a blob: URL, so it works under the existing CSP (worker-src 'self'
- * blob:). The v6 stylesheet imported above already covers the v5 map too
- * (verified: v6 CSS is a superset of v5's maplibregl-* classes), so no
- * second stylesheet is loaded.
+ * Renderer: MapLibre v5 for every device (the aliased "maplibre-gl-v5"
+ * dependency). v6 was the default on WebGL2, but its worker loads without
+ * error yet never answers tile messages at runtime in a production build:
+ * the map fires "load" (which only means style + TileJSON arrived, not
+ * tiles) and then sits blank — pale style background, no tiles, no pins,
+ * no error — on every device. v5 inlines its worker in the bundle as a
+ * blob: URL, so it works under the existing CSP (worker-src 'self' blob:)
+ * with no worker file to resolve. v5 renders the same style, pins and
+ * popups, and it is also the last version with WebGL1 support, so
+ * low-end phones keep working. The v6 stylesheet imported above already
+ * covers the v5 map too (verified: v6 CSS is a superset of v5's
+ * maplibregl-* classes), so no second stylesheet is loaded. The committed
+ * v6 worker copy in public/ is left in place (harmless, unused now).
  *
- * v6 worker: MapLibre v6 resolves its web worker from `import.meta.url`, so
- * it asks for `./maplibre-gl-worker.mjs` next to the bundled chunk — i.e.
- * `/_next/static/chunks/maplibre-gl-worker.mjs`, which does not exist in a
- * Next.js build (the file is emitted to `/_next/static/media/` under a
- * hash). The worker then fails to load ("Worker failed to load. Check that
- * the worker URL is correct.") and the map never fires "load" — this was
- * the live failure on every device. So for v6 we point
- * `config.WORKER_URL` at a stable same-origin copy served from public/
- * (scripts/copy-maplibre-worker.mjs keeps it in sync with the installed
- * maplibre-gl version via the npm `prebuild` hook; a committed copy also
- * lives in public/ for builders that skip npm lifecycle hooks). The
- * existing CSP already allows a same-origin worker (worker-src 'self').
+ * Watchdog: "load" does not wait for tiles, so a stalled tile fetch used
+ * to present as a silent blank instead of a failure panel. After "load"
+ * we now wait ~8s and check `areTilesLoaded()` — if the tiles still have
+ * not arrived, the panel says so (fail reason "tiles") instead of the map
+ * sitting blank. Post-load errors are logged, not swallowed, and a lost
+ * WebGL context gets its own fail reason.
  */
 const OFM_STYLE = "https://tiles.openfreemap.org/styles/liberty";
 
@@ -62,6 +58,8 @@ interface MarkerLike {
 }
 interface MapLike {
   addControl(control: unknown, position?: string): void;
+  /** True once every visible tile has loaded (false while tiles are still arriving). */
+  areTilesLoaded(): boolean;
   on(type: string, listener: (e: unknown) => void): void;
   off(type: string, listener: (e: unknown) => void): void;
   remove(): void;
@@ -83,8 +81,6 @@ interface MapLibreLike {
   Popup: new (options: { offset: number; closeButton: boolean }) => PopupLike;
   NavigationControl: new (options: { visualizePitch: boolean }) => unknown;
   LngLatBounds: new () => LngLatBoundsLike;
-  /** Global MapLibre config — v6 only uses WORKER_URL here (v5 ignores it). */
-  config: { WORKER_URL: string };
 }
 
 /** 2 = WebGL2, 1 = WebGL1 only, 0 = no WebGL at all. */
@@ -99,7 +95,7 @@ function getWebGLVersion(): 2 | 1 | 0 {
   }
 }
 
-type FailReason = "none" | "webgl" | "timeout" | "error" | "init";
+type FailReason = "none" | "webgl" | "timeout" | "error" | "init" | "tiles" | "webglcontext";
 
 const FAIL_COPY: Record<
   Exclude<FailReason, "none">,
@@ -123,6 +119,16 @@ const FAIL_COPY: Record<
   init: {
     title: "The 3D map couldn't start.",
     body: "Something went wrong starting the 3D view — try again, or use the 2D map.",
+    retry: true,
+  },
+  tiles: {
+    title: "The 3D map couldn't load its tiles.",
+    body: "The map itself loaded, but its tiles didn't arrive — check your connection and try again, or use the 2D map.",
+    retry: true,
+  },
+  webglcontext: {
+    title: "The 3D map stopped drawing.",
+    body: "The 3D view lost its graphics context — try again, or use the 2D map.",
     retry: true,
   },
 };
@@ -194,6 +200,8 @@ export default function Campus3DMap({
   const [errorDetail, setErrorDetail] = useState<string | null>(null);
   const [stage, setStage] = useState("waiting for style");
   const stageRef = useRef("waiting for style");
+  // Post-load tile watchdog timer id (a ref so retry() can clear it too).
+  const tileWatchdogRef = useRef<number | undefined>(undefined);
 
   useEffect(() => {
     let cancelled = false;
@@ -206,7 +214,15 @@ export default function Campus3DMap({
       }
     };
     const onError = (e: unknown) => {
-      if (loadedRef.current || cancelled) return;
+      if (cancelled) return;
+      if (loadedRef.current) {
+        // "load" already fired, so this cannot flip the panel — but it
+        // must not vanish either: a tile failing after load is exactly
+        // the kind of thing that leaves a blank map, so log it.
+        const ev = e as { error?: { message?: string } };
+        console.error("[3d-map] post-load error:", ev.error?.message ?? "unknown error");
+        return;
+      }
       // Stop the 15s timer: without this it still fires after the error
       // and overwrites the "error" reason with "timeout" (the panel body
       // flipped to "taking too long" ~20s after the real error).
@@ -237,6 +253,18 @@ export default function Campus3DMap({
         ev.sourceId ? `source data received (${ev.sourceId})` : "source data received",
       );
     };
+    const onWebGLContextLost = () => {
+      if (cancelled) return;
+      // A lost GL context stops all drawing with no "error" event, so it
+      // used to present as the same silent blank. Fail honestly instead.
+      if (tileWatchdogRef.current !== undefined) {
+        window.clearTimeout(tileWatchdogRef.current);
+        tileWatchdogRef.current = undefined;
+      }
+      console.error("[3d-map] webglcontextlost");
+      setErrorDetail("graphics context lost");
+      setFailReason("webglcontext");
+    };
     async function init() {
       if (!containerRef.current) return;
       // No WebGL at all — say so honestly instead of spinning forever.
@@ -246,21 +274,15 @@ export default function Campus3DMap({
         return;
       }
       try {
-        // WebGL2 → v6; WebGL1 only → v5 (the last version with WebGL1).
-        const ml =
-          version === 2
-            ? ((await import("maplibre-gl")) as unknown as MapLibreLike)
-            : ((await import("maplibre-gl-v5")) as unknown as MapLibreLike);
+        // v5 for every device: v6's worker loads without error yet never
+        // answers tile messages at runtime in a production build, so the
+        // map reported "loaded" and then sat blank. v5 inlines its worker
+        // as a blob: URL (no worker file to resolve) and renders the same
+        // style, pins and popups — and it still supports WebGL1, so
+        // low-end phones keep working. See the header comment.
+        const ml = (await import("maplibre-gl-v5")) as unknown as MapLibreLike;
         if (cancelled || !containerRef.current) return;
         mlRef.current = ml;
-        if (version === 2) {
-          // v6 resolves its worker from import.meta.url (next to the
-          // bundled chunk) — a path that does not exist in a Next.js
-          // build, so the worker fails to load and the map never renders.
-          // Point it at the copy served from public/ instead (see the
-          // header comment). v5 keeps its inlined blob worker.
-          ml.config.WORKER_URL = "/maplibre-gl-worker.mjs";
-        }
         loadedRef.current = false;
         // A stalled style/tiles fetch never fires "load" — the 15s timeout
         // is what stops the skeleton from spinning forever (seen on a real
@@ -285,10 +307,23 @@ export default function Campus3DMap({
           loadedRef.current = true;
           if (loadTimer !== undefined) window.clearTimeout(loadTimer);
           if (!cancelled) setLoaded(true);
+          // "load" fires on style + TileJSON only — it does NOT wait for
+          // tiles. If the tiles never arrive, the map sits blank with no
+          // error, so check a few seconds later and fail honestly.
+          tileWatchdogRef.current = window.setTimeout(() => {
+            if (cancelled) return;
+            if (!created.areTilesLoaded()) {
+              const detail = "tiles not loaded 8s after map load";
+              console.error("[3d-map]", detail);
+              setErrorDetail(detail);
+              setFailReason("tiles");
+            }
+          }, 8000);
         });
         created.on("error", onError);
         created.on("style.load", onStyleLoad);
         created.on("sourcedata", onSourceData);
+        created.on("webglcontextlost", onWebGLContextLost);
         map = created;
         mapRef.current = created;
       } catch {
@@ -302,10 +337,15 @@ export default function Campus3DMap({
     return () => {
       cancelled = true;
       if (loadTimer !== undefined) window.clearTimeout(loadTimer);
+      if (tileWatchdogRef.current !== undefined) {
+        window.clearTimeout(tileWatchdogRef.current);
+        tileWatchdogRef.current = undefined;
+      }
       if (map) {
         map.off("error", onError);
         map.off("style.load", onStyleLoad);
         map.off("sourcedata", onSourceData);
+        map.off("webglcontextlost", onWebGLContextLost);
         map.remove();
       }
       for (const marker of markersRef.current) marker.remove();
@@ -357,6 +397,10 @@ export default function Campus3DMap({
   const retry = () => {
     fittedRef.current = false;
     loadedRef.current = false;
+    if (tileWatchdogRef.current !== undefined) {
+      window.clearTimeout(tileWatchdogRef.current);
+      tileWatchdogRef.current = undefined;
+    }
     stageRef.current = "waiting for style";
     setStage("waiting for style");
     setErrorDetail(null);
