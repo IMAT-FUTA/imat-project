@@ -323,9 +323,13 @@ export default function DirectionsWindow({ request, onClose }: DirectionsWindowP
   // anywhere from there. A drag must not count as a tap to restore.
   return (
     <>
+      {/* z-[1100]: above Leaflet's panes (200–700) and controls (1000),
+          which paint in the root stacking context because
+          .leaflet-container creates none of its own — at z-60 the window
+          slid under the campus map and stayed there while scrolling. */}
       <section
         aria-label={`Directions to ${label ?? "defect"}`}
-        className={`fixed z-[60] flex h-[94vh] w-[94vw] flex-col overflow-hidden rounded-xl border border-soft bg-bg2 shadow-2xl shadow-black/40 sm:h-[min(680px,92vh)] sm:w-[min(720px,94vw)] ${
+        className={`fixed z-[1100] flex h-[94vh] w-[94vw] flex-col overflow-hidden rounded-xl border border-soft bg-bg2 shadow-2xl shadow-black/40 sm:h-[min(680px,92vh)] sm:w-[min(720px,94vw)] ${
           minimized ? "hidden" : ""
         }`}
         style={panelStyle}
@@ -532,7 +536,7 @@ export default function DirectionsWindow({ request, onClose }: DirectionsWindowP
             restore();
           }}
           aria-label="Restore directions window"
-          className="fixed z-[60] inline-flex cursor-grab touch-none select-none items-center gap-2 rounded-full bg-primary px-4 py-2.5 text-sm font-bold text-white shadow-xl shadow-black/30 transition hover:brightness-110 active:cursor-grabbing"
+          className="fixed z-[1100] inline-flex cursor-grab touch-none select-none items-center gap-2 rounded-full bg-primary px-4 py-2.5 text-sm font-bold text-white shadow-xl shadow-black/30 transition hover:brightness-110 active:cursor-grabbing"
           style={pillStyle}
         >
           <Navigation size={15} />

@@ -98,8 +98,11 @@ export default function DirectionsModal({
     onClose();
   };
 
+  // z-[1100]: above Leaflet's panes/controls (200–1000), which paint in
+  // the root stacking context because .leaflet-container creates none of
+  // its own — at z-50 the dialog hid under the campus map.
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4" role="dialog" aria-modal="true" aria-label="Get directions">
+    <div className="fixed inset-0 z-[1100] flex items-center justify-center p-4" role="dialog" aria-modal="true" aria-label="Get directions">
       <button
         type="button"
         aria-label="Close directions dialog"
