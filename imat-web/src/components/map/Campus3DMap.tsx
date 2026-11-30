@@ -81,6 +81,8 @@ interface MapLibreLike {
   Popup: new (options: { offset: number; closeButton: boolean }) => PopupLike;
   NavigationControl: new (options: { visualizePitch: boolean }) => unknown;
   LngLatBounds: new () => LngLatBoundsLike;
+  /** Library version string, when the module exposes it. */
+  version?: string;
 }
 
 /** 2 = WebGL2, 1 = WebGL1 only, 0 = no WebGL at all. */
@@ -202,6 +204,27 @@ export default function Campus3DMap({
   const stageRef = useRef("waiting for style");
   // Post-load tile watchdog timer id (a ref so retry() can clear it too).
   const tileWatchdogRef = useRef<number | undefined>(undefined);
+  // TEMPORARY diagnostics readout (remove once the blank-3D cause is found):
+  // the cloud browser has no DevTools/console, so the map's live runtime
+  // state is printed on the page instead. Refreshed every second while
+  // mounted; cleared on unmount. See the interval effect below.
+  type Diag = {
+    version: string;
+    webgl: number | null;
+    loaded: boolean;
+    tilesLoaded: boolean | null;
+    failReason: string;
+    stage: string;
+    canvas: string;
+    container: string;
+    markers: number;
+    pbf: number;
+    contextLost: boolean;
+  };
+  const [diag, setDiag] = useState<Diag | null>(null);
+  const [webglVersion, setWebglVersion] = useState<number | null>(null);
+  const [mlVersion, setMlVersion] = useState<string | null>(null);
+  const [contextLost, setContextLost] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
@@ -263,12 +286,14 @@ export default function Campus3DMap({
       }
       console.error("[3d-map] webglcontextlost");
       setErrorDetail("graphics context lost");
+      setContextLost(true);
       setFailReason("webglcontext");
     };
     async function init() {
       if (!containerRef.current) return;
       // No WebGL at all — say so honestly instead of spinning forever.
       const version = getWebGLVersion();
+      setWebglVersion(version);
       if (version === 0) {
         if (!cancelled) setFailReason("webgl");
         return;
@@ -283,6 +308,7 @@ export default function Campus3DMap({
         const ml = (await import("maplibre-gl-v5")) as unknown as MapLibreLike;
         if (cancelled || !containerRef.current) return;
         mlRef.current = ml;
+        setMlVersion(ml.version ?? null);
         loadedRef.current = false;
         // A stalled style/tiles fetch never fires "load" — the 15s timeout
         // is what stops the skeleton from spinning forever (seen on a real
@@ -394,6 +420,54 @@ export default function Campus3DMap({
     }
   }, [defects, landmarksVisible, loaded]);
 
+  // TEMPORARY diagnostics readout (remove once the blank-3D cause is found):
+  // refresh the live runtime snapshot every second while mounted. The
+  // effect re-runs when the key states change so the closure stays fresh.
+  useEffect(() => {
+    const refresh = () => {
+      const container = containerRef.current;
+      const canvas = container?.querySelector("canvas") as HTMLCanvasElement | null;
+      const map = mapRef.current;
+      let tilesLoaded: boolean | null = null;
+      try {
+        tilesLoaded = map ? map.areTilesLoaded() : null;
+      } catch {
+        tilesLoaded = null;
+      }
+      // Read-only count from the performance resource buffer (no fetch
+      // patching): a lower bound, entries can be evicted when the buffer
+      // fills, so treat 0 as "none observed" rather than "none requested".
+      let pbf = -1;
+      try {
+        pbf = performance
+          .getEntriesByType("resource")
+          .filter((e) => e.name.includes(".pbf")).length;
+      } catch {
+        pbf = -1;
+      }
+      setDiag({
+        version: mlVersion ?? "v5 (maplibre-gl-v5)",
+        webgl: webglVersion,
+        loaded,
+        tilesLoaded,
+        failReason,
+        stage,
+        canvas: canvas
+          ? `${canvas.width}×${canvas.height} attr, ${canvas.clientWidth}×${canvas.clientHeight} px`
+          : "none",
+        container: container
+          ? `${container.clientWidth}×${container.clientHeight} px`
+          : "none",
+        markers: markersRef.current.length,
+        pbf,
+        contextLost,
+      });
+    };
+    refresh();
+    const id = window.setInterval(refresh, 1000);
+    return () => window.clearInterval(id);
+  }, [loaded, failReason, stage, contextLost, webglVersion, mlVersion, mapKey]);
+
   const retry = () => {
     fittedRef.current = false;
     loadedRef.current = false;
@@ -406,12 +480,14 @@ export default function Campus3DMap({
     setErrorDetail(null);
     setFailReason("none");
     setLoaded(false);
+    setContextLost(false);
     setMapKey((k) => k + 1);
   };
 
   const fail = failReason === "none" ? null : FAIL_COPY[failReason];
 
   return (
+    <>
     <div className="relative h-[420px] w-full sm:h-[520px]">
       <div
         ref={containerRef}
@@ -457,5 +533,28 @@ export default function Campus3DMap({
         </div>
       )}
     </div>
+    {/* TEMPORARY — 3D diagnostics readout, remove once the blank-map cause is found. */}
+    <div className="mt-2 text-xs leading-relaxed text-text3">
+      <p className="font-semibold">3D diagnostics (temporary)</p>
+      <p>MapLibre: {diag?.version ?? "…"}</p>
+      <p>WebGL: {diag?.webgl ?? "…"}</p>
+      <p>Loaded: {diag ? (diag.loaded ? "yes" : "no") : "…"}</p>
+      <p>
+        Tiles loaded:{" "}
+        {diag === null || diag.tilesLoaded === null
+          ? "n/a"
+          : diag.tilesLoaded
+            ? "yes"
+            : "no"}
+      </p>
+      <p>Fail: {diag?.failReason ?? "…"}</p>
+      <p>Stage: {diag?.stage ?? "…"}</p>
+      <p>Canvas: {diag?.canvas ?? "…"}</p>
+      <p>Container: {diag?.container ?? "…"}</p>
+      <p>Markers: {diag?.markers ?? "…"}</p>
+      <p>.pbf requests: {diag !== null && diag.pbf >= 0 ? diag.pbf : "n/a"}</p>
+      <p>Context lost: {diag ? (diag.contextLost ? "yes" : "no") : "…"}</p>
+    </div>
+    </>
   );
 }

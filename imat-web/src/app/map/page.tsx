@@ -456,7 +456,7 @@ function CampusMapContent() {
             />
           </div>
           <p className="mt-3 text-xs leading-relaxed text-text3">
-            3D map · Map data © OpenStreetMap contributors · © OpenMapTiles · Tiles by
+            3D map (MapLibre v5) · Map data © OpenStreetMap contributors · © OpenMapTiles · Tiles by
             OpenFreeMap. The same reported defects as the 2D map, pinpointed on the campus in
             3D.
           </p>
