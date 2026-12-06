@@ -7,7 +7,7 @@ import { runPublishSideEffects } from "@/lib/announcements/notify";
 //
 // Two triggers call this, both idempotent:
 //  - POST /api/announcements/publish-scheduled (GitHub Actions cron, every
-//    15 minutes, authenticated with CRON_SECRET), and
+//    hour, authenticated with CRON_SECRET), and
 //  - the news manager page, which runs it on load so a scheduled broadcast
 //    still goes out promptly when an admin is online even if the cron is
 //    not configured yet.

@@ -3,7 +3,7 @@ import { publishDueBroadcasts } from "@/lib/announcements/scheduled";
 
 // Publishes every scheduled broadcast whose time has arrived.
 //
-// Called by the publish-scheduled GitHub Actions cron (every 15 minutes).
+// Called by the publish-scheduled GitHub Actions cron (every hour).
 // Authenticated with a shared secret so a random visitor cannot force a
 // publish: set the same random value as the CRON_SECRET env var in Vercel
 // and as the IMAT_CRON_SECRET secret on the GitHub repo
