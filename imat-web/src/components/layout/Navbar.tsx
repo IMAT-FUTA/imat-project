@@ -31,6 +31,19 @@ export function Navbar() {
     setIsOpen(false);
   }, [pathname]);
 
+  // Never leave the mobile overlay stuck open at desktop widths: if
+  // the menu was opened below lg and the viewport is widened (or the
+  // window was resized), close it as soon as lg hits.
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const mq = window.matchMedia("(min-width: 1024px)");
+    const closeOnDesktop = () => {
+      if (mq.matches) setIsOpen(false);
+    };
+    mq.addEventListener("change", closeOnDesktop);
+    return () => mq.removeEventListener("change", closeOnDesktop);
+  }, []);
+
   useEffect(() => {
     if (typeof window === "undefined") return;
     document.body.style.overflow = isOpen ? "hidden" : "";
@@ -74,15 +87,17 @@ export function Navbar() {
   return (
     <>
     <nav className="sticky top-0 z-50 border-b border-borderDark bg-surfaceStrong/95 backdrop-blur-xl">
-      {/* The bar is grid auto/1fr/auto inside a 1440px container: the
+      {/* The bar is grid auto/1fr/auto inside a 1600px container: the
           links are all shrink-0 nowrap, so the middle track must never
           be narrower than their total width or the centred row spills
           over the logo on the left and the actions on the right (HOME
           over the "Infrastructure Ops" subtitle, ABOUT clipped by the
-          search icon). So the desktop row only appears at xl, Members
-          and About stay in the hamburger below 2xl, and the container
-          is wider than the page's 7xl so all seven links fit at 2xl+. */}
-      <div className="mx-auto grid h-[4.5rem] max-w-[1440px] grid-cols-[auto_1fr_auto] items-center gap-2 px-4 sm:px-6">
+          search icon). So the desktop row appears at lg, the five
+          priority links show there, Members/About/FAQ/Campus Analytics
+          join them at 2xl, "Apply to Join" waits for xl, and the
+          container is wider than the page's 7xl so all nine links fit
+          at 2xl+. */}
+      <div className="mx-auto grid h-[4.5rem] max-w-[1600px] grid-cols-[auto_1fr_auto] items-center gap-2 px-4 sm:px-6">
         <div className="flex min-w-0 items-center">
           <Link href="/" className="group flex min-w-0 items-center gap-3 font-mono text-xl font-bold tracking-tight text-textDefault">
               <span className="relative inline-flex h-11 w-11 items-center justify-center rounded-lg border border-borderDark bg-bg2">
@@ -104,7 +119,7 @@ export function Navbar() {
             </Link>
         </div>
 
-        <div className="hidden min-w-0 items-center justify-center gap-1 xl:flex">
+        <div className="hidden min-w-0 items-center justify-center gap-1 lg:flex">
           <Link href="/" className={navLink("/")}>Home</Link>
           <Link href="/issues" className={navLink("/issues")}>Tracker</Link>
           <Link href="/map" className={navLink("/map")}>Campus Map</Link>
@@ -112,9 +127,11 @@ export function Navbar() {
           <Link href="/newsroom" className={navLink("/newsroom")}>Newsroom</Link>
           <Link href="/members" className={`${navLink("/members")} hidden 2xl:inline-flex`}>Members</Link>
           <Link href="/about" className={`${navLink("/about")} hidden 2xl:inline-flex`}>About</Link>
+          <Link href="/faq" className={`${navLink("/faq")} hidden 2xl:inline-flex`}>FAQ</Link>
+          <Link href="/portal/analytics" className={`${navLink("/portal/analytics")} hidden 2xl:inline-flex`}>Campus Analytics</Link>
         </div>
 
-        <div className="hidden items-center justify-end gap-2 xl:flex">
+        <div className="hidden items-center justify-end gap-2 lg:flex">
           <Link
             href="/search"
             className="rounded-md border border-borderDark bg-surface px-2 py-2 text-textDefault transition-colors hover:bg-bg3"
@@ -135,10 +152,10 @@ export function Navbar() {
             Report Issue
           </Link>
 
-          {applyAction}
+          <span className="hidden xl:inline-flex">{applyAction}</span>
         </div>
 
-        <div className="flex items-center justify-end gap-2 xl:hidden">
+        <div className="flex items-center justify-end gap-2 lg:hidden">
           <Link
             href="/search"
             className="rounded-md border border-borderDark bg-surface px-2 py-2 text-textDefault transition-colors hover:bg-bg3"
@@ -169,7 +186,7 @@ export function Navbar() {
         {isOpen && (
           <>
              <motion.div
-              className="fixed inset-0 z-40 bg-black/80 xl:hidden"
+              className="fixed inset-0 z-40 bg-black/80 lg:hidden"
               initial={{ opacity: 0 }}
               animate={{ opacity: 1 }}
               exit={{ opacity: 0 }}
@@ -177,7 +194,7 @@ export function Navbar() {
             />
 
             <motion.div
-              className="fixed inset-x-0 top-[4.5rem] z-50 px-3 xl:hidden"
+              className="fixed inset-x-0 top-[4.5rem] z-50 px-3 lg:hidden"
               initial={{ opacity: 0, y: -14 }}
               animate={{ opacity: 1, y: 0 }}
               exit={{ opacity: 0, y: -14 }}
