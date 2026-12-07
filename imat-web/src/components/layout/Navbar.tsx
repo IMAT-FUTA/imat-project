@@ -1,8 +1,8 @@
 "use client";
 
 import Link from "next/link";
-import { AlertTriangle, ArrowUpRight, Gauge, Menu, Search, X } from "lucide-react";
-import { useState, useEffect } from "react";
+import { AlertTriangle, ArrowUpRight, ChevronDown, Gauge, Menu, Search, X } from "lucide-react";
+import { useState, useEffect, useRef } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import { usePathname } from "next/navigation";
 
@@ -12,7 +12,9 @@ import { createSupabaseClient } from "@/lib/supabase/client";
 
 export function Navbar() {
   const [isOpen, setIsOpen] = useState(false);
+  const [isMoreOpen, setIsMoreOpen] = useState(false);
   const [isLoggedIn, setIsLoggedIn] = useState(false);
+  const moreMenuRef = useRef<HTMLDivElement | null>(null);
   const pathname = usePathname();
 
   const navLink = (href: string) =>
@@ -29,19 +31,23 @@ export function Navbar() {
 
   useEffect(() => {
     setIsOpen(false);
+    setIsMoreOpen(false);
   }, [pathname]);
 
   // Never leave the mobile overlay stuck open at desktop widths: if
   // the menu was opened below lg and the viewport is widened (or the
-  // window was resized), close it as soon as lg hits.
+  // window was resized), close it as soon as lg hits. The reverse
+  // also holds: the desktop "More" dropdown only exists at lg+, so
+  // close it when the viewport drops below lg.
   useEffect(() => {
     if (typeof window === "undefined") return;
     const mq = window.matchMedia("(min-width: 1024px)");
-    const closeOnDesktop = () => {
+    const onViewportChange = () => {
       if (mq.matches) setIsOpen(false);
+      else setIsMoreOpen(false);
     };
-    mq.addEventListener("change", closeOnDesktop);
-    return () => mq.removeEventListener("change", closeOnDesktop);
+    mq.addEventListener("change", onViewportChange);
+    return () => mq.removeEventListener("change", onViewportChange);
   }, []);
 
   useEffect(() => {
@@ -51,6 +57,26 @@ export function Navbar() {
       document.body.style.overflow = "";
     };
   }, [isOpen]);
+
+  // The desktop "More" menu is a compact dropdown, not a full-screen
+  // overlay: it closes on outside click, Escape, or navigation.
+  useEffect(() => {
+    if (!isMoreOpen) return;
+    const onPointerDown = (e: MouseEvent) => {
+      if (moreMenuRef.current && !moreMenuRef.current.contains(e.target as Node)) {
+        setIsMoreOpen(false);
+      }
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setIsMoreOpen(false);
+    };
+    document.addEventListener("mousedown", onPointerDown);
+    document.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.removeEventListener("mousedown", onPointerDown);
+      document.removeEventListener("keydown", onKeyDown);
+    };
+  }, [isMoreOpen]);
 
   useEffect(() => {
     const supabase = createSupabaseClient();
@@ -92,11 +118,12 @@ export function Navbar() {
           be narrower than their total width or the centred row spills
           over the logo on the left and the actions on the right (HOME
           over the "Infrastructure Ops" subtitle, ABOUT clipped by the
-          search icon). So the desktop row appears at lg, the five
-          priority links show there, Members/About/FAQ/Campus Analytics
-          join them at 2xl, "Apply to Join" waits for xl, and the
-          container is wider than the page's 7xl so all nine links fit
-          at 2xl+. */}
+          search icon). So the desktop row appears at lg with the five
+          priority links inline; Members/About/FAQ/Campus Analytics
+          live in the compact "More" dropdown below it — the page stays
+          visible behind it, it never covers the full screen. "Apply to
+          Join" waits for xl, and the container is wider than the
+          page's 7xl so the row fits at lg+. */}
       <div className="mx-auto grid h-[4.5rem] max-w-[1600px] grid-cols-[auto_1fr_auto] items-center gap-2 px-4 sm:px-6">
         <div className="flex min-w-0 items-center">
           <Link href="/" className="group flex min-w-0 items-center gap-3 font-mono text-xl font-bold tracking-tight text-textDefault">
@@ -125,10 +152,47 @@ export function Navbar() {
           <Link href="/map" className={navLink("/map")}>Campus Map</Link>
           <Link href="/evidence" className={navLink("/evidence")}>Evidence</Link>
           <Link href="/newsroom" className={navLink("/newsroom")}>Newsroom</Link>
-          <Link href="/members" className={`${navLink("/members")} hidden 2xl:inline-flex`}>Members</Link>
-          <Link href="/about" className={`${navLink("/about")} hidden 2xl:inline-flex`}>About</Link>
-          <Link href="/faq" className={`${navLink("/faq")} hidden 2xl:inline-flex`}>FAQ</Link>
-          <Link href="/portal/analytics" className={`${navLink("/portal/analytics")} hidden 2xl:inline-flex`}>Campus Analytics</Link>
+
+          {/* Desktop "More" menu: a compact dropdown panel under the
+              header, right-aligned and auto-width — the page stays
+              visible behind it. No backdrop, no full-screen panel. */}
+          <div ref={moreMenuRef} className="relative shrink-0">
+            <button
+              type="button"
+              onClick={() => setIsMoreOpen((v) => !v)}
+              className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-md px-1.5 py-2 text-xs font-bold uppercase tracking-[0.1em] text-text2 transition-all hover:bg-bg3 hover:text-textDefault"
+              aria-haspopup="true"
+              aria-expanded={isMoreOpen}
+            >
+              More
+              <ChevronDown size={14} className={`transition-transform ${isMoreOpen ? "rotate-180" : ""}`} />
+            </button>
+            {isMoreOpen && (
+              <div className="absolute right-0 top-full z-50 mt-2 w-72 rounded-lg border border-borderDark bg-bg p-2 shadow-lg">
+                <Link href="/members" onClick={() => setIsMoreOpen(false)} className={`${navLink("/members")} block w-full text-left`}>Members</Link>
+                <Link href="/about" onClick={() => setIsMoreOpen(false)} className={`${navLink("/about")} block w-full text-left`}>About</Link>
+                <Link href="/faq" onClick={() => setIsMoreOpen(false)} className={`${navLink("/faq")} block w-full text-left`}>FAQ</Link>
+                <Link href="/portal/analytics" onClick={() => setIsMoreOpen(false)} className={`${navLink("/portal/analytics")} block w-full text-left`}>Campus Analytics</Link>
+                <div className="my-2 border-t border-borderDark" />
+                {isLoggedIn ? (
+                  <Link href="/dashboard" onClick={() => setIsMoreOpen(false)} className="btn-primary w-full py-2.5">
+                    <Gauge size={15} />
+                    My dashboard
+                  </Link>
+                ) : (
+                  <>
+                    <Link href="/login" onClick={() => setIsMoreOpen(false)} className="btn-outline w-full py-2.5">
+                      Member Login
+                    </Link>
+                    <Link href="/apply" onClick={() => setIsMoreOpen(false)} className="btn-outline mt-2 w-full py-2.5">
+                      Apply to Join
+                      <ArrowUpRight size={15} />
+                    </Link>
+                  </>
+                )}
+              </div>
+            )}
+          </div>
         </div>
 
         <div className="hidden items-center justify-end gap-2 lg:flex">
