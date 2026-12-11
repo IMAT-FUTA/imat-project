@@ -28,7 +28,6 @@ export type QueuedReportUpload = {
   payload: QueuedReportPayload;
   photos: QueuedReportPhoto[];
   verification: {
-    turnstileToken: string;
     honeypot: string;
   };
   config: {
@@ -87,47 +86,3 @@ export async function getQueuedUploadCount(): Promise<number> {
   return count;
 }
 
-export async function setTurnstileTokenForNextQueuedUpload(token: string, honeypot: string): Promise<boolean> {
-  if (!token.trim()) {
-    return false;
-  }
-
-  const db = await openQueueDb();
-
-  const updated = await new Promise<boolean>((resolve, reject) => {
-    const tx = db.transaction(STORE_NAME, "readwrite");
-    const store = tx.objectStore(STORE_NAME);
-    const request = store.getAll();
-
-    request.onsuccess = () => {
-      const items = (request.result ?? []) as QueuedReportUpload[];
-      if (!items.length) {
-        resolve(false);
-        return;
-      }
-
-      const sorted = items
-        .slice()
-        .sort((a, b) => new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime());
-
-      const nextItem = sorted[0];
-      const patched: QueuedReportUpload = {
-        ...nextItem,
-        verification: {
-          turnstileToken: token.trim(),
-          honeypot,
-        },
-      };
-
-      store.put(patched);
-      resolve(true);
-    };
-
-    request.onerror = () => reject(request.error);
-    tx.onerror = () => reject(tx.error);
-    tx.onabort = () => reject(tx.error);
-  });
-
-  db.close();
-  return updated;
-}

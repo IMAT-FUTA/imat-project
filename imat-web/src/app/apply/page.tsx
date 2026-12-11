@@ -6,11 +6,8 @@ import Link from "next/link";
 import { toast } from "react-hot-toast";
 import { Breadcrumbs } from "@/components/layout/Breadcrumbs";
 import { sanitizeMultilineText, sanitizePlainText, sanitizeEmail, sanitizePhoneNumber, sanitizeNumericText } from "@/lib/inputSanitizer";
-import TurnstileWidget from "@/components/security/TurnstileWidget";
-import { useTheme } from "@/components/ThemeProvider";
 import ConfirmDialog from "@/components/ui/ConfirmDialog";
 import { ROLE_DESCRIPTIONS } from "@/lib/roleHierarchy";
-import { TURNSTILE_DEV_BYPASS_TOKEN, isTurnstileDevBypassEnabled } from "@/lib/turnstile";
 import { createSupabaseClient } from "@/lib/supabase/client";
 import { FormSkeleton } from "@/components/ui/skeleton";
 import ApplicationStatusLookup from "@/components/apply/ApplicationStatusLookup";
@@ -41,7 +38,7 @@ function parseDraft(raw: string): Record<string, DraftValue> | null {
 
 function buildDraftPayload(formDataObj: FormData): Record<string, DraftValue> {
   const payload: Record<string, DraftValue> = {};
-  const skipKeys = new Set(["website", "turnstileToken"]);
+  const skipKeys = new Set(["website"]);
 
   for (const [key, value] of formDataObj.entries()) {
     if (skipKeys.has(key) || typeof value !== "string") {
@@ -124,7 +121,6 @@ export default function ApplyPage() {
   const [submitSuccess, setSubmitSuccess] = useState(false);
   const [reference, setReference] = useState("");
   const [confirmResetOpen, setConfirmResetOpen] = useState(false);
-  const [turnstileKey, setTurnstileKey] = useState(0);
   // Draft restore + progress (retention audit batch 7): a restored draft
   // gets a visible banner with its save time and a "Start fresh" action;
   // the form shows "Section N of 6" as the applicant scrolls, and a
@@ -133,11 +129,6 @@ export default function ApplyPage() {
   const [draftSavedAt, setDraftSavedAt] = useState<number | null>(null);
   const [currentSection, setCurrentSection] = useState(1);
   const [motivationLength, setMotivationLength] = useState(0);
-  // The Turnstile widget's own "auto" theme follows the OS, not the site's
-  // theme toggle — pass the site's resolved theme so the widget goes dark
-  // when the site does (and switches live with the toggle).
-  const { resolvedTheme } = useTheme();
-  const [turnstileToken, setTurnstileToken] = useState("");
   const [honeypot, setHoneypot] = useState("");
   const formRef = useRef<HTMLFormElement | null>(null);
   
@@ -314,8 +305,6 @@ export default function ApplyPage() {
     const getVal = (name: string) => (formDataObj.get(name) as string) || "";
     const getMultiple = (name: string) => formDataObj.getAll(name).map(v => v.toString());
 
-    const bypassToken = isTurnstileDevBypassEnabled() ? TURNSTILE_DEV_BYPASS_TOKEN : "";
-
     const dataPayload = {
       fullName: sanitizePlainText(getVal("fullName"), 120),
       matricNumber: sanitizePlainText(getVal("matricNumber"), 40),
@@ -345,14 +334,7 @@ export default function ApplyPage() {
       signature: sanitizePlainText(getVal("signature"), 120),
       signatureDate: sanitizePlainText(getVal("signatureDate") || today, 20),
       honeypot: sanitizePlainText(getVal("website"), 120),
-      turnstileToken: turnstileToken.trim() || bypassToken,
     };
-
-    if (!dataPayload.turnstileToken) {
-      toast.error("Please complete the bot check before submitting.");
-      setIsSubmitting(false);
-      return;
-    }
 
     try {
       const response = await fetch("/api/apply", {
@@ -545,8 +527,6 @@ export default function ApplyPage() {
           setSelectedLevel("");
           setHasLeadership("");
           setSelectedWorkingGroups([]);
-          setTurnstileToken("");
-          setTurnstileKey((k) => k + 1);
           setHoneypot("");
           setDraftRestoredAt(null);
           setDraftSavedAt(null);
@@ -832,18 +812,6 @@ export default function ApplyPage() {
             </div>
           </div>
         </section>
-
-        <div className="max-w-md rounded-xl border border-borderDark bg-bg2/70 p-4">
-          <h3 className="text-sm font-semibold uppercase tracking-wide text-textDefault">Quick safety check</h3>
-          <p className="mt-1 text-xs text-text3">This simple check protects the form from spam and should only take a moment.</p>
-          <TurnstileWidget
-            key={turnstileKey}
-            theme={resolvedTheme}
-            onTokenChange={setTurnstileToken}
-            onError={() => toast.error("Security check unavailable. Please refresh and try again.")}
-            className="mt-3"
-          />
-        </div>
 
         <div className="flex flex-col sm:flex-row gap-4 justify-center pt-8 border-t border-borderDark">
           <button type="submit" disabled={isSubmitting} className="px-6 py-3 bg-primary hover:brightness-110 text-white font-bold rounded-lg text-base md:text-lg transition-transform hover:-translate-y-1 flex items-center justify-center gap-2 disabled:cursor-not-allowed disabled:opacity-70">

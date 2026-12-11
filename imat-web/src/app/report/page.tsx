@@ -4,19 +4,17 @@ import { useState, FormEvent, useEffect, ChangeEvent, useCallback, useRef } from
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import dynamic from "next/dynamic";
-import { AlertTriangle, Camera, Check, CheckCircle, ClipboardList, Copy, Crosshair, ShieldCheck, Trash2, UploadCloud, X } from "lucide-react";
+import { AlertTriangle, Camera, Check, CheckCircle, ClipboardList, Copy, Crosshair, Trash2, UploadCloud, X } from "lucide-react";
 import { clearTrackedReport, rememberTrackedReport } from "@/lib/trackedReport";
 import { isWithinReporterDeleteWindow } from "@/lib/defectDeleteWindow";
 import { createSupabaseClient } from "@/lib/supabase/client";
 import { toast } from "react-hot-toast";
 import Image from "next/image";
-import { enqueueReportUpload, getQueuedUploadCount, QueuedReportPayload, setTurnstileTokenForNextQueuedUpload } from "@/lib/reportUploadQueue";
+import { enqueueReportUpload, getQueuedUploadCount, QueuedReportPayload } from "@/lib/reportUploadQueue";
 import { Breadcrumbs } from "@/components/layout/Breadcrumbs";
 import { sanitizeMultilineText, sanitizePlainText } from "@/lib/inputSanitizer";
 import { platformPublicId, validateImageFile } from "@/lib/validateImageFile";
 import { findSimilarDefects, type SimilarCandidate, type SimilarMatch } from "@/lib/defects/findSimilar";
-import TurnstileWidget from "@/components/security/TurnstileWidget";
-import { useTheme } from "@/components/ThemeProvider";
 import ConfirmDialog from "@/components/ui/ConfirmDialog";
 import DraftResumeBanner from "@/components/ui/DraftResumeBanner";
 import { formatDraftTime } from "@/lib/drafts";
@@ -24,7 +22,6 @@ import { decideReportDraftRestore, draftHasContent } from "@/lib/reportDraft";
 import { severityLabel } from "@/lib/severity";
 import { boardCategory } from "@/lib/defects";
 import { locationSourceLabel } from "@/lib/landmarks";
-import { TURNSTILE_DEV_BYPASS_TOKEN, isTurnstileDevBypassEnabled } from "@/lib/turnstile";
 import type { PickedLocation } from "@/components/map/LocationPicker";
 
 // Leaflet needs the browser — the picker is loaded client-only.
@@ -89,19 +86,12 @@ export default function ReportPage() {
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [isUploadingPhotos, setIsUploadingPhotos] = useState(false);
   const [pendingQueuedReports, setPendingQueuedReports] = useState(0);
-  const [needsVerificationToResume, setNeedsVerificationToResume] = useState(false);
   const [zones, setZones] = useState<Zone[]>([]);
   const [zonesError, setZonesError] = useState(false);
   const [confirmClearOpen, setConfirmClearOpen] = useState(false);
-  const [turnstileKey, setTurnstileKey] = useState(0);
-  // The Turnstile widget's own "auto" theme follows the OS, not the site's
-  // theme toggle — pass the site's resolved theme so the widget goes dark
-  // when the site does (and switches live with the toggle).
-  const { resolvedTheme } = useTheme();
   const [draft, setDraft] = useState<ReportDraft>(DEFAULT_DRAFT);
   const [selectedPhotos, setSelectedPhotos] = useState<File[]>([]);
   const [photoPreviews, setPhotoPreviews] = useState<string[]>([]);
-  const [turnstileToken, setTurnstileToken] = useState("");
   const [honeypot, setHoneypot] = useState("");
   const prefillApplied = useRef(false);
   // The autosave must not run before the mount restore has decided what
@@ -135,8 +125,7 @@ export default function ReportPage() {
   const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);
   const [deletingReport, setDeletingReport] = useState(false);
   // Read-only review before submitting: the form sections swap for a
-  // summary; the form element, Turnstile box and submit path stay the
-  // same, so reviewing never bypasses the bot check.
+  // summary; the form element and submit path stay the same.
   const [showReview, setShowReview] = useState(false);
   // Re-render every 30s while the confirmation panel is up, so the
   // delete button disappears when its 10 minutes run out.
@@ -221,7 +210,6 @@ export default function ReportPage() {
   const refreshQueuedReportCount = useCallback(async () => {
     const count = await getQueuedUploadCount().catch(() => 0);
     setPendingQueuedReports(count);
-    setNeedsVerificationToResume(count > 0);
   }, []);
 
   const supportsBackgroundSync = useCallback(() => {
@@ -407,11 +395,6 @@ export default function ReportPage() {
         void refreshQueuedReportCount();
       }
 
-      if (event.data?.type === "REPORT_UPLOAD_SYNC_NEEDS_VERIFICATION") {
-        setNeedsVerificationToResume(true);
-        void refreshQueuedReportCount();
-      }
-
       if (event.data?.type === "REPORT_UPLOAD_SYNC_PENDING") {
         void refreshQueuedReportCount();
       }
@@ -444,8 +427,6 @@ export default function ReportPage() {
       defect_type: "",
     });
     clearSelectedPhotos();
-    setTurnstileToken("");
-    setTurnstileKey((k) => k + 1);
     setHoneypot("");
     setShowReview(false);
     if (typeof window !== "undefined") {
@@ -629,7 +610,6 @@ export default function ReportPage() {
         blob: file,
       })),
       verification: {
-        turnstileToken: "",
         honeypot: "",
       },
       config: {
@@ -648,31 +628,16 @@ export default function ReportPage() {
       return;
     }
 
-    const bypassToken = isTurnstileDevBypassEnabled() ? TURNSTILE_DEV_BYPASS_TOKEN : "";
-    const token = turnstileToken.trim() || bypassToken;
-    if (!token) {
-      toast.error("Complete the bot check first so the queued report can be verified.");
-      return;
-    }
-
-    const updated = await setTurnstileTokenForNextQueuedUpload(token, honeypot.trim());
-    if (!updated) {
-      toast.error("There is no queued report waiting to resume.");
-      await refreshQueuedReportCount();
-      return;
-    }
-
     const scheduled = await registerAndScheduleBackgroundSync();
     if (scheduled) {
-      setNeedsVerificationToResume(false);
-      toast.success("Queued report sent back for verification and upload.");
+      toast.success("Queued report sent for upload.");
       await refreshQueuedReportCount();
     } else {
       toast.error("Unable to schedule the queued upload right now.");
     }
   };
 
-  const submitReportImmediately = async (payload: QueuedReportPayload, photos: File[], token: string, honeypotValue: string): Promise<{ id: string; deleteToken?: string }> => {
+  const submitReportImmediately = async (payload: QueuedReportPayload, photos: File[], honeypotValue: string): Promise<{ id: string; deleteToken?: string }> => {
     const uploadedPhotoUrls = await uploadPhotos(photos);
 
     const response = await fetch("/api/public-report", {
@@ -682,7 +647,6 @@ export default function ReportPage() {
       },
       body: JSON.stringify({
         ...payload,
-        turnstileToken: token,
         honeypot: honeypotValue,
         photos: uploadedPhotoUrls,
       }),
@@ -769,26 +733,19 @@ export default function ReportPage() {
       return;
     }
 
-    const bypassToken = isTurnstileDevBypassEnabled() ? TURNSTILE_DEV_BYPASS_TOKEN : "";
-    const turnstileValue = turnstileToken.trim() || bypassToken;
     const honeypotValue = honeypot.trim();
 
     try {
       if (!navigator.onLine) {
         const queued = await queueReportForLaterUpload(dataPayload, selectedPhotos);
         if (queued) {
-          toast.success("Report saved locally. Come back online and complete the bot check to finish uploading.", { duration: 6500 });
+          toast.success("Report saved locally. It will upload when you are back online.", { duration: 6500 });
           clearFormDraft();
         }
         return;
       }
 
-      if (!turnstileValue) {
-        toast.error("Please complete the bot check before submitting.");
-        return;
-      }
-
-      const created = await submitReportImmediately(dataPayload, selectedPhotos, turnstileValue, honeypotValue);
+      const created = await submitReportImmediately(dataPayload, selectedPhotos, honeypotValue);
       setSubmittedDefectId(created.id);
       // The delete token lives on this device only, for 10 minutes.
       setSubmittedDeleteToken(created.deleteToken ?? null);
@@ -944,7 +901,7 @@ export default function ReportPage() {
           <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
             <div>
               <strong className="block text-sm font-black">{pendingQueuedReports} offline report{pendingQueuedReports > 1 ? "s" : ""} saved locally</strong>
-              <span className="text-text2">Complete the bot check while online, then resume the queue to upload it safely.</span>
+              <span className="text-text2">Come back online and resume the queue to upload it.</span>
             </div>
             <button
               type="button"
@@ -955,9 +912,6 @@ export default function ReportPage() {
               Resume queued upload
             </button>
           </div>
-          {needsVerificationToResume && (
-            <p className="mt-2 text-xs text-text3">Queued reports need a fresh Turnstile token before the server will accept them.</p>
-          )}
         </div>
       )}
 
@@ -1378,22 +1332,6 @@ export default function ReportPage() {
         )}
 
         <div className="flex flex-col gap-3 rounded-lg border border-borderDark bg-bg p-4 md:flex-row md:items-start md:justify-end">
-          <div className="w-full md:mr-auto md:max-w-md">
-            <div className="rounded-lg border border-borderDark bg-surfaceStrong p-4">
-              <h3 className="flex items-center gap-2 text-sm font-black uppercase tracking-wide text-textDefault">
-                <ShieldCheck size={16} className="text-primary" />
-                Quick safety check
-              </h3>
-              <p className="mt-1 text-xs text-text3">One quick click helps block spam reports while keeping real reports easy to submit.</p>
-              <TurnstileWidget
-                key={turnstileKey}
-                theme={resolvedTheme}
-                onTokenChange={setTurnstileToken}
-                onError={() => toast.error("Security check unavailable. Please refresh and try again.")}
-                className="mt-3"
-              />
-            </div>
-          </div>
           {!showReview ? (
             <button
               type="button"

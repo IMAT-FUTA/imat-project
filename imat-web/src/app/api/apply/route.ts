@@ -3,7 +3,6 @@ import { createClient } from "@supabase/supabase-js";
 import { z } from "zod";
 import { sanitizeEmail, sanitizeMultilineText, sanitizeNumericText, sanitizePlainText, sanitizePhoneNumber } from "@/lib/inputSanitizer";
 import { enforceRateLimit } from "@/lib/serverRateLimit";
-import { verifyTurnstileToken } from "@/lib/turnstile";
 import { sendEmail, applicationReceivedEmail } from "@/lib/email";
 
 const WEB_APP_URL = process.env.GOOGLE_APPS_SCRIPT_APPLY_URL;
@@ -50,7 +49,6 @@ const bodySchema = z.object({
   signature: z.string().min(1).max(120),
   signatureDate: z.string().min(1).max(20),
   honeypot: z.string().optional().default(""),
-  turnstileToken: z.string().min(1),
 });
 
 function getClientIp(request: NextRequest): string {
@@ -125,7 +123,6 @@ export async function POST(request: NextRequest) {
       signature: sanitizePlainText(payload.signature ?? "", 120),
       signatureDate: sanitizePlainText(payload.signatureDate ?? "", 20),
       honeypot: sanitizePlainText(payload.honeypot ?? "", 120),
-      turnstileToken: typeof payload.turnstileToken === "string" ? payload.turnstileToken : "",
     });
 
     if (!parsed.success) {
@@ -134,11 +131,6 @@ export async function POST(request: NextRequest) {
 
     if (parsed.data.honeypot) {
       return NextResponse.json({ error: "Invalid application payload." }, { status: 400 });
-    }
-
-    const verified = await verifyTurnstileToken(parsed.data.turnstileToken, ip);
-    if (!verified) {
-      return NextResponse.json({ error: "Bot verification failed. Please try again." }, { status: 403 });
     }
 
     const supabase = getSupabaseClient();

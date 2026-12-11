@@ -6,8 +6,7 @@ import { SpeedInsights } from "@vercel/speed-insights/next";
 import { COOKIE_CONSENT_KEY } from "@/components/CookieConsent";
 
 /** Loads Vercel Analytics + Speed Insights only after the visitor accepts
- * cookies (see CookieConsent). The Turnstile spam check is a security
- * control, not analytics, so it is not gated by this component. */
+ * cookies (see CookieConsent). */
 export default function AnalyticsGate() {
   const [consented, setConsented] = useState(false);
 

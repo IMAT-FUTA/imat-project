@@ -10,8 +10,8 @@ export type CookieConsentChoice = "accepted" | "declined";
 /** First-visit cookie banner. The choice is stored in localStorage; the
  * footer "Cookie settings" link re-opens the banner by dispatching
  * `imat:open-cookie-settings`. Analytics only loads when the visitor
- * accepts (see AnalyticsGate). The sign-in session and the Turnstile
- * spam check are needed for the site to work, so they are not gated. */
+ * accepts (see AnalyticsGate). The sign-in session is needed for the
+ * site to work, so it is not gated. */
 export default function CookieConsent() {
   const [visible, setVisible] = useState(false);
 

@@ -4,7 +4,6 @@ import { createHash, randomUUID } from "crypto";
 import { z } from "zod";
 import { enforceRateLimit } from "@/lib/serverRateLimit";
 import { sanitizeMultilineText, sanitizePlainText, sanitizeUrlList } from "@/lib/inputSanitizer";
-import { verifyTurnstileToken } from "@/lib/turnstile";
 import { revalidatePublicDefectsFeed } from "@/lib/revalidateFeed";
 
 const bodySchema = z.object({
@@ -74,7 +73,6 @@ const bodySchema = z.object({
     (value) => (typeof value === "string" && value.trim().length === 0 ? undefined : value),
     z.string().trim().max(40).optional()
   ),
-  turnstileToken: z.string().trim().min(1),
   honeypot: z.string().optional().default(""),
 });
 
@@ -130,7 +128,6 @@ export async function POST(request: NextRequest) {
       reporter_email: typeof payload.reporter_email === "string" ? sanitizePlainText(payload.reporter_email, 254) : payload.reporter_email,
       reporter_phone: typeof payload.reporter_phone === "string" ? sanitizePlainText(payload.reporter_phone, 40) : payload.reporter_phone,
       honeypot: typeof payload.honeypot === "string" ? sanitizePlainText(payload.honeypot, 120) : "",
-      turnstileToken: typeof payload.turnstileToken === "string" ? payload.turnstileToken : "",
     };
 
     const parsed = bodySchema.safeParse(normalizedPayload);
@@ -143,11 +140,6 @@ export async function POST(request: NextRequest) {
 
     if (parsed.data.honeypot) {
       return NextResponse.json({ error: "Invalid report payload." }, { status: 400 });
-    }
-
-    const verified = await verifyTurnstileToken(parsed.data.turnstileToken, getClientIp(request));
-    if (!verified) {
-      return NextResponse.json({ error: "Bot verification failed. Please try again." }, { status: 403 });
     }
 
     const supabase = getSupabaseAdminClient();

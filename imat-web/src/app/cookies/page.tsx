@@ -61,8 +61,7 @@ export default function CookiesPage() {
       <section>
         <h2 id="third-parties" className="scroll-mt-28">Third parties</h2>
         <p>
-          Embedded services on the site — Cloudflare Turnstile (the spam check on public forms) and
-          Cloudinary (the photo uploader) — may set their own cookies under their own policies. We do not run advertising cookies.
+          Embedded services on the site — Cloudinary (the photo uploader) — may set their own cookies under their own policies. We do not run advertising cookies.
         </p>
       </section>
       <section>
@@ -72,7 +71,7 @@ export default function CookiesPage() {
           out of the member portal and prevent signing in again until cookies are allowed. You can also change
           your analytics choice any time from the &quot;Cookie settings&quot; link in the site footer — it
           re-opens the consent banner. Declining means analytics is not loaded for you; the sign-in session
-          and the Turnstile spam check still work, because they are needed for the site to function.
+          still works, because it is needed for the site to function.
         </p>
         <CookieSettingsButton />
       </section>
