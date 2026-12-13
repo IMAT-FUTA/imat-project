@@ -19,11 +19,18 @@ jobs:
     name: Publish due broadcasts
     runs-on: ubuntu-latest
     env:
-      SITE_URL: https://imat-futa.vercel.app
+      SITE_URL: https://imatfuta.vercel.app
     steps:
       - name: Publish due broadcasts
         env:
           CRON_SECRET: ${{ secrets.IMAT_CRON_SECRET }}
         run: |
           curl -sS --max-time 30 -X POST "$SITE_URL/api/announcements/publish-scheduled" \
+            -H "Authorization: Bearer $CRON_SECRET" || true
+
+      - name: Send application digest
+        env:
+          CRON_SECRET: ${{ secrets.IMAT_CRON_SECRET }}
+        run: |
+          curl -sS --max-time 30 -X POST "https://imatfuta.vercel.app/api/notifications/digest" \
             -H "Authorization: Bearer $CRON_SECRET" || true
