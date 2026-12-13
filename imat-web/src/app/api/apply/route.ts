@@ -139,13 +139,16 @@ export async function POST(request: NextRequest) {
 
     // Duplicate guards, before anything is recorded. Email matches are
     // case-insensitive; the pattern is escaped so %, _ and \ in an
-    // address cannot act as ilike wildcards.
+    // address cannot act as ilike wildcards. Soft-deleted rows do not
+    // count: a card removed from the queue must not block a fresh
+    // application — the earlier application still shows in the history.
     const escapedEmail = email.replace(/[\\%_]/g, (ch) => `\\${ch}`);
     const { data: pendingApplication } = await supabase
       .from("applications")
       .select("id")
       .ilike("email", escapedEmail)
       .in("status", ["submitted", "under_review"])
+      .is("deleted_at", null)
       .limit(1)
       .maybeSingle();
 
