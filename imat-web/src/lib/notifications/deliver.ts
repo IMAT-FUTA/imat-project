@@ -11,6 +11,8 @@ import { sendPushNotifications } from "@/lib/push/server";
 // on any channel:
 //   1. master switch users.notifications_enabled must be true, and
 //   2. the per-event toggle for this event must be true.
+// Pass inAppForAllActive to still insert the in-app row for every active
+// candidate; email and push stay preference-gated.
 // The actor never notifies themself. Delivery never throws: every
 // failure is logged and returned as counts, so a notification problem
 // can never fail the action that triggered it (status change, decision).
@@ -64,9 +66,32 @@ export async function loadNotifiableUsers(
   return (data ?? []) as RecipientRow[];
 }
 
+/** Active candidates for the in-app row, ignoring notification preferences (the actor is still excluded). */
+async function loadActiveRecipients(
+  candidateIds: string[],
+  actorId: string | null,
+): Promise<RecipientRow[]> {
+  const unique = [...new Set(candidateIds.filter(Boolean))].filter((id) => id !== actorId);
+  if (unique.length === 0) return [];
+
+  const supabase = createSupabaseAdminClient();
+  const { data, error } = await supabase
+    .from("users")
+    .select("id, email")
+    .in("id", unique)
+    .eq("status", "active");
+
+  if (error) {
+    console.warn("Notification delivery: unable to load in-app recipients.", error);
+    return [];
+  }
+  return (data ?? []) as RecipientRow[];
+}
+
 export async function deliverNotification(input: {
   recipientIds: string[];
-  actorId: string;
+  /** The member who triggered this; excluded from recipients. Null for system-triggered events with no signed-in actor (e.g. a public application). */
+  actorId: string | null;
   type: NotificationType;
   event: NotificationEvent;
   title: string;
@@ -74,15 +99,33 @@ export async function deliverNotification(input: {
   href: string;
   /** Dedupe tag for the browser push (e.g. defect-DEF-XXXX). */
   tag?: string;
+  /**
+   * Insert the in-app row for every active candidate even when they turned
+   * this event off. Email and push still follow each recipient's own
+   * preferences. Use it only for events the recipient must see in the bell
+   * (e.g. a new application waiting for review) — never for bulk or noisy
+   * events.
+   */
+  inAppForAllActive?: boolean;
 }): Promise<DeliverResult> {
   const counts: DeliverResult = { inserted: 0, emailed: 0, pushed: 0, error: null };
 
   try {
+    // Email/push recipients: only those who want this event.
     const recipients = await loadNotifiableUsers(input.recipientIds, input.event, input.actorId);
-    if (recipients.length === 0) return counts;
+
+    // In-app recipients: the same preference-filtered list — unless the
+    // caller asked for the bell row for every active candidate (a new
+    // application must light up the reviewer's bell even if they never
+    // switched notifications on).
+    let inAppRecipients = recipients;
+    if (input.inAppForAllActive) {
+      inAppRecipients = await loadActiveRecipients(input.recipientIds, input.actorId);
+    }
+    if (inAppRecipients.length === 0) return counts;
 
     const supabase = createSupabaseAdminClient();
-    const rows = recipients.map((recipient) => ({
+    const rows = inAppRecipients.map((recipient) => ({
       recipient_id: recipient.id,
       created_by: input.actorId,
       announcement_id: null,

@@ -4,6 +4,8 @@ import { z } from "zod";
 import { sanitizeEmail, sanitizeMultilineText, sanitizeNumericText, sanitizePlainText, sanitizePhoneNumber } from "@/lib/inputSanitizer";
 import { enforceRateLimit } from "@/lib/serverRateLimit";
 import { sendEmail, applicationReceivedEmail } from "@/lib/email";
+import { deliverNotification } from "@/lib/notifications/deliver";
+import { toRoleLabel } from "@/lib/roleHierarchy";
 
 const WEB_APP_URL = process.env.GOOGLE_APPS_SCRIPT_APPLY_URL;
 
@@ -137,16 +139,13 @@ export async function POST(request: NextRequest) {
 
     // Duplicate guards, before anything is recorded. Email matches are
     // case-insensitive; the pattern is escaped so %, _ and \ in an
-    // address cannot act as ilike wildcards. Soft-deleted rows do not
-    // count: a card removed from the queue must not block a fresh
-    // application — the earlier application still shows in the history.
+    // address cannot act as ilike wildcards.
     const escapedEmail = email.replace(/[\\%_]/g, (ch) => `\\${ch}`);
     const { data: pendingApplication } = await supabase
       .from("applications")
       .select("id")
       .ilike("email", escapedEmail)
       .in("status", ["submitted", "under_review"])
-      .is("deleted_at", null)
       .limit(1)
       .maybeSingle();
 
@@ -281,6 +280,38 @@ export async function POST(request: NextRequest) {
       await sendEmail({ to: parsed.data.email, type: "application_received", ...applicationReceivedEmail(parsed.data.fullName, reference) });
     } catch (emailError) {
       console.error("Application-received email failed.", emailError);
+    }
+
+    // Reviewers need to see this in the bell: until now a new application
+    // created no notification at all, so the bell stayed empty while
+    // applications waited and reviewers only found them on the
+    // applications page. One notification per application, reviewers
+    // only — the applicant is never notified here. The in-app row is
+    // created for every active owner/admin (the bell must light up);
+    // email and push still follow each reviewer's own preferences.
+    // Delivery never throws and never fails the submission.
+    try {
+      const { data: reviewers } = await supabase
+        .from("users")
+        .select("id")
+        .eq("status", "active")
+        .in("role", ["owner", "admin"]);
+      const reviewerIds = (reviewers ?? []).map((row) => row.id);
+      if (reviewerIds.length > 0) {
+        await deliverNotification({
+          recipientIds: reviewerIds,
+          actorId: null,
+          type: "approval",
+          event: "approvals",
+          title: `New application from ${parsed.data.fullName}`,
+          body: `Applied for ${toRoleLabel(parsed.data.positions[0])} — reference ${reference}.`,
+          href: "/dashboard/applications",
+          tag: `application-${inserted?.id ?? reference}`,
+          inAppForAllActive: true,
+        });
+      }
+    } catch (notifyError) {
+      console.warn("Application reviewer notification failed.", notifyError);
     }
 
     return NextResponse.json({ ok: true, reference }, { status: 201 });
