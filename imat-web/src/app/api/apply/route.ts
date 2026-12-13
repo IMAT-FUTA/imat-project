@@ -170,7 +170,14 @@ export async function POST(request: NextRequest) {
     // The declaration date is stamped here, server-side, at submission
     // time — the form no longer asks the applicant for it, so it cannot
     // be backdated. It rides into the sheet mirror and the DB row alike.
-    const signatureDate = new Date().toISOString().split("T")[0];
+    // Stamped in Africa/Lagos (WAT, UTC+1): a UTC date would read as the
+    // previous day for submissions between 00:00 and 00:59 WAT.
+    const signatureDate = new Intl.DateTimeFormat("en-CA", {
+      timeZone: "Africa/Lagos",
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+    }).format(new Date());
 
     const payloadForAppsScript = {
       fullName: parsed.data.fullName,
