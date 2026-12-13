@@ -163,8 +163,6 @@ export default function ApplyPage() {
     visiblePositionValues(selectedWorkingGroups).has(value)
   );
 
-  const today = new Date().toISOString().split("T")[0];
-
   const persistDraftFromForm = (form: HTMLFormElement) => {
     if (typeof window === "undefined") {
       return;
@@ -332,7 +330,6 @@ export default function ApplyPage() {
       refereePhone: sanitizePhoneNumber(getVal("refereePhone")),
       agreement: getVal("agreement") === "on" ? "Yes, I agree" : "",
       signature: sanitizePlainText(getVal("signature"), 120),
-      signatureDate: sanitizePlainText(getVal("signatureDate") || today, 20),
       honeypot: sanitizePlainText(getVal("website"), 120),
     };
 
@@ -800,15 +797,9 @@ export default function ApplyPage() {
                I agree to all the declarations above <span className="text-danger">*</span>
              </label>
           </div>
-          <div className="grid md:grid-cols-3 gap-6">
-            <div className="md:col-span-2">
-              <label htmlFor="apply-signature" className="block font-bold text-textDefault mb-2">Applicant&apos;s Full Name (as signature) <span className="text-danger">*</span></label>
-              <input id="apply-signature" name="signature" type="text" placeholder="Type your full name" required className="field" />
-            </div>
-            <div>
-              <label htmlFor="apply-signatureDate" className="block font-bold text-textDefault mb-2">Date <span className="text-danger">*</span></label>
-              <input id="apply-signatureDate" name="signatureDate" type="date" defaultValue={today} required className="field" />
-            </div>
+          <div className="mb-6">
+            <label htmlFor="apply-signature" className="block font-bold text-textDefault mb-2">Applicant&apos;s Full Name (as signature) <span className="text-danger">*</span></label>
+            <input id="apply-signature" name="signature" type="text" placeholder="Type your full name" required className="field" />
           </div>
         </section>
 

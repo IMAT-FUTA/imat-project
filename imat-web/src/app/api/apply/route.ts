@@ -47,7 +47,6 @@ const bodySchema = z.object({
   refereePhone: z.string().max(20).optional().default(""),
   agreement: z.string().min(1),
   signature: z.string().min(1).max(120),
-  signatureDate: z.string().min(1).max(20),
   honeypot: z.string().optional().default(""),
 });
 
@@ -121,7 +120,6 @@ export async function POST(request: NextRequest) {
       refereePhone: sanitizePhoneNumber(payload.refereePhone ?? ""),
       agreement: sanitizePlainText(payload.agreement ?? "", 40),
       signature: sanitizePlainText(payload.signature ?? "", 120),
-      signatureDate: sanitizePlainText(payload.signatureDate ?? "", 20),
       honeypot: sanitizePlainText(payload.honeypot ?? "", 120),
     });
 
@@ -169,6 +167,11 @@ export async function POST(request: NextRequest) {
       );
     }
 
+    // The declaration date is stamped here, server-side, at submission
+    // time — the form no longer asks the applicant for it, so it cannot
+    // be backdated. It rides into the sheet mirror and the DB row alike.
+    const signatureDate = new Date().toISOString().split("T")[0];
+
     const payloadForAppsScript = {
       fullName: parsed.data.fullName,
       matricNumber: parsed.data.matricNumber,
@@ -193,7 +196,7 @@ export async function POST(request: NextRequest) {
       refereePhone: parsed.data.refereePhone,
       agreement: parsed.data.agreement,
       signature: parsed.data.signature,
-      signatureDate: parsed.data.signatureDate,
+      signatureDate,
     };
 
     const gasResponse = await fetch(WEB_APP_URL, {
@@ -232,7 +235,7 @@ export async function POST(request: NextRequest) {
         referee_phone: parsed.data.refereePhone || null,
         agreement: parsed.data.agreement,
         signature: parsed.data.signature,
-        signature_date: parsed.data.signatureDate,
+        signature_date: signatureDate,
         department: "Civil Engineering",
         role_preference_1: parsed.data.positions[0] || "",
         role_preference_2: parsed.data.positions[1] || null,
