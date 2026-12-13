@@ -323,7 +323,7 @@ export default async function DashboardNewsPage({
               </p>
             )}
             {isApprover && (
-              <Link href="/dashboard/approvals" className="mt-3 block w-fit text-sm font-semibold text-primary hover:underline">
+              <Link href="/dashboard/approvals" className="btn btn-outline btn-sm mt-3">
                 View all approvals →
               </Link>
             )}

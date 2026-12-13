@@ -202,7 +202,7 @@ export default function IntakeCyclesPage() {
           title="Owners and admins only"
           body="Intake cycles are managed by the owner and admins."
           action={
-            <Link href="/dashboard/applications" className="text-sm font-semibold text-primary hover:underline">
+            <Link href="/dashboard/applications" className="btn btn-outline btn-sm">
               View applications →
             </Link>
           }

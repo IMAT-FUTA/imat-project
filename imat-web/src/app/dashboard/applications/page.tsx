@@ -612,7 +612,7 @@ function ApplicationsContent() {
               updateUrlFilters({ application: ownApplication.id });
               scrollToApplication(ownApplication);
             }}
-            className="mt-2 text-sm font-semibold text-primary hover:underline"
+            className="btn btn-outline btn-sm mt-2"
           >
             View your application →
           </button>

@@ -344,7 +344,7 @@ export default function DashboardPage() {
       <div>
         <div className="mb-4 flex items-baseline justify-between border-b border-soft pb-2">
           <h2 className="text-xl font-black text-textDefault">Your recent activity</h2>
-          <Link href="/dashboard/activity" className="text-sm font-semibold text-primary hover:underline">View all →</Link>
+          <Link href="/dashboard/activity" className="btn btn-outline btn-sm">View all →</Link>
         </div>
         {myRecentActivity.length === 0 ? (
           <p className="text-sm text-text3">Nothing of yours yet — your actions and updates on defects you reported or follow will show up here.</p>
@@ -365,7 +365,7 @@ export default function DashboardPage() {
       <div>
         <div className="mb-4 flex items-baseline justify-between border-b border-soft pb-2">
           <h2 className="text-xl font-black text-textDefault">Recent Activity</h2>
-          <Link href="/dashboard/activity" className="text-sm font-semibold text-primary hover:underline">View all →</Link>
+          <Link href="/dashboard/activity" className="btn btn-outline btn-sm">View all →</Link>
         </div>
         {recentActivity.length === 0 ? (
           <p className="text-sm text-text3">No recent activity yet.</p>

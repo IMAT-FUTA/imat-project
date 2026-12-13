@@ -556,11 +556,11 @@ function DashboardEvidenceContent() {
           </p>
         )}
         {isApprover && (
-          <Link href="/dashboard/approvals" className="block w-fit text-sm font-semibold text-primary hover:underline">
+          <Link href="/dashboard/approvals" className="btn btn-outline btn-sm">
             View all approvals →
           </Link>
         )}
-        <Link href="/evidence" className="block w-fit text-sm font-semibold text-accent hover:text-accent2 transition-colors">
+        <Link href="/evidence" className="btn btn-outline btn-sm">
           View public gallery →
         </Link>
       </div>

@@ -185,10 +185,10 @@ export default function CampusZonesPage() {
           body="Campus zones are managed by the owner and admins."
           action={
             <span className="flex flex-wrap justify-center gap-4">
-              <Link href="/map" className="text-sm font-semibold text-primary hover:underline">
+              <Link href="/map" className="btn btn-outline btn-sm">
                 View campus map →
               </Link>
-              <Link href="/issues" className="text-sm font-semibold text-primary hover:underline">
+              <Link href="/issues" className="btn btn-outline btn-sm">
                 View issues →
               </Link>
             </span>

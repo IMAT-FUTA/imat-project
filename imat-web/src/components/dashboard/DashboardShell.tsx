@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createSupabaseClient } from "@/lib/supabase/client";
 import { usePathname, useRouter } from "next/navigation";
 import Link from "next/link";
-import { LayoutDashboard, Users, Map, MapPin, BookOpen, LogOut, FileText, BarChart2, Megaphone, Activity, Menu, X, User, Share2, ClipboardList, Mail, Clock, UserPlus, ClipboardCheck, CalendarDays } from "lucide-react";
+import { LayoutDashboard, Users, Map, MapPin, BookOpen, LogOut, FileText, BarChart2, Megaphone, Activity, Menu, X, User, Share2, ClipboardList, Mail, Clock, UserPlus, ClipboardCheck, CalendarDays, Home } from "lucide-react";
 import Image from "next/image";
 import optimizeCloudinaryUrl from "@/lib/cloudinary";
 import { toast } from "react-hot-toast";
@@ -472,7 +472,7 @@ export default function DashboardShell({
                   initials
                 )}
               </Link>
-              <Link href="/" className="text-xs font-bold uppercase tracking-[0.12em] text-text2 transition-colors hover:text-accent">Public Site</Link>
+              <Link href="/" className="btn btn-outline btn-sm"><Home size={16} /> Home</Link>
             </div>
         </header>
         <AnimatePresence>

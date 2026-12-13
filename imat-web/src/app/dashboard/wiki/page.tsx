@@ -125,7 +125,7 @@ export default async function WikiIndexPage({
             <p className="w-fit rounded-full border border-warning/40 bg-warning/10 px-3 py-1 text-xs font-semibold text-warning">
               {pendingCount} page{pendingCount === 1 ? "" : "s"} awaiting review
             </p>
-            <Link href="/dashboard/approvals" className="block w-fit text-sm font-semibold text-primary hover:underline">
+            <Link href="/dashboard/approvals" className="btn btn-outline btn-sm">
               View all approvals →
             </Link>
           </>
@@ -290,7 +290,7 @@ export default async function WikiIndexPage({
                 )}
                 {page.status === "pending_approval" && isApprover && (
                   <div className="mt-4 border-t border-soft pt-4">
-                    <Link href="/dashboard/approvals" className="text-sm font-semibold text-primary hover:underline">
+                    <Link href="/dashboard/approvals" className="btn btn-outline btn-sm">
                       Review in approvals →
                     </Link>
                   </div>

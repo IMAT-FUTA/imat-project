@@ -533,11 +533,11 @@ function MemberDirectoryContent() {
                </div>
 
                <div className="mt-4 flex flex-wrap gap-x-4 gap-y-1 border-t border-soft pt-4">
-                 <Link href={`/dashboard/defects?reporter=${member.id}`} className="text-sm font-semibold text-primary hover:underline">
+                 <Link href={`/dashboard/defects?reporter=${member.id}`} className="btn btn-outline btn-sm">
                    Defects reported →
                  </Link>
                  {canManageRoles && (
-                   <Link href={`/dashboard/volunteer?review_q=${encodeURIComponent(member.full_name)}`} className="text-sm font-semibold text-primary hover:underline">
+                   <Link href={`/dashboard/volunteer?review_q=${encodeURIComponent(member.full_name)}`} className="btn btn-outline btn-sm">
                      Volunteer hours →
                    </Link>
                  )}
