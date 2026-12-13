@@ -2,6 +2,8 @@ import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
 import { z } from "zod";
 import { sanitizeEmail, sanitizeMultilineText, sanitizeNumericText, sanitizePlainText, sanitizePhoneNumber } from "@/lib/inputSanitizer";
+import { canonicalEmail } from "@/lib/canonicalEmail";
+import { isDisposableEmailDomain } from "@/lib/disposableEmailDomains";
 import { enforceRateLimit } from "@/lib/serverRateLimit";
 import { sendEmail, applicationReceivedEmail } from "@/lib/email";
 import { deliverNotification } from "@/lib/notifications/deliver";
@@ -134,23 +136,72 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: "Invalid application payload." }, { status: 400 });
     }
 
-    const supabase = getSupabaseClient();
+    // The stored address is exactly as typed (lowercased/trimmed by
+    // sanitizeEmail) — never the dot-stripped form. The canonical form
+    // (plus-tag stripped; Gmail dots removed; googlemail mapped to
+    // gmail) is for COMPARISON ONLY: two spellings that reach the same
+    // inbox count as one person. First variant wins: it is accepted
+    // as-is, and a later variant that canonicalizes to the same address
+    // is rejected as a duplicate / matched as the same member.
     const email = parsed.data.email;
+    const canonical = canonicalEmail(email);
 
-    // Duplicate guards, before anything is recorded. Email matches are
-    // case-insensitive; the pattern is escaped so %, _ and \ in an
-    // address cannot act as ilike wildcards. Soft-deleted rows do not
-    // count: a card removed from the queue must not block a fresh
-    // application — the earlier application still shows in the history.
-    const escapedEmail = email.replace(/[\\%_]/g, (ch) => `\\${ch}`);
-    const { data: pendingApplication } = await supabase
-      .from("applications")
-      .select("id")
-      .ilike("email", escapedEmail)
-      .in("status", ["submitted", "under_review"])
-      .is("deleted_at", null)
-      .limit(1)
-      .maybeSingle();
+    // Temporary-mail addresses are not accepted: the applicant must use
+    // a real mailbox they keep, like Gmail or Yahoo. The referee's
+    // email is not checked here.
+    const applicantDomain = email.slice(email.lastIndexOf("@") + 1);
+    if (isDisposableEmailDomain(applicantDomain)) {
+      return NextResponse.json(
+        { error: "Please use a real email address, like Gmail or Yahoo — temporary email addresses are not accepted." },
+        { status: 400 }
+      );
+    }
+
+    // Per-email cap, on top of the per-IP 5/min limit: at most 3
+    // submissions a day from one address. Keyed on the canonical
+    // address so plus-variants share one bucket.
+    const emailRateLimit = await enforceRateLimit(`apply:email:${canonical}`, 3, 24 * 60 * 60 * 1000);
+    if (!emailRateLimit.allowed) {
+      return NextResponse.json(
+        { error: "Too many submissions. Please wait and try again." },
+        {
+          status: 429,
+          headers: {
+            "Retry-After": String(emailRateLimit.retryAfterSeconds),
+          },
+        }
+      );
+    }
+
+    const supabase = getSupabaseClient();
+
+    // Duplicate guards, before anything is recorded. Stored addresses
+    // are as-typed, so a canonical ilike alone would miss a dotted or
+    // +tagged stored variant: fetch candidates matching either spelling
+    // and compare canonically in code. The pattern is escaped so %, _
+    // and \ in an address cannot act as ilike wildcards. Soft-deleted
+    // rows do not count: a card removed from the queue must not block a
+    // fresh application — the earlier application still shows in the
+    // history.
+    const escapeIlike = (value: string) =>
+      value.replace(/[\\%_]/g, (ch) => `\\${ch}`);
+    const guardPatterns = canonical === email ? [email] : [email, canonical];
+    const pendingRows: Array<{ id: string; email: string }> = [];
+    const pendingResults = await Promise.all(
+      guardPatterns.map((pattern) =>
+        supabase
+          .from("applications")
+          .select("id, email")
+          .ilike("email", escapeIlike(pattern))
+          .in("status", ["submitted", "under_review"])
+          .is("deleted_at", null)
+          .limit(10)
+      )
+    );
+    for (const { data } of pendingResults) pendingRows.push(...(data ?? []));
+    const pendingApplication = pendingRows.find(
+      (row) => canonicalEmail(row.email) === canonical
+    );
 
     if (pendingApplication) {
       return NextResponse.json(
@@ -165,12 +216,22 @@ export async function POST(request: NextRequest) {
     // previously a member. "pending" is blocked too: they were already
     // accepted and only need their setup email, which the already-member
     // modal offers; a second application would just be a duplicate.
-    const { data: existingMember } = await supabase
-      .from("users")
-      .select("id, status")
-      .ilike("email", escapedEmail)
-      .limit(1)
-      .maybeSingle();
+    // Same canonical comparison as the duplicate guard: a stored
+    // dotted or +tagged address must match its canonical twin.
+    const memberRows: Array<{ id: string; email: string; status: string | null }> = [];
+    const memberResults = await Promise.all(
+      guardPatterns.map((pattern) =>
+        supabase
+          .from("users")
+          .select("id, email, status")
+          .ilike("email", escapeIlike(pattern))
+          .limit(10)
+      )
+    );
+    for (const { data } of memberResults) memberRows.push(...(data ?? []));
+    const existingMember = memberRows.find(
+      (row) => canonicalEmail(row.email) === canonical
+    );
 
     if (existingMember && (existingMember.status === "active" || existingMember.status === "pending")) {
       return NextResponse.json(
@@ -196,7 +257,7 @@ export async function POST(request: NextRequest) {
       matricNumber: parsed.data.matricNumber,
       gender: parsed.data.gender,
       level: parsed.data.level,
-      email: parsed.data.email,
+      email,
       phone: parsed.data.phone,
       address: parsed.data.address,
       cgpa: parsed.data.cgpaAbove3,
@@ -234,7 +295,7 @@ export async function POST(request: NextRequest) {
       {
         applicant_name: parsed.data.fullName,
         matric_no: parsed.data.matricNumber,
-        email: parsed.data.email,
+        email,
         level: Number.parseInt(parsed.data.level, 10) || 0,
         cgpa: null,
         cgpa_above_3: parsed.data.cgpaAbove3 === "Yes",
@@ -280,7 +341,7 @@ export async function POST(request: NextRequest) {
     // Notify the applicant that their application was received. A failed
     // email must not fail the application itself.
     try {
-      await sendEmail({ to: parsed.data.email, type: "application_received", ...applicationReceivedEmail(parsed.data.fullName, reference) });
+      await sendEmail({ to: email, type: "application_received", ...applicationReceivedEmail(parsed.data.fullName, reference) });
     } catch (emailError) {
       console.error("Application-received email failed.", emailError);
     }

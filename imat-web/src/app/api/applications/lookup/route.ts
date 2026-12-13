@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
 import { z } from "zod";
 import { sanitizeEmail } from "@/lib/inputSanitizer";
+import { canonicalEmail } from "@/lib/canonicalEmail";
 import { enforceRateLimit } from "@/lib/serverRateLimit";
 
 // Public application-status lookup (retention audit batch 6): an applicant
@@ -72,16 +73,40 @@ export async function POST(request: NextRequest) {
     const prefix = parsed.data.reference.slice(5);
     const supabase = getSupabaseClient();
 
-    // Email matches are case-insensitive; the pattern is escaped so %,
-    // _ and \ in an address cannot act as ilike wildcards.
-    const escapedEmail = parsed.data.email.replace(/[\\%_]/g, (ch) => `\\${ch}`);
-    const { data: rows } = await supabase
-      .from("applications")
-      .select("id, applicant_name, status, role_preference_1, created_at")
-      .ilike("email", escapedEmail)
-      .is("deleted_at", null)
-      .order("created_at", { ascending: false })
-      .limit(10);
+    // Stored addresses are as-typed, so match canonically in code: an
+    // applicant typing their +address or dotted Gmail address must
+    // still find their application. Fetch candidates matching either
+    // spelling, keep only the rows whose canonical form equals the
+    // canonical lookup input, then match the reference. The pattern is
+    // escaped so %, _ and \ in an address cannot act as ilike wildcards.
+    const email = parsed.data.email;
+    const canonical = canonicalEmail(email);
+    const escapeIlike = (value: string) =>
+      value.replace(/[\\%_]/g, (ch) => `\\${ch}`);
+    const lookupPatterns = canonical === email ? [email] : [email, canonical];
+    const candidateRows: Array<{
+      id: string;
+      applicant_name: string;
+      status: string;
+      role_preference_1: string | null;
+      created_at: string;
+      email: string;
+    }> = [];
+    const lookupResults = await Promise.all(
+      lookupPatterns.map((pattern) =>
+        supabase
+          .from("applications")
+          .select("id, applicant_name, status, role_preference_1, created_at, email")
+          .ilike("email", escapeIlike(pattern))
+          .is("deleted_at", null)
+          .order("created_at", { ascending: false })
+          .limit(10)
+      )
+    );
+    for (const { data } of lookupResults) candidateRows.push(...(data ?? []));
+    const rows = candidateRows
+      .filter((row) => canonicalEmail(row.email) === canonical)
+      .sort((a, b) => (a.created_at < b.created_at ? 1 : -1));
 
     // The reference is the first 8 chars of the row id — match it in
     // code rather than filtering a uuid column with ilike.
