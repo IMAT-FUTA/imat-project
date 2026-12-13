@@ -13,6 +13,11 @@ import { sendPushNotifications } from "@/lib/push/server";
 //   2. the per-event toggle for this event must be true.
 // Pass inAppForAllActive to still insert the in-app row for every active
 // candidate; email and push stay preference-gated.
+// Pass deferEmail to skip the per-notification email (the in-app row is
+// still created and push still fires); a later digest run picks the row
+// up by its null email_sent_at and emails it in a batch. Use it only for
+// high-volume events where one email per notification would spam the
+// reviewer (e.g. new applications, batched into an hourly digest).
 // The actor never notifies themself. Delivery never throws: every
 // failure is logged and returned as counts, so a notification problem
 // can never fail the action that triggered it (status change, decision).
@@ -107,6 +112,14 @@ export async function deliverNotification(input: {
    * events.
    */
   inAppForAllActive?: boolean;
+  /**
+   * Skip the immediate email for this notification; the in-app row is
+   * still created (with email_sent_at left null) and push still fires.
+   * A digest job later emails all rows still awaiting email in one
+   * summary. Default false — every existing caller keeps its immediate
+   * email.
+   */
+  deferEmail?: boolean;
 }): Promise<DeliverResult> {
   const counts: DeliverResult = { inserted: 0, emailed: 0, pushed: 0, error: null };
 
@@ -147,38 +160,43 @@ export async function deliverNotification(input: {
 
     counts.inserted = inserted?.length ?? 0;
 
-    const emailByRecipient = new Map(recipients.map((r) => [r.id, r.email]));
-    const url = `${SITE_URL}${input.href}`;
-    const template = notificationEmail({ title: input.title, body: input.body, url });
+    // Deferred email: the hourly digest picks these rows up (they still
+    // have email_sent_at null) and emails one summary per reviewer, so
+    // a flood of applications never means one email per application.
+    if (!input.deferEmail) {
+      const emailByRecipient = new Map(recipients.map((r) => [r.id, r.email]));
+      const url = `${SITE_URL}${input.href}`;
+      const template = notificationEmail({ title: input.title, body: input.body, url });
 
-    for (const row of (inserted ?? []) as { id: string; recipient_id: string }[]) {
-      const email = emailByRecipient.get(row.recipient_id);
-      if (!email) continue;
+      for (const row of (inserted ?? []) as { id: string; recipient_id: string }[]) {
+        const email = emailByRecipient.get(row.recipient_id);
+        if (!email) continue;
 
-      const result = await sendEmail({
-        to: email,
-        type: "notification",
-        subject: template.subject,
-        html: template.html,
-        text: template.text,
-      });
+        const result = await sendEmail({
+          to: email,
+          type: "notification",
+          subject: template.subject,
+          html: template.html,
+          text: template.text,
+        });
 
-      if (!result.ok) {
-        console.warn("Notification delivery: email failed.", { notificationId: row.id, error: result.error });
-        continue;
+        if (!result.ok) {
+          console.warn("Notification delivery: email failed.", { notificationId: row.id, error: result.error });
+          continue;
+        }
+
+        const { error: markError } = await supabase
+          .from("notifications")
+          .update({ email_sent_at: new Date().toISOString() })
+          .eq("id", row.id);
+
+        if (markError) {
+          console.warn("Notification delivery: email sent but row not marked.", { notificationId: row.id, error: markError });
+          continue;
+        }
+
+        counts.emailed += 1;
       }
-
-      const { error: markError } = await supabase
-        .from("notifications")
-        .update({ email_sent_at: new Date().toISOString() })
-        .eq("id", row.id);
-
-      if (markError) {
-        console.warn("Notification delivery: email sent but row not marked.", { notificationId: row.id, error: markError });
-        continue;
-      }
-
-      counts.emailed += 1;
     }
 
     try {

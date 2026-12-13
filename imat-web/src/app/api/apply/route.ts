@@ -85,11 +85,11 @@ export async function POST(request: NextRequest) {
     }
 
     const ip = getClientIp(request);
-    const rateLimit = await enforceRateLimit(`apply:${ip}`, 5, 60 * 1000);
+    const rateLimit = await enforceRateLimit(`apply:${ip}`, 3, 60 * 1000);
 
     if (!rateLimit.allowed) {
       return NextResponse.json(
-        { error: "Too many submissions. Please wait and try again." },
+        { error: `Too many submissions from this IP. Please wait ${rateLimit.retryAfterSeconds} seconds and try again.` },
         {
           status: 429,
           headers: {
@@ -157,13 +157,13 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    // Per-email cap, on top of the per-IP 5/min limit: at most 3
+    // Per-email cap, on top of the per-IP 3/min limit: at most 3
     // submissions a day from one address. Keyed on the canonical
     // address so plus-variants share one bucket.
     const emailRateLimit = await enforceRateLimit(`apply:email:${canonical}`, 3, 24 * 60 * 60 * 1000);
     if (!emailRateLimit.allowed) {
       return NextResponse.json(
-        { error: "Too many submissions. Please wait and try again." },
+        { error: "Too many submissions from this email. Please try again tomorrow." },
         {
           status: 429,
           headers: {
@@ -353,6 +353,10 @@ export async function POST(request: NextRequest) {
     // only — the applicant is never notified here. The in-app row is
     // created for every active owner/admin (the bell must light up);
     // email and push still follow each reviewer's own preferences.
+    // The email is deferred (deferEmail): one application must not mean
+    // one email, or a hundred applications would spam every reviewer.
+    // The hourly digest (POST /api/notifications/digest, same hourly
+    // job as the news publish) emails one summary per reviewer instead.
     // Delivery never throws and never fails the submission.
     try {
       const { data: reviewers } = await supabase
@@ -372,6 +376,7 @@ export async function POST(request: NextRequest) {
           href: "/dashboard/applications",
           tag: `application-${inserted?.id ?? reference}`,
           inAppForAllActive: true,
+          deferEmail: true,
         });
       }
     } catch (notifyError) {
