@@ -572,7 +572,7 @@ function MemberDirectoryContent() {
                        title="Save role"
                        className="inline-flex items-center justify-center gap-1.5 w-full rounded-lg bg-primary px-3 py-2 text-sm font-bold text-white transition-colors hover:brightness-110 disabled:opacity-50 sm:w-auto sm:shrink-0"
                      >
-                       <Check size={15} /> <span className="hidden sm:inline">{savingRoleId === member.id ? "Saving..." : "Save"}</span>
+                       <Check size={15} /> <span>{savingRoleId === member.id ? "Saving..." : "Save"}</span>
                      </button>
                    </div>
                    {isLastOwner && (
@@ -596,7 +596,7 @@ function MemberDirectoryContent() {
                                title="Deactivate"
                                className="inline-flex items-center gap-1.5 rounded-lg border border-warning/40 bg-warning/10 px-3 py-1.5 text-xs font-bold text-warning transition-colors hover:bg-warning/15 disabled:opacity-50"
                              >
-                               <UserX size={13} /> <span className="hidden sm:inline">Deactivate</span>
+                               <UserX size={13} /> <span>Deactivate</span>
                              </button>
                              <button
                                type="button"
@@ -606,7 +606,7 @@ function MemberDirectoryContent() {
                                title="Mark graduated"
                                className="inline-flex items-center gap-1.5 rounded-lg border border-primary/40 bg-primary/10 px-3 py-1.5 text-xs font-bold text-primary transition-colors hover:bg-primary/15 disabled:opacity-50"
                              >
-                               <GraduationCap size={13} /> <span className="hidden sm:inline">Mark graduated</span>
+                               <GraduationCap size={13} /> <span>Mark graduated</span>
                              </button>
                            </>
                          )}
@@ -619,7 +619,7 @@ function MemberDirectoryContent() {
                              title="Reactivate"
                              className="inline-flex items-center gap-1.5 rounded-lg border border-success/40 bg-success/10 px-3 py-1.5 text-xs font-bold text-success transition-colors hover:bg-success/15 disabled:opacity-50"
                            >
-                             <UserCheck size={13} /> <span className="hidden sm:inline">{savingStatusId === member.id ? "Saving..." : "Reactivate"}</span>
+                             <UserCheck size={13} /> <span>{savingStatusId === member.id ? "Saving..." : "Reactivate"}</span>
                            </button>
                          )}
                        </div>

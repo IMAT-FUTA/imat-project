@@ -641,7 +641,7 @@ function ApplicationsContent() {
               title="Review next"
             >
               <ArrowRight size={15} />
-              <span className="hidden sm:inline">Review next</span>
+              <span>Review next</span>
             </button>
           )}
           <button
@@ -776,7 +776,7 @@ function ApplicationsContent() {
                 className="btn btn-outline btn-sm"
               >
                 <ArrowRight size={15} />
-                <span className="hidden sm:inline">Next pending</span>
+                <span>Next pending</span>
               </button>
             )}
             <label className="flex items-center gap-2 text-xs font-bold text-text2 sm:ml-auto">
@@ -989,7 +989,7 @@ function ApplicationsContent() {
                             className="inline-flex items-center gap-2 rounded-lg bg-primary px-4 py-2 text-sm font-bold text-white transition-colors hover:brightness-110"
                           >
                             <Eye size={16} />
-                            <span className="hidden sm:inline">Review application</span>
+                            <span>Review application</span>
                           </button>
                         </div>
                       )}
@@ -1058,7 +1058,7 @@ function ApplicationsContent() {
                                 title="Mark under review"
                                 className="flex items-center gap-2 rounded-lg bg-primary px-4 py-2 text-sm font-bold text-white transition-colors hover:opacity-90 disabled:opacity-50"
                               >
-                                <Eye size={16} /> <span className="hidden sm:inline">Mark Under Review</span>
+                                <Eye size={16} /> <span>Mark Under Review</span>
                               </button>
                             )}
                             <button
@@ -1069,7 +1069,7 @@ function ApplicationsContent() {
                               title="Accept"
                               className="flex items-center gap-2 rounded-lg bg-success px-4 py-2 text-sm font-bold text-white transition-colors hover:opacity-90 disabled:opacity-50"
                             >
-                              <CheckCircle2 size={16} /> <span className="hidden sm:inline">Accept</span>
+                              <CheckCircle2 size={16} /> <span>Accept</span>
                             </button>
                             <button
                               type="button"
@@ -1079,7 +1079,7 @@ function ApplicationsContent() {
                               title="Waitlist"
                               className="flex items-center gap-2 rounded-lg bg-accent px-4 py-2 text-sm font-bold text-white transition-colors hover:opacity-90 disabled:opacity-50"
                             >
-                              <Clock size={16} /> <span className="hidden sm:inline">Waitlist</span>
+                              <Clock size={16} /> <span>Waitlist</span>
                             </button>
                             <button
                               type="button"
@@ -1089,7 +1089,7 @@ function ApplicationsContent() {
                               title="Reject"
                               className="flex items-center gap-2 rounded-lg bg-danger px-4 py-2 text-sm font-bold text-white transition-colors hover:opacity-90 disabled:opacity-50"
                             >
-                              <XCircle size={16} /> <span className="hidden sm:inline">Reject</span>
+                              <XCircle size={16} /> <span>Reject</span>
                             </button>
                             <button
                               type="button"

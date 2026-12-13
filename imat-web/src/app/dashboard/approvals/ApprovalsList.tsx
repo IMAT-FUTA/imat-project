@@ -487,7 +487,7 @@ export default function ApprovalsList({
                       title="Review"
                       className="inline-flex items-center gap-1.5 rounded-lg border border-danger/40 bg-danger/10 px-3 py-2 text-sm font-semibold text-danger transition-colors hover:bg-danger/20"
                     >
-                      <Eye size={15} /> <span className="hidden sm:inline">Review</span>
+                      <Eye size={15} /> <span>Review</span>
                     </button>
                   </div>
                 </div>

@@ -846,7 +846,7 @@ function VolunteerHoursContent() {
                           title="Remove verification"
                           className="inline-flex items-center gap-1 rounded-lg border border-soft px-3 py-1.5 text-xs font-semibold text-text2 hover:border-primary hover:text-primary disabled:opacity-50"
                         >
-                          <ShieldOff size={12} /> <span className="hidden sm:inline">{verifyingId === log.id ? "Working…" : "Remove verification"}</span>
+                          <ShieldOff size={12} /> <span>{verifyingId === log.id ? "Working…" : "Remove verification"}</span>
                         </button>
                       ) : (
                         <button
@@ -857,7 +857,7 @@ function VolunteerHoursContent() {
                           title="Verify"
                           className="inline-flex items-center gap-1 rounded-lg bg-primary px-3 py-1.5 text-xs font-bold text-white hover:brightness-110 disabled:opacity-50"
                         >
-                          <ShieldCheck size={12} /> <span className="hidden sm:inline">{verifyingId === log.id ? "Verifying…" : "Verify"}</span>
+                          <ShieldCheck size={12} /> <span>{verifyingId === log.id ? "Verifying…" : "Verify"}</span>
                         </button>
                       )}
                     </div>
