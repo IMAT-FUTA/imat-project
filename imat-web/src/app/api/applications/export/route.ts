@@ -36,7 +36,8 @@ function formatCgpaAbove3(value: boolean | null | undefined): string {
 // Download every application as a CSV. Owner/admin ONLY — the file holds
 // applicants' personal data in bulk. Any other signed-in member gets 403.
 // Optional date-range filter on submitted date: ?from=YYYY-MM-DD&to=YYYY-MM-DD.
-// No filter set = every application, all statuses, all time. Rows are
+// No filter set = every application, all statuses, all time — except cards
+// removed from the queue, which are never exported. Rows are
 // sorted by submitted date, newest first.
 export async function GET(request: NextRequest) {
   const searchParams = request.nextUrl.searchParams;
@@ -116,6 +117,7 @@ export async function GET(request: NextRequest) {
     .select(
       "applicant_name, email, phone, matric_no, level, department, cgpa_above_3, role_preference_1, role_preference_2, role_preference_3, motivation_statement, status, created_at, reviewed_at, review_notes"
     )
+    .is("deleted_at", null)
     .order("created_at", { ascending: false });
 
   if (from) {

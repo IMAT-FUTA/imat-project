@@ -79,6 +79,7 @@ export async function POST(request: NextRequest) {
       .from("applications")
       .select("id, applicant_name, status, role_preference_1, created_at")
       .ilike("email", escapedEmail)
+      .is("deleted_at", null)
       .order("created_at", { ascending: false })
       .limit(10);
 

@@ -83,6 +83,9 @@ type Application = {
   reviewed_by: string | null;
   cycle_id: string | null;
   created_at: string;
+  // Earlier applications for the same email, from the list API — status
+  // and date only, including cards removed from the queue.
+  history?: Array<{ status: string; submittedAt: string }>;
 };
 
 export default function ApplicationsPage() {
@@ -220,28 +223,10 @@ function ApplicationsContent() {
     });
   }, [searched, activeStatus, sortMode, activeCycle]);
 
-  // Re-application history: group every loaded application by email so
-  // each card can say whether this person applied before, and what
-  // happened to the earlier application(s). Computed from the full list,
-  // so filters and search never hide the history.
-  const historyByEmail = useMemo(() => {
-    const groups = new Map<string, Application[]>();
-    for (const app of applications) {
-      const key = app.email.toLowerCase();
-      const list = groups.get(key) ?? [];
-      list.push(app);
-      groups.set(key, list);
-    }
-    for (const list of groups.values()) {
-      list.sort((a, b) => new Date(a.created_at).getTime() - new Date(b.created_at).getTime());
-    }
-    return groups;
-  }, [applications]);
-
-  const earlierApplications = (app: Application) =>
-    (historyByEmail.get(app.email.toLowerCase()) ?? []).filter(
-      (other) => other.id !== app.id && new Date(other.created_at).getTime() < new Date(app.created_at).getTime(),
-    );
+  // Re-application history comes from the list API: each card carries
+  // its earlier applications for the same email, including cards
+  // removed from the queue — so deleting a card never erases the
+  // applicant's history. See `earlier` in the card render below.
 
   // How many filters are currently active — shown as a badge on the
   // mobile Filters button so an open filter state is never invisible.
@@ -612,7 +597,7 @@ function ApplicationsContent() {
               updateUrlFilters({ application: ownApplication.id });
               scrollToApplication(ownApplication);
             }}
-            className="btn btn-outline btn-sm mt-2"
+            className="mt-2 text-sm font-semibold text-primary hover:underline"
           >
             View your application →
           </button>
@@ -825,7 +810,7 @@ function ApplicationsContent() {
                 .filter((r): r is string => Boolean(r))
                 .map((role, i) => `${["1st", "2nd", "3rd"][i]}: ${ROLE_LABELS_WITH_OWNER[role] ?? role.replace(/_/g, " ")}`);
               const preferences = preferenceLabels.join(" · ");
-              const earlier = earlierApplications(app);
+              const earlier = app.history ?? [];
 
               return (
                 <article key={app.id} id={`application-${app.id}`} className="glass-panel rounded-xl overflow-hidden scroll-mt-24">
@@ -864,7 +849,7 @@ function ApplicationsContent() {
                           Previously applied {earlier.length === 1 ? "once" : `${earlier.length} times`} —{" "}
                           {[...earlier]
                             .reverse()
-                            .map((prev) => `${prev.status.replace(/_/g, " ")} ${formatDate(prev.created_at)}`)
+                            .map((prev) => `${prev.status.replace(/_/g, " ")} ${formatDate(prev.submittedAt)}`)
                             .join(" · ")}
                         </span>
                       )}
@@ -1180,7 +1165,7 @@ function ApplicationsContent() {
         title={confirmDelete ? `Delete ${confirmDelete.applicant_name}'s application?` : "Delete this application?"}
         description={
           confirmDelete
-            ? `This permanently removes ${confirmDelete.applicant_name}'s application (${confirmDelete.status.replace(/_/g, " ")} ${formatDate(confirmDelete.created_at)}). This cannot be undone.`
+            ? `This removes ${confirmDelete.applicant_name}'s card from the queue, but their history stays saved — if they apply again, you will still see this application (${confirmDelete.status.replace(/_/g, " ")} ${formatDate(confirmDelete.created_at)}).`
             : ""
         }
         confirmLabel="Yes, delete application"

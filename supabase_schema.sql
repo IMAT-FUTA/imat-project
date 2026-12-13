@@ -210,7 +210,11 @@ CREATE TABLE IF NOT EXISTS applications (
   reviewed_by UUID REFERENCES users(id),
   review_notes TEXT,
   reviewed_at TIMESTAMPTZ,
-  created_at TIMESTAMPTZ DEFAULT now()
+  created_at TIMESTAMPTZ DEFAULT now(),
+  -- Soft delete (20261213): a card removed from the review queue is
+  -- hidden, not erased — the row stays so a re-application still shows
+  -- the earlier application and its outcome in the history badge.
+  deleted_at TIMESTAMPTZ
 );
 
 

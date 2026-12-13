@@ -33,6 +33,7 @@ export async function GET() {
   const { data, error } = await admin
     .from("applications")
     .select("*")
+    .is("deleted_at", null)
     .order("created_at", { ascending: false });
 
   if (error) {
@@ -43,13 +44,49 @@ export async function GET() {
     );
   }
 
+  // Re-application history: every row for an email — including cards
+  // removed from the queue — so a later application still shows what
+  // happened to the earlier ones. Only id, status and date travel here,
+  // no personal data, so it is safe for every signed-in member. A
+  // failed history read must not fail the list: it falls back to empty.
+  const { data: historyRows, error: historyError } = await admin
+    .from("applications")
+    .select("id, email, status, created_at")
+    .order("created_at", { ascending: true });
+
+  if (historyError) {
+    console.error("List applications history error.");
+  }
+
+  const historyByEmail = new Map<
+    string,
+    Array<{ id: string; status: string; created_at: string }>
+  >();
+  for (const row of historyRows ?? []) {
+    const key = String(row.email).toLowerCase();
+    const list = historyByEmail.get(key) ?? [];
+    list.push({ id: row.id, status: row.status, created_at: row.created_at });
+    historyByEmail.set(key, list);
+  }
+
+  const earlierHistory = (app: { id: string; email: string; created_at: string }) =>
+    (historyByEmail.get(String(app.email).toLowerCase()) ?? [])
+      .filter(
+        (other) =>
+          other.id !== app.id &&
+          new Date(other.created_at).getTime() < new Date(app.created_at).getTime()
+      )
+      .map((other) => ({ status: other.status, submittedAt: other.created_at }));
+
   // The exact CGPA is never collected (the form asks Yes/No only), so
   // strip the legacy numeric column from every row — reviewers included.
+  // deleted_at is stripped too: every listed row has it null.
   const applications = (data ?? []).map((row) => {
-    const { cgpa: _cgpa, ...withoutCgpa } = row;
-    if (isReviewer) return withoutCgpa;
+    const { cgpa: _cgpa, deleted_at: _deletedAt, ...withoutCgpa } = row;
+    const history = earlierHistory(row);
+    if (isReviewer) return { ...withoutCgpa, history };
     const { phone: _phone, referee_name: _refereeName, referee_email: _refereeEmail, ...rest } = withoutCgpa;
-    return rest;
+    return { ...rest, history };
   });
 
   // Prior membership, per applicant email: the review page's history

@@ -5,13 +5,16 @@ import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 import { canReviewApplications } from "@/lib/access";
 import { enforceRateLimit } from "@/lib/serverRateLimit";
 
-// Delete an application (hard delete). Owner/admin only, any status —
-// including still-pending test or duplicate applications, so the queue
-// can be kept clean. There is no RLS DELETE policy on applications, so
-// the delete runs through the service-role admin client, exactly like
-// the accept/reject routes. Deleting an application row never touches
-// the users table: an accepted applicant who already became a member
-// stays a member.
+// Delete an application card from the review queue (soft delete).
+// Owner/admin only, any status — including still-pending test or
+// duplicate applications, so the queue can be kept clean. The row is
+// NOT removed: deleted_at is stamped and the card is hidden from the
+// list, but the applicant's history stays in the table, so a later
+// re-application still shows this application and its outcome. There
+// is no RLS DELETE policy on applications, so the update runs through
+// the service-role admin client, exactly like the accept/reject routes.
+// Removing a card never touches the users table: an accepted applicant
+// who already became a member stays a member.
 const paramsSchema = z.object({
   id: z.string().uuid(),
 });
@@ -75,16 +78,20 @@ export async function DELETE(
       .from("applications")
       .select("id")
       .eq("id", applicationId)
+      .is("deleted_at", null)
       .maybeSingle();
 
     if (applicationError || !application) {
       return NextResponse.json({ error: "Application not found." }, { status: 404 });
     }
 
+    // Soft delete: stamp deleted_at. The row stays so the applicant's
+    // history survives a cleared queue.
     const { error: deleteError } = await admin
       .from("applications")
-      .delete()
-      .eq("id", applicationId);
+      .update({ deleted_at: new Date().toISOString() })
+      .eq("id", applicationId)
+      .is("deleted_at", null);
 
     if (deleteError) {
       console.error("Delete application failed.");
