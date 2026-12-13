@@ -421,13 +421,12 @@ export default function ApplyPage() {
    }
 
    return (
-     <div className="mx-auto min-h-screen max-w-4xl px-4 py-10 sm:px-6 sm:py-14">
-       <Breadcrumbs className="mb-8" />
+     <div className="mx-auto min-h-screen max-w-4xl px-4 py-6 sm:px-6 sm:py-10">
+       <Breadcrumbs className="mb-5" />
 
-      <div className="text-center mb-12">
-        <h1 className="text-3xl md:text-5xl font-black tracking-tight text-textDefault mb-4 uppercase">Membership Registration</h1>
-        <p className="text-lg sm:text-xl text-primary font-bold mb-2">Infrastructure Maintenance Awareness Team (IMAT-FUTA)</p>
-        <p className="text-text3 italic">&quot;Building a Culture of Care for Campus Infrastructure&quot;</p>
+      <div className="text-center mb-5">
+        <h1 className="text-3xl md:text-5xl font-black tracking-tight text-textDefault mb-1 uppercase">Membership Registration</h1>
+        <p className="text-lg sm:text-xl text-primary font-bold">Infrastructure Maintenance Awareness Team (IMAT-FUTA)</p>
       </div>
 
       <ApplicationStatusLookup />
@@ -464,7 +463,7 @@ export default function ApplyPage() {
 
       {/* Section progress + draft-saved time, so a six-section form never
           feels like a tunnel with no sense of position. */}
-      <div className="mb-8">
+      <div className="mb-5">
         <div className="flex items-baseline justify-between gap-3 text-xs font-semibold text-text3">
           <span>
             Section {currentSection} of 6
@@ -483,8 +482,8 @@ export default function ApplyPage() {
         </div>
       </div>
 
-      <div className="mb-8 rounded border-l-4 border-warning bg-warningDim p-4 text-sm text-textDefault">
-        <strong>INSTRUCTIONS:</strong> Please fill out this form completely. All fields marked with <span className="text-danger">*</span> are mandatory.
+      <div className="mb-6 rounded border-l-4 border-warning bg-warningDim px-4 py-2.5 text-sm text-textDefault">
+        All fields marked with <span className="text-danger">*</span> are mandatory.
       </div>
 
       <form

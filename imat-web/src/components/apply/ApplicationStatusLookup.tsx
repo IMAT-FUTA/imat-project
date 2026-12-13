@@ -106,18 +106,16 @@ export default function ApplicationStatusLookup({ initialReference = "" }: { ini
 
   return (
     <>
-      <div className="mb-8 text-center">
-        <p className="text-sm text-text3">
-          Already applied?{" "}
-          <button
-            type="button"
-            onClick={() => setOpen(true)}
-            className="inline-flex items-center gap-1.5 font-bold text-primary underline-offset-2 transition-colors hover:underline"
-          >
-            <Search size={14} aria-hidden />
-            Check your application status
-          </button>
-        </p>
+      <div className="mb-5 text-center">
+        <p className="mb-2 text-sm text-text3">Already applied?</p>
+        <button
+          type="button"
+          onClick={() => setOpen(true)}
+          className="inline-flex w-full items-center justify-center gap-2 rounded-lg bg-primary px-5 py-3 font-bold text-white transition-colors hover:brightness-110 sm:w-auto"
+        >
+          <Search size={16} aria-hidden />
+          Check your application status
+        </button>
       </div>
 
       {open && (
