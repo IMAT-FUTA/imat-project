@@ -36,6 +36,7 @@ const bodySchema = z.object({
         "field_officer",
       ])
     )
+    .min(1)
     .max(10),
   skills: z.array(z.string()).max(20),
   otherSkills: z.string().max(300).optional().default(""),

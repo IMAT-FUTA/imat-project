@@ -333,6 +333,15 @@ export default function ApplyPage() {
       honeypot: sanitizePlainText(getVal("website"), 120),
     };
 
+    // Positions are required — at least one, with Member as the plain
+    // "just want to join" choice. This also covers a restored draft
+    // saved before the requirement existed.
+    if (dataPayload.positions.length === 0) {
+      toast.error("Pick at least one position — choose Member if you just want to join as a member.");
+      setIsSubmitting(false);
+      return;
+    }
+
     try {
       const response = await fetch("/api/apply", {
         method: "POST",
@@ -625,7 +634,7 @@ export default function ApplyPage() {
         {/* SECTION C */}
         <section data-section="3">
           <h2 className="rounded-lg border border-primary/25 bg-primary/10 px-4 py-2.5 text-base font-black uppercase tracking-wide text-primary mb-6">Section C: Areas of Interest & Skills</h2>
-          <p className="text-sm text-text3 -mt-3 mb-6">Optional — pick the groups, positions and skills that fit you. You can leave any of these blank.</p>
+          <p className="text-sm text-text3 -mt-3 mb-6">Working groups and skills are optional — pick what fits you. Positions are required: pick at least one; choose Member if you just want to join as a member.</p>
           <div className="space-y-8">
             <div>
               <label className="block font-bold text-primary mb-4 text-lg">Working Group(s) of Interest (pick up to 2)</label>
@@ -646,7 +655,7 @@ export default function ApplyPage() {
             </div>
 
             <div>
-              <label className="block font-bold text-primary mb-4 text-lg">Position(s) of Interest (check all that apply)</label>
+              <label className="block font-bold text-primary mb-4 text-lg">Position(s) of Interest (check all that apply) <span className="text-danger">*</span></label>
               {selectedWorkingGroups.length === 0 ? (
                 <p className="text-xs text-text3 -mt-2 mb-3">Pick a working group above to see its positions. The roles below are open to everyone.</p>
               ) : (
