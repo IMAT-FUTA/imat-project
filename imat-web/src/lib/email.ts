@@ -250,16 +250,23 @@ ${buttonHtml("View your report", opts.url)}
   return { subject, html, text };
 }
 
-export function applicationReceivedEmail(name: string): EmailTemplate {
+export function applicationReceivedEmail(name: string, reference = ""): EmailTemplate {
   const subject = "IMAT application received";
+  const referenceHtml = reference
+    ? `<p>Your reference number is <strong>${escapeHtml(reference)}</strong> — keep it safe. You will need it to check your application status.</p>`
+    : "";
+  const referenceText = reference
+    ? `\n\nYour reference number is ${reference} — keep it safe. You will need it to check your application status.`
+    : "";
   const html = wrapEmail(
     "Application received",
     `<p>Hi ${escapeHtml(name)},</p>
 <p>Thank you for applying to join IMAT (Infrastructure Maintenance Awareness Team), FUTA.</p>
+${referenceHtml}
 <p>We have received your application and it is now under review. We will contact you at this email address once a decision has been made.</p>
 <p>Best regards,<br />IMAT Team</p>`
   );
-  const text = `Hi ${name},\n\nThank you for applying to join IMAT (Infrastructure Maintenance Awareness Team), FUTA.\n\nWe have received your application and it is now under review. We will contact you at this email address once a decision has been made.\n\nBest regards,\nIMAT Team`;
+  const text = `Hi ${name},\n\nThank you for applying to join IMAT (Infrastructure Maintenance Awareness Team), FUTA.${referenceText}\n\nWe have received your application and it is now under review. We will contact you at this email address once a decision has been made.\n\nBest regards,\nIMAT Team`;
   return { subject, html, text };
 }
 

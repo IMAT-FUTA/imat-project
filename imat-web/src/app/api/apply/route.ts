@@ -250,17 +250,19 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: "Failed to save application." }, { status: 500 });
     }
 
+    // Short reference for the applicant to quote if they ever ask about
+    // their application (first 8 chars of the row id). Computed before the
+    // confirmation email so the email can carry it too.
+    const reference = inserted?.id ? `IMAT-${String(inserted.id).slice(0, 8).toUpperCase()}` : "";
+
     // Notify the applicant that their application was received. A failed
     // email must not fail the application itself.
     try {
-      await sendEmail({ to: parsed.data.email, type: "application_received", ...applicationReceivedEmail(parsed.data.fullName) });
+      await sendEmail({ to: parsed.data.email, type: "application_received", ...applicationReceivedEmail(parsed.data.fullName, reference) });
     } catch (emailError) {
       console.error("Application-received email failed.", emailError);
     }
 
-    // Short reference for the applicant to quote if they ever ask about
-    // their application (first 8 chars of the row id).
-    const reference = inserted?.id ? `IMAT-${String(inserted.id).slice(0, 8).toUpperCase()}` : "";
     return NextResponse.json({ ok: true, reference }, { status: 201 });
   } catch {
     console.error("Apply API error.");

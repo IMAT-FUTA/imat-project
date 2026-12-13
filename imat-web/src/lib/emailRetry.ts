@@ -74,13 +74,14 @@ async function rebuildTemplate(log: FailedLogRow): Promise<EmailTemplate | null>
     case "application_received": {
       const { data } = await admin
         .from("applications")
-        .select("applicant_name")
+        .select("id, applicant_name")
         .eq("email", log.recipient)
         .order("created_at", { ascending: false })
         .limit(1)
         .maybeSingle();
       if (!data?.applicant_name) return null;
-      return applicationReceivedEmail(data.applicant_name);
+      const reference = data.id ? `IMAT-${String(data.id).slice(0, 8).toUpperCase()}` : "";
+      return applicationReceivedEmail(data.applicant_name, reference);
     }
 
     case "contact_received": {
