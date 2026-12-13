@@ -538,14 +538,14 @@ function DashboardEvidenceContent() {
   const categoryOptions = ["Drainage", "Roads", "Walkways", "Structures", "Other"];
 
    return (
-     <div className="mx-auto max-w-6xl space-y-8 px-4 pb-16 pt-6 animate-in fade-in duration-500 sm:px-6">
-       <Breadcrumbs className="mb-8" />
-       <div className="glass-panel space-y-3 rounded-xl p-6 md:p-8">
+     <div className="mx-auto max-w-6xl space-y-4 px-4 pb-16 pt-4 animate-in fade-in duration-500 sm:px-6 sm:pt-6 sm:space-y-8">
+       <Breadcrumbs className="mb-3 sm:mb-8" />
+       <div className="glass-panel space-y-3 rounded-xl p-4 sm:p-6 md:p-8">
         <div className="inline-flex items-center gap-2 rounded-full border border-primary/20 bg-primary/10 px-3 py-1 text-xs font-mono uppercase tracking-wider text-primary">
           <Edit3 size={14} /> Evidence Gallery Manager
         </div>
         <h1 className="text-2xl md:text-3xl font-bold text-textDefault">Edit the before-and-after gallery</h1>
-        <p className="text-text2 max-w-3xl">
+        <p className="hidden text-text2 max-w-3xl sm:block">
           {isEditor || isApprover
             ? "Admin and documentation officers can update titles, descriptions, categories, images, and ordering. The public gallery will reflect these changes immediately."
             : "Submit before-and-after evidence for the public board. Your item only appears publicly once an owner or admin approves it."}
@@ -572,9 +572,11 @@ function DashboardEvidenceContent() {
             type="button"
             onClick={() => setShowAddForm((v) => !v)}
             aria-expanded={showAddForm}
+            aria-label={showAddForm ? "Hide add item form" : "Add an item"}
+            title={showAddForm ? "Hide form" : "Add an item"}
             className="inline-flex items-center gap-2 rounded-lg border border-primary/40 bg-primary/10 px-4 py-2 text-sm font-semibold text-primary hover:bg-primary/20 transition-colors"
           >
-            <Plus size={16} /> {showAddForm ? "Hide form" : "Add an item"}
+            <Plus size={16} /> <span className="hidden sm:inline">{showAddForm ? "Hide form" : "Add an item"}</span>
           </button>
         </div>
         {showAddForm && (
@@ -1034,18 +1036,22 @@ function DashboardEvidenceContent() {
                         type="button"
                         onClick={() => void saveItem(item)}
                         disabled={saving === item.id}
+                        aria-label="Save changes"
+                        title="Save changes"
                         className="inline-flex items-center gap-2 rounded-lg border border-primary/40 bg-primary/10 px-4 py-2 text-sm font-semibold text-primary hover:bg-primary/20 transition-colors disabled:opacity-50"
                       >
-                        <Check size={16} /> Save changes
+                        <Check size={16} /> <span className="hidden sm:inline">Save changes</span>
                       </button>
                       {canDeleteItem(item) && (
                         <button
                           type="button"
                           onClick={() => void deleteItem(item.id)}
                           disabled={saving === item.id}
+                          aria-label="Delete evidence item"
+                          title="Delete"
                           className="inline-flex items-center gap-2 rounded-lg border border-danger/40 bg-danger/10 px-4 py-2 text-sm font-semibold text-danger hover:bg-danger/20 transition-colors disabled:opacity-50"
                         >
-                          <Trash2 size={16} /> Delete
+                          <Trash2 size={16} /> <span className="hidden sm:inline">Delete</span>
                         </button>
                       )}
                     </div>
@@ -1087,9 +1093,11 @@ function DashboardEvidenceContent() {
                       type="button"
                       onClick={() => void deleteItem(item.id)}
                       disabled={saving === item.id}
+                      aria-label="Delete evidence item"
+                      title="Delete"
                       className="inline-flex items-center gap-2 rounded-lg border border-danger/40 bg-danger/10 px-4 py-2 text-sm font-semibold text-danger hover:bg-danger/20 transition-colors disabled:opacity-50"
                     >
-                      <Trash2 size={16} /> Delete
+                      <Trash2 size={16} /> <span className="hidden sm:inline">Delete</span>
                     </button>
                   )}
                 </div>

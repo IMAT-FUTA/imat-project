@@ -3,7 +3,7 @@
 import { Suspense, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { createSupabaseClient } from "@/lib/supabase/client";
-import { Mail, GraduationCap, Copy, CalendarDays, Phone } from "lucide-react";
+import { Mail, GraduationCap, Copy, CalendarDays, Phone, Check, User, UserCheck, UserX } from "lucide-react";
 import Image from "next/image";
 import optimizeCloudinaryUrl from "@/lib/cloudinary";
 import { Breadcrumbs } from "@/components/layout/Breadcrumbs";
@@ -13,6 +13,7 @@ import { toRoleLabel, canAssignRole, ROLE_PRIORITY, sortByRoleHierarchy } from "
 import ConfirmDialog from "@/components/ui/ConfirmDialog";
 import RoleBadge from "@/components/RoleBadge";
 import FilterChips from "@/components/list/FilterChips";
+import MobileFilterPanel from "@/components/ui/MobileFilterPanel";
 import { useListUrlState } from "@/lib/useListUrlState";
 import { DashboardListSkeleton } from "@/components/ui/skeleton";
 
@@ -311,13 +312,13 @@ function MemberDirectoryContent() {
   };
 
   return (
-     <div className="mx-auto max-w-6xl animate-in fade-in duration-500 px-4 py-6 sm:px-6">
+     <div className="mx-auto max-w-6xl animate-in fade-in duration-500 px-4 py-4 sm:px-6 sm:py-6">
 
-       <Breadcrumbs className="mb-8" />
+       <Breadcrumbs className="mb-3 sm:mb-8" />
 
-       <div className="mb-8">
+       <div className="mb-3 sm:mb-8">
         <h1 className="text-2xl md:text-3xl font-bold text-textDefault mb-2">Member Directory</h1>
-        <p className="text-text2">Connect with active IMAT personnel and officers.</p>
+        <p className="hidden text-text2 sm:block">Connect with active IMAT personnel and officers.</p>
         <p className="mt-1 text-sm text-text3">
           {loading ? "Loading…" : search || activeStatus !== "all" ? `${filteredMembers.length} of ${members.length} members` : `${members.length} member${members.length === 1 ? "" : "s"}`}
         </p>
@@ -356,6 +357,18 @@ function MemberDirectoryContent() {
         </div>
       )}
 
+      <MobileFilterPanel
+        badge={
+          (activeStatus !== "all" ? 1 : 0) +
+          (search.trim() ? 1 : 0) +
+          (activeZone !== "all" ? 1 : 0)
+        }
+        summary={
+          <span className="text-xs font-normal text-text3">
+            {loading ? "Loading…" : `${filteredMembers.length} of ${members.length}`}
+          </span>
+        }
+      >
       {canManageRoles && (
         <div className="mb-4">
           <FilterChips
@@ -373,7 +386,7 @@ function MemberDirectoryContent() {
         </div>
       )}
 
-      <div className="mb-8">
+      <div className="mb-4 sm:mb-8">
          <GooeyInput
            placeholder="Search by name, email, or role..."
            value={search}
@@ -385,9 +398,11 @@ function MemberDirectoryContent() {
              <button
                type="button"
                onClick={() => updateUrlFilters({ q: myCard.full_name, status: "all", zone: "all" })}
-               className="rounded-lg border border-soft bg-bg px-3 py-1.5 text-xs font-semibold text-textDefault transition-colors hover:border-primary hover:text-primary"
+               aria-label="Show my card"
+               title="Show my card"
+               className="inline-flex items-center gap-1.5 rounded-lg border border-soft bg-bg px-3 py-1.5 text-xs font-semibold text-textDefault transition-colors hover:border-primary hover:text-primary"
              >
-               Show my card
+               <User size={13} /> <span className="hidden sm:inline">Show my card</span>
              </button>
            )}
            {activeZone !== "all" && (
@@ -400,6 +415,7 @@ function MemberDirectoryContent() {
            )}
          </div>
       </div>
+      </MobileFilterPanel>
 
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
         {loading ? (
@@ -552,9 +568,11 @@ function MemberDirectoryContent() {
                        type="button"
                        disabled={!roleChanged || isLastOwner || savingRoleId === member.id}
                        onClick={() => requestRoleSave(member)}
-                       className="w-full rounded-lg bg-primary px-3 py-2 text-sm font-bold text-white transition-colors hover:brightness-110 disabled:opacity-50 sm:w-auto sm:shrink-0"
+                       aria-label="Save role"
+                       title="Save role"
+                       className="inline-flex items-center justify-center gap-1.5 w-full rounded-lg bg-primary px-3 py-2 text-sm font-bold text-white transition-colors hover:brightness-110 disabled:opacity-50 sm:w-auto sm:shrink-0"
                      >
-                       {savingRoleId === member.id ? "Saving..." : "Save"}
+                       <Check size={15} /> <span className="hidden sm:inline">{savingRoleId === member.id ? "Saving..." : "Save"}</span>
                      </button>
                    </div>
                    {isLastOwner && (
@@ -574,17 +592,21 @@ function MemberDirectoryContent() {
                                type="button"
                                disabled={savingStatusId === member.id}
                                onClick={() => setConfirmStatusChange({ member, next: "inactive" })}
-                               className="rounded-lg border border-warning/40 bg-warning/10 px-3 py-1.5 text-xs font-bold text-warning transition-colors hover:bg-warning/15 disabled:opacity-50"
+                               aria-label="Deactivate member"
+                               title="Deactivate"
+                               className="inline-flex items-center gap-1.5 rounded-lg border border-warning/40 bg-warning/10 px-3 py-1.5 text-xs font-bold text-warning transition-colors hover:bg-warning/15 disabled:opacity-50"
                              >
-                               Deactivate
+                               <UserX size={13} /> <span className="hidden sm:inline">Deactivate</span>
                              </button>
                              <button
                                type="button"
                                disabled={savingStatusId === member.id}
                                onClick={() => setConfirmStatusChange({ member, next: "graduated" })}
-                               className="rounded-lg border border-primary/40 bg-primary/10 px-3 py-1.5 text-xs font-bold text-primary transition-colors hover:bg-primary/15 disabled:opacity-50"
+                               aria-label="Mark member graduated"
+                               title="Mark graduated"
+                               className="inline-flex items-center gap-1.5 rounded-lg border border-primary/40 bg-primary/10 px-3 py-1.5 text-xs font-bold text-primary transition-colors hover:bg-primary/15 disabled:opacity-50"
                              >
-                               Mark graduated
+                               <GraduationCap size={13} /> <span className="hidden sm:inline">Mark graduated</span>
                              </button>
                            </>
                          )}
@@ -593,9 +615,11 @@ function MemberDirectoryContent() {
                              type="button"
                              disabled={savingStatusId === member.id}
                              onClick={() => setConfirmStatusChange({ member, next: "active" })}
-                             className="rounded-lg border border-success/40 bg-success/10 px-3 py-1.5 text-xs font-bold text-success transition-colors hover:bg-success/15 disabled:opacity-50"
+                             aria-label="Reactivate member"
+                             title="Reactivate"
+                             className="inline-flex items-center gap-1.5 rounded-lg border border-success/40 bg-success/10 px-3 py-1.5 text-xs font-bold text-success transition-colors hover:bg-success/15 disabled:opacity-50"
                            >
-                             {savingStatusId === member.id ? "Saving..." : "Reactivate"}
+                             <UserCheck size={13} /> <span className="hidden sm:inline">{savingStatusId === member.id ? "Saving..." : "Reactivate"}</span>
                            </button>
                          )}
                        </div>

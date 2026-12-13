@@ -76,12 +76,12 @@ export default async function DashboardEmailLogsPage() {
   }
 
   return (
-    <div className="mx-auto max-w-6xl animate-in fade-in duration-500 px-4 pb-16 pt-6 sm:px-6">
-      <Breadcrumbs className="mb-8" />
+    <div className="mx-auto max-w-6xl animate-in fade-in duration-500 px-4 pb-16 pt-4 sm:px-6 sm:pt-6">
+      <Breadcrumbs className="mb-3 sm:mb-8" />
 
-      <div className="mb-6">
+      <div className="mb-3 sm:mb-6">
         <h1 className="text-2xl md:text-3xl font-bold text-textDefault mb-2">Mail log</h1>
-        <p className="text-text2 max-w-2xl">
+        <p className="hidden text-text2 max-w-2xl sm:block">
           Every email the site has sent via Resend, newest first.
         </p>
       </div>

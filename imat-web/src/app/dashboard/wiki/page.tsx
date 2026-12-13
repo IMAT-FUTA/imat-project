@@ -1,11 +1,12 @@
 import Link from "next/link";
-import { BookOpen, Clock3, Search } from "lucide-react";
+import { BookOpen, Clock3, Plus, Search } from "lucide-react";
 import { createSupabaseClient } from "@/lib/supabase/server";
 import { formatDistanceToNow } from "date-fns";
 import { Breadcrumbs } from "@/components/layout/Breadcrumbs";
 import { canApproveContent, isMemberAuthor } from "@/lib/access";
 import { markdownToPlainText } from "@/lib/markdown";
 import EmptyState from "@/components/ui/EmptyState";
+import MobileFilterPanel from "@/components/ui/MobileFilterPanel";
 import WikiNewBadge from "@/components/lastVisit/WikiNewBadge";
 import ReturnedBadge from "@/components/lastVisit/ReturnedBadge";
 
@@ -107,15 +108,15 @@ export default async function WikiIndexPage({
   const hasFilters = Boolean(q || category || mineOnly || selectedStatus !== "all" || selectedSort !== "updated");
 
   return (
-    <div className="mx-auto max-w-6xl animate-in fade-in duration-500 px-4 py-6 sm:px-6">
-      <Breadcrumbs className="mb-8" />
+    <div className="mx-auto max-w-6xl animate-in fade-in duration-500 px-4 py-4 sm:px-6 sm:py-6">
+      <Breadcrumbs className="mb-3 sm:mb-8" />
 
-      <div className="mb-8 flex flex-col gap-3">
+      <div className="mb-3 sm:mb-8 flex flex-col gap-3">
         <div className="inline-flex items-center gap-2 text-primary font-mono text-sm uppercase tracking-wider bg-primary/10 px-3 py-1 rounded-full border border-primary/20 w-fit">
           <BookOpen size={16} /> Knowledge Base
         </div>
         <h1 className="text-2xl md:text-3xl font-bold text-textDefault">Operational wiki and internal guides</h1>
-        <p className="text-text2 max-w-2xl">Reference notes, procedures, and internal knowledge pages for IMAT members.</p>
+        <p className="hidden text-text2 max-w-2xl sm:block">Reference notes, procedures, and internal knowledge pages for IMAT members.</p>
         <p className="text-sm text-text3">
           {pages.length} of {allPages.length} page{allPages.length === 1 ? "" : "s"}
         </p>
@@ -131,8 +132,8 @@ export default async function WikiIndexPage({
         )}
         {canWrite && (
           <div>
-            <Link href="/dashboard/wiki/new" className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-primary hover:brightness-110 text-white font-semibold text-sm transition-colors">
-              Create Page
+            <Link href="/dashboard/wiki/new" aria-label="Create page" title="Create page" className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-primary hover:brightness-110 text-white font-semibold text-sm transition-colors">
+              <Plus size={16} /> <span className="hidden sm:inline">Create Page</span>
             </Link>
           </div>
         )}
@@ -148,7 +149,21 @@ export default async function WikiIndexPage({
           My pages
         </Link>
       </div>
-      <form method="get" className="mb-6 flex flex-col gap-3 sm:flex-row sm:items-center">
+      <MobileFilterPanel
+        badge={
+          (q.trim() ? 1 : 0) +
+          (category ? 1 : 0) +
+          (mineOnly ? 1 : 0) +
+          (selectedStatus !== "all" ? 1 : 0) +
+          (selectedSort !== "updated" ? 1 : 0)
+        }
+        summary={
+          <span className="text-xs font-normal text-text3">
+            {pages.length} of {allPages.length}
+          </span>
+        }
+      >
+      <form method="get" className="mb-4 sm:mb-6 flex flex-col gap-3 sm:flex-row sm:items-center">
         {mineOnly && <input type="hidden" name="mine" value="1" />}
         <div className="relative flex-1">
           <Search size={16} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-text3" />
@@ -192,8 +207,8 @@ export default async function WikiIndexPage({
           <option value="updated">Recently updated</option>
           <option value="title">Title A–Z</option>
         </select>
-        <button type="submit" className="rounded-lg bg-primary px-4 py-2.5 text-sm font-semibold text-white hover:brightness-110 transition-colors">
-          Search
+        <button type="submit" aria-label="Search" title="Search" className="inline-flex items-center justify-center gap-2 rounded-lg bg-primary px-4 py-2.5 text-sm font-semibold text-white hover:brightness-110 transition-colors">
+          <Search size={16} /> <span className="hidden sm:inline">Search</span>
         </button>
         {hasFilters && (
           <Link href={withParams({ q: undefined, category: undefined })} className="text-center text-sm font-semibold text-primary hover:underline">
@@ -201,6 +216,7 @@ export default async function WikiIndexPage({
           </Link>
         )}
       </form>
+      </MobileFilterPanel>
 
       {error ? (
         <EmptyState

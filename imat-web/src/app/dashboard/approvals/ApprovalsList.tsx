@@ -7,12 +7,16 @@ import {
   BookOpen,
   CheckCircle2,
   ChevronDown,
+  ChevronsDownUp,
+  ChevronsUpDown,
+  Eye,
   FileText,
   Megaphone,
   Search,
 } from "lucide-react";
 import { formatDistanceToNow } from "date-fns";
 import FilterChips from "@/components/list/FilterChips";
+import MobileFilterPanel from "@/components/ui/MobileFilterPanel";
 import ArticleBody from "@/components/news/ArticleBody";
 import { parseVideoUrl } from "@/lib/video";
 import optimizeCloudinaryUrl from "@/lib/cloudinary";
@@ -322,6 +326,17 @@ export default function ApprovalsList({
 
   return (
     <div>
+      <MobileFilterPanel
+        badge={
+          (activeType !== "all" ? 1 : 0) +
+          (query.trim() ? 1 : 0)
+        }
+        summary={
+          <span className="text-xs font-normal text-text3">
+            {filtered.length} of {items.length} waiting
+          </span>
+        }
+      >
       {/* Type chips — counts reflect the current search. */}
       <FilterChips
         chips={TYPE_FILTERS.map((filter) => ({
@@ -361,9 +376,11 @@ export default function ApprovalsList({
             <button
               type="button"
               onClick={expandAll}
-              className="font-semibold text-accent transition-colors hover:text-accent2"
+              aria-label="Expand all"
+              title="Expand all"
+              className="inline-flex items-center gap-1 font-semibold text-accent transition-colors hover:text-accent2"
             >
-              Expand all
+              <ChevronsUpDown size={15} /> <span className="hidden sm:inline">Expand all</span>
             </button>
             <span className="text-text3" aria-hidden>
               ·
@@ -371,13 +388,16 @@ export default function ApprovalsList({
             <button
               type="button"
               onClick={collapseAll}
-              className="font-semibold text-accent transition-colors hover:text-accent2"
+              aria-label="Collapse all"
+              title="Collapse all"
+              className="inline-flex items-center gap-1 font-semibold text-accent transition-colors hover:text-accent2"
             >
-              Collapse all
+              <ChevronsDownUp size={15} /> <span className="hidden sm:inline">Collapse all</span>
             </button>
           </div>
         )}
       </div>
+      </MobileFilterPanel>
 
       {items.length === 0 ? (
         <div className="empty-state mt-6">
@@ -463,9 +483,11 @@ export default function ApprovalsList({
                       onClick={() => {
                         setExpandedKeys((prev) => new Set(prev).add(key));
                       }}
-                      className="rounded-lg border border-danger/40 bg-danger/10 px-3 py-2 text-sm font-semibold text-danger transition-colors hover:bg-danger/20"
+                      aria-label="Review this item"
+                      title="Review"
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-danger/40 bg-danger/10 px-3 py-2 text-sm font-semibold text-danger transition-colors hover:bg-danger/20"
                     >
-                      Review
+                      <Eye size={15} /> <span className="hidden sm:inline">Review</span>
                     </button>
                   </div>
                 </div>

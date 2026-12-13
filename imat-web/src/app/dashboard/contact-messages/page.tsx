@@ -73,15 +73,15 @@ export default async function DashboardContactMessagesPage() {
   const unreadCount = messages.filter((message) => !message.is_read).length;
 
   return (
-    <div className="mx-auto max-w-6xl animate-in fade-in duration-500 px-4 pb-16 pt-6 sm:px-6">
-      <Breadcrumbs className="mb-8" />
+    <div className="mx-auto max-w-6xl animate-in fade-in duration-500 px-4 pb-16 pt-4 sm:px-6 sm:pt-6">
+      <Breadcrumbs className="mb-3 sm:mb-8" />
 
-      <div className="mb-8">
+      <div className="mb-3 sm:mb-8">
         <div className="inline-flex items-center gap-2 rounded-full border border-primary/20 bg-primary/10 px-3 py-1 text-xs font-mono uppercase tracking-wider text-primary mb-4">
           <Mail size={14} /> Contact Inbox
         </div>
         <h1 className="text-2xl md:text-3xl font-bold text-textDefault mb-2">Contact messages</h1>
-        <p className="text-text2 max-w-2xl">
+        <p className="hidden text-text2 max-w-2xl sm:block">
           Messages sent through the public contact form.{" "}
           {messages.length > 0
             ? `${messages.length} message${messages.length === 1 ? "" : "s"} received${unreadCount > 0 ? `, ${unreadCount} unread` : ", all read"}.`

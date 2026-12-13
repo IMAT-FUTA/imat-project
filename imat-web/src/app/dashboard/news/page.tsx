@@ -307,16 +307,16 @@ export default async function DashboardNewsPage({
   const pendingCount = allAnnouncements.filter((item) => item.status === "pending_approval").length;
 
    return (
-     <div className="mx-auto max-w-6xl animate-in fade-in duration-500 px-4 pb-16 pt-6 sm:px-6">
-       <Breadcrumbs className="mb-8" />
-       <div className="mb-8">
+     <div className="mx-auto max-w-6xl animate-in fade-in duration-500 px-4 pb-16 pt-4 sm:px-6 sm:pt-6">
+       <Breadcrumbs className="mb-3 sm:mb-8" />
+       <div className="mb-3 sm:mb-8">
         <div className="flex flex-wrap items-start justify-between gap-4">
           <div>
             <div className="inline-flex items-center gap-2 rounded-full border border-primary/20 bg-primary/10 px-3 py-1 text-xs font-mono uppercase tracking-wider text-primary mb-4">
               <Megaphone size={14} /> Newsroom Manager
             </div>
             <h1 className="text-2xl md:text-3xl font-bold text-textDefault mb-2">Manage broadcasts</h1>
-            <p className="text-text2 max-w-2xl">Edit, update, or delete announcements. Updates preserve the original public link while refreshing timestamps and notifications.</p>
+            <p className="hidden text-text2 max-w-2xl sm:block">Edit, update, or delete announcements. Updates preserve the original public link while refreshing timestamps and notifications.</p>
             {isApprover && pendingCount > 0 && (
               <p className="mt-3 inline-flex items-center gap-2 rounded-full border border-warning/40 bg-warning/10 px-3 py-1 text-xs font-semibold text-warning">
                 {pendingCount} awaiting review
@@ -331,8 +331,8 @@ export default async function DashboardNewsPage({
               <p className="mt-3 text-sm text-text2">Your posts go to an owner or admin for approval before they publish. You see your own drafts and submissions, plus every published broadcast.</p>
             )}
           </div>
-          <Link href="/dashboard/campaigns/new" className="inline-flex shrink-0 items-center gap-2 rounded-lg bg-primary px-4 py-2 text-sm font-semibold text-white hover:brightness-110 transition-colors">
-            <Plus size={16} /> New Broadcast
+          <Link href="/dashboard/campaigns/new" aria-label="New broadcast" title="New broadcast" className="inline-flex shrink-0 items-center gap-2 rounded-lg bg-primary px-4 py-2 text-sm font-semibold text-white hover:brightness-110 transition-colors">
+            <Plus size={16} /> <span className="hidden sm:inline">New Broadcast</span>
           </Link>
         </div>
       </div>

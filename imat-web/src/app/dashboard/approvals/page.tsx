@@ -240,15 +240,15 @@ export default async function ApprovalsPage() {
   ].sort((a, b) => new Date(a.updatedAt).getTime() - new Date(b.updatedAt).getTime());
 
   return (
-    <div className="mx-auto max-w-6xl animate-in fade-in duration-500 px-4 pb-16 pt-6 sm:px-6">
-      <Breadcrumbs className="mb-8" />
+    <div className="mx-auto max-w-6xl animate-in fade-in duration-500 px-4 pb-16 pt-4 sm:px-6 sm:pt-6">
+      <Breadcrumbs className="mb-3 sm:mb-8" />
 
-      <div className="mb-8">
+      <div className="mb-3 sm:mb-8">
         <div className="mb-4 inline-flex items-center gap-2 rounded-full border border-warning/40 bg-warning/10 px-3 py-1 text-xs font-mono uppercase tracking-wider text-warning">
           <CheckCircle2 size={14} /> Approvals
         </div>
         <h1 className="mb-2 text-2xl font-bold text-textDefault md:text-3xl">Review queue</h1>
-        <p className="max-w-2xl text-text2">
+        <p className="hidden max-w-2xl text-text2 sm:block">
           Everything waiting for approval across broadcasts, wiki, evidence and reports, in one place.
           Open a row to read it in full before you decide — approving publishes it,
           rejecting sends it back to its author as a draft with your note.

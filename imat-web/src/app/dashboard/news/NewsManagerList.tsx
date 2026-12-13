@@ -3,12 +3,13 @@
 import { useMemo, useState } from "react";
 import Link from "next/link";
 import Image from "next/image";
-import { ArrowRight, Calendar, Check, Clock, Edit3, ImageOff, Megaphone, Play, Search, Star, X } from "lucide-react";
+import { ArrowRight, Calendar, Check, Clock, Edit3, Globe, ImageOff, Lock, Megaphone, Play, Search, Star, X } from "lucide-react";
 import { format } from "date-fns";
 import { getAnnouncementHref } from "@/lib/news";
 import optimizeCloudinaryUrl from "@/lib/cloudinary";
 import DeleteAnnouncementButton from "./DeleteAnnouncementButton";
 import FilterChips from "@/components/list/FilterChips";
+import MobileFilterPanel from "@/components/ui/MobileFilterPanel";
 import EmptyState from "@/components/ui/EmptyState";
 import ConfirmDialog from "@/components/ui/ConfirmDialog";
 import ReturnedBadge from "@/components/lastVisit/ReturnedBadge";
@@ -168,6 +169,18 @@ export default function NewsManagerList({
 
   return (
     <>
+      <MobileFilterPanel
+        badge={
+          (activeStatus !== "all" ? 1 : 0) +
+          (query.trim() ? 1 : 0) +
+          (mineOnly ? 1 : 0)
+        }
+        summary={
+          <span className="text-xs font-normal text-text3">
+            {visibleItems.length} shown
+          </span>
+        }
+      >
       <div className="mb-4 flex flex-wrap items-center gap-3">
         <FilterChips
           chips={[
@@ -204,6 +217,7 @@ export default function NewsManagerList({
           className="w-full rounded-lg border border-soft bg-bg p-3 pl-9 text-textDefault placeholder-text3 focus:border-primary focus:outline-none"
         />
       </div>
+      </MobileFilterPanel>
 
       {visibleItems.length === 0 ? (
         <EmptyState
@@ -318,8 +332,8 @@ export default function NewsManagerList({
                   <div className="flex flex-wrap gap-2">
                     <form action={approveAnnouncement}>
                       <input type="hidden" name="announcement_id" value={item.id} />
-                      <button type="submit" className="inline-flex items-center gap-2 rounded-lg bg-primary px-4 py-2 text-sm font-semibold text-white hover:brightness-110 transition-colors">
-                        <Check size={16} /> Approve & publish
+                      <button type="submit" aria-label="Approve and publish" title="Approve & publish" className="inline-flex items-center gap-2 rounded-lg bg-primary px-4 py-2 text-sm font-semibold text-white hover:brightness-110 transition-colors">
+                        <Check size={16} /> <span className="hidden sm:inline">Approve & publish</span>
                       </button>
                     </form>
                   </div>
@@ -337,8 +351,8 @@ export default function NewsManagerList({
                       placeholder="e.g. Check the graduand total — the VC briefing says 4,212."
                       className="field min-h-[56px] resize-y"
                     />
-                    <button type="submit" className="inline-flex items-center gap-2 rounded-lg border border-danger/40 bg-danger/10 px-4 py-2 text-sm font-semibold text-danger hover:bg-danger/20 transition-colors">
-                      <X size={16} /> Reject — back to draft
+                    <button type="submit" aria-label="Reject — back to draft" title="Reject — back to draft" className="inline-flex items-center gap-2 rounded-lg border border-danger/40 bg-danger/10 px-4 py-2 text-sm font-semibold text-danger hover:bg-danger/20 transition-colors">
+                      <X size={16} /> <span className="hidden sm:inline">Reject — back to draft</span>
                     </button>
                   </form>
                 </div>
@@ -357,14 +371,14 @@ export default function NewsManagerList({
                   <div className="flex flex-wrap gap-2">
                     <form action={publishScheduledAnnouncementNow}>
                       <input type="hidden" name="announcement_id" value={item.id} />
-                      <button type="submit" className="inline-flex items-center gap-2 rounded-lg bg-primary px-4 py-2 text-sm font-semibold text-white hover:brightness-110 transition-colors">
-                        <Check size={16} /> Publish now
+                      <button type="submit" aria-label="Publish now" title="Publish now" className="inline-flex items-center gap-2 rounded-lg bg-primary px-4 py-2 text-sm font-semibold text-white hover:brightness-110 transition-colors">
+                        <Check size={16} /> <span className="hidden sm:inline">Publish now</span>
                       </button>
                     </form>
                     <form action={cancelScheduledBroadcast}>
                       <input type="hidden" name="announcement_id" value={item.id} />
-                      <button type="submit" className="inline-flex items-center gap-2 rounded-lg border border-soft px-4 py-2 text-sm font-semibold text-text3 hover:border-text3 hover:text-textDefault transition-colors">
-                        <X size={16} /> Cancel schedule
+                      <button type="submit" aria-label="Cancel schedule" title="Cancel schedule" className="inline-flex items-center gap-2 rounded-lg border border-soft px-4 py-2 text-sm font-semibold text-text3 hover:border-text3 hover:text-textDefault transition-colors">
+                        <X size={16} /> <span className="hidden sm:inline">Cancel schedule</span>
                       </button>
                     </form>
                   </div>
@@ -379,6 +393,7 @@ export default function NewsManagerList({
                       <input type="hidden" name="should_pin" value={String(!item.is_pinned)} />
                       <button
                         type="submit"
+                        aria-label={item.is_pinned ? "Unpin" : "Pin to top"}
                         title={item.is_pinned ? "Remove this broadcast from the top of the newsroom" : "Pin this broadcast to the top of the newsroom"}
                         className={`inline-flex items-center rounded-lg border px-3 py-1.5 text-xs font-semibold transition-colors ${
                           item.is_pinned
@@ -386,8 +401,8 @@ export default function NewsManagerList({
                             : "border-soft text-text3 hover:border-accent/40 hover:text-accent"
                         }`}
                       >
-                        <Star size={14} className="mr-1" />
-                        {item.is_pinned ? "Unpin" : "Pin to top"}
+                        <Star size={14} className="mr-1 sm:mr-0" />
+                        <span className="hidden sm:inline">{item.is_pinned ? "Unpin" : "Pin to top"}</span>
                       </button>
                     </form>
                   )}
@@ -409,14 +424,16 @@ export default function NewsManagerList({
                         : "border-soft text-text3 hover:border-primary/40 hover:text-primary"
                     }`}
                     disabled={item.visibility === "public" && item.status !== "draft"}
+                    aria-label="Set public"
                   >
-                    Set Public
+                    <Globe size={14} /> <span className="hidden sm:inline">Set Public</span>
                   </button>
                   <form action={toggleAnnouncementVisibility}>
                     <input type="hidden" name="announcement_id" value={item.id} />
                     <input type="hidden" name="visibility" value="members_only" />
                     <button
                       type="submit"
+                      aria-label="Set internal"
                       title={item.visibility === "members_only" ? "Already members-only" : "Move this broadcast to members-only"}
                       className={`inline-flex items-center rounded-lg border px-3 py-1.5 text-xs font-semibold transition-colors ${
                         item.visibility === "members_only"
@@ -425,7 +442,7 @@ export default function NewsManagerList({
                       }`}
                       disabled={item.visibility === "members_only"}
                     >
-                      Set Internal
+                      <Lock size={14} /> <span className="hidden sm:inline">Set Internal</span>
                     </button>
                   </form>
                 </div>
@@ -433,13 +450,13 @@ export default function NewsManagerList({
 
               <div className="mt-6 flex flex-wrap gap-3">
                 {canEditItem && (
-                  <Link href={`/dashboard/news/${item.slug ?? item.id}`} className="inline-flex items-center gap-2 rounded-lg border border-soft px-4 py-2 text-sm font-semibold text-textDefault hover:border-primary hover:text-primary transition-colors">
-                    <Edit3 size={16} /> Edit
+                  <Link href={`/dashboard/news/${item.slug ?? item.id}`} aria-label="Edit broadcast" title="Edit" className="inline-flex items-center gap-2 rounded-lg border border-soft px-4 py-2 text-sm font-semibold text-textDefault hover:border-primary hover:text-primary transition-colors">
+                    <Edit3 size={16} /> <span className="hidden sm:inline">Edit</span>
                   </Link>
                 )}
                 {item.status === "published" && item.visibility === "public" && (
-                  <Link href={getAnnouncementHref(item.slug ?? item.id)} className="inline-flex items-center gap-2 rounded-lg border border-soft px-4 py-2 text-sm font-semibold text-text3 hover:border-text3 hover:text-textDefault transition-colors">
-                    View public page <ArrowRight size={16} />
+                  <Link href={getAnnouncementHref(item.slug ?? item.id)} aria-label="View public page" title="View public page" className="inline-flex items-center gap-2 rounded-lg border border-soft px-4 py-2 text-sm font-semibold text-text3 hover:border-text3 hover:text-textDefault transition-colors">
+                    <span className="hidden sm:inline">View public page</span> <ArrowRight size={16} />
                   </Link>
                 )}
                 {item.status === "published" && item.visibility === "members_only" && (

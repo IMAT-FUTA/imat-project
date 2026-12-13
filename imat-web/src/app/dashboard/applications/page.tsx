@@ -4,9 +4,10 @@ import { Suspense, useEffect, useMemo, useState } from "react";
 import { createSupabaseClient } from "@/lib/supabase/client";
 import { toast } from "react-hot-toast";
 import { Breadcrumbs } from "@/components/layout/Breadcrumbs";
-import { CheckCircle2, ChevronDown, Clock, Download, Eye, Search, Trash2, XCircle } from "lucide-react";
+import { ArrowRight, CheckCircle2, ChevronDown, ChevronsDownUp, ChevronsUpDown, Clock, Download, Eye, Link2, Search, Trash2, X, XCircle } from "lucide-react";
 import { ROLE_DESCRIPTIONS, ROLE_LABELS } from "@/lib/roleHierarchy";
 import FilterChips from "@/components/list/FilterChips";
+import MobileFilterPanel from "@/components/ui/MobileFilterPanel";
 import EmptyState from "@/components/ui/EmptyState";
 import ConfirmDialog from "@/components/ui/ConfirmDialog";
 import DraftResumeBanner from "@/components/ui/DraftResumeBanner";
@@ -238,6 +239,16 @@ function ApplicationsContent() {
     (historyByEmail.get(app.email.toLowerCase()) ?? []).filter(
       (other) => other.id !== app.id && new Date(other.created_at).getTime() < new Date(app.created_at).getTime(),
     );
+
+  // How many filters are currently active — shown as a badge on the
+  // mobile Filters button so an open filter state is never invisible.
+  const activeFilterCount =
+    (activeStatus !== "all" ? 1 : 0) +
+    (query.trim() ? 1 : 0) +
+    (sortMode !== "pending-first" ? 1 : 0) +
+    (fromDate ? 1 : 0) +
+    (toDate ? 1 : 0) +
+    (activeCycle !== "all" ? 1 : 0);
 
   useEffect(() => {
     const fetchData = async () => {
@@ -571,14 +582,14 @@ function ApplicationsContent() {
   }
 
   return (
-    <div className="mx-auto max-w-6xl animate-in fade-in duration-500 px-4 py-6 sm:px-6">
-      <Breadcrumbs className="mb-8" />
+    <div className="mx-auto max-w-6xl animate-in fade-in duration-500 px-4 py-4 sm:px-6 sm:py-6">
+      <Breadcrumbs className="mb-3 sm:mb-8" />
 
-      <div className="mb-8">
+      <div className="mb-3 sm:mb-8">
         <h1 className="text-2xl md:text-3xl font-bold text-textDefault mb-2">
           Membership Applications
         </h1>
-        <p className="text-text2">
+        <p className="hidden text-text2 sm:block">
           {canReview
             ? "Review submitted applications, mark one under review, assign a role on accept, or reject with a note."
             : "View membership applications. Only the owner and admins can accept or reject."}
@@ -636,9 +647,12 @@ function ApplicationsContent() {
                 scrollToApplication(next);
                 openReview(next);
               }}
-              className="rounded-lg bg-primary px-3 py-2 text-sm font-semibold text-white hover:brightness-110 transition-colors"
+              className="inline-flex items-center gap-2 rounded-lg bg-primary px-3 py-2 text-sm font-semibold text-white hover:brightness-110 transition-colors"
+              aria-label={`Review next: ${nextPending.next.applicant_name}`}
+              title="Review next"
             >
-              Review next →
+              <ArrowRight size={15} />
+              <span className="hidden sm:inline">Review next</span>
             </button>
           )}
           <button
@@ -663,6 +677,14 @@ function ApplicationsContent() {
         />
       ) : (
         <>
+          <MobileFilterPanel
+            badge={activeFilterCount}
+            summary={
+              <span className="text-xs font-normal text-text3">
+                {visibleApplications.length} shown
+              </span>
+            }
+          >
           <div className="mb-4">
             <FilterChips
               chips={[
@@ -700,7 +722,7 @@ function ApplicationsContent() {
             />
           ) : (
           <>
-          <div className="mb-4 flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center">
+          <div className="mb-4 flex flex-wrap items-center gap-2">
             {canReview && (
               <>
                 <label className="flex w-full items-center gap-2 text-xs font-bold text-text2 sm:w-auto">
@@ -727,34 +749,45 @@ function ApplicationsContent() {
                   type="button"
                   disabled={downloading}
                   onClick={handleDownloadCsv}
-                  className="btn btn-outline btn-sm w-full disabled:opacity-50 sm:w-auto"
+                  aria-label="Download CSV"
+                  title="Download CSV"
+                  className="btn btn-outline btn-sm disabled:opacity-50"
                 >
                   <Download size={15} />
-                  {downloading ? "Preparing CSV..." : "Download CSV"}
+                  <span className="hidden sm:inline">{downloading ? "Preparing CSV..." : "Download CSV"}</span>
                 </button>
               </>
             )}
             <button
               type="button"
               onClick={expandAll}
+              aria-label="Expand all"
+              title="Expand all"
               className="btn btn-outline btn-sm"
             >
-              Expand all
+              <ChevronsUpDown size={15} />
+              <span className="hidden sm:inline">Expand all</span>
             </button>
             <button
               type="button"
               onClick={collapseAll}
+              aria-label="Collapse all"
+              title="Collapse all"
               className="btn btn-outline btn-sm"
             >
-              Collapse all
+              <ChevronsDownUp size={15} />
+              <span className="hidden sm:inline">Collapse all</span>
             </button>
             {canReview && (
               <button
                 type="button"
                 onClick={openNextPending}
+                aria-label="Next pending application"
+                title="Next pending"
                 className="btn btn-outline btn-sm"
               >
-                Next pending →
+                <ArrowRight size={15} />
+                <span className="hidden sm:inline">Next pending</span>
               </button>
             )}
             <label className="flex items-center gap-2 text-xs font-bold text-text2 sm:ml-auto">
@@ -774,7 +807,11 @@ function ApplicationsContent() {
               {visibleApplications.length} application{visibleApplications.length === 1 ? "" : "s"}
             </span>
           </div>
+          </>
+          )}
+          </MobileFilterPanel>
 
+          {visibleApplications.length > 0 && (
           <div className="space-y-4">
             {visibleApplications.map((app) => {
               const isPending = app.status === "submitted" || app.status === "under_review";
@@ -849,9 +886,12 @@ function ApplicationsContent() {
                               toast.error("Could not copy the link.");
                             }
                           }}
-                          className="text-sm font-semibold text-primary hover:underline"
+                          className="inline-flex items-center gap-1.5 text-sm font-semibold text-primary hover:underline"
+                          aria-label="Copy link to this application"
+                          title="Copy link"
                         >
-                          Copy link to this application
+                          <Link2 size={14} />
+                          <span className="hidden sm:inline">Copy link to this application</span>
                         </button>
                       </div>
                       <div className="flex flex-col gap-4">
@@ -947,9 +987,12 @@ function ApplicationsContent() {
                           <button
                             type="button"
                             onClick={() => openReview(app)}
-                            className="rounded-lg bg-primary px-4 py-2 text-sm font-bold text-white transition-colors hover:brightness-110"
+                            aria-label="Review application"
+                            title="Review application"
+                            className="inline-flex items-center gap-2 rounded-lg bg-primary px-4 py-2 text-sm font-bold text-white transition-colors hover:brightness-110"
                           >
-                            Review application
+                            <Eye size={16} />
+                            <span className="hidden sm:inline">Review application</span>
                           </button>
                         </div>
                       )}
@@ -1014,42 +1057,52 @@ function ApplicationsContent() {
                                 type="button"
                                 disabled={submitting}
                                 onClick={() => handleUnderReview(app)}
+                                aria-label="Mark under review"
+                                title="Mark under review"
                                 className="flex items-center gap-2 rounded-lg bg-primary px-4 py-2 text-sm font-bold text-white transition-colors hover:opacity-90 disabled:opacity-50"
                               >
-                                <Eye size={16} /> Mark Under Review
+                                <Eye size={16} /> <span className="hidden sm:inline">Mark Under Review</span>
                               </button>
                             )}
                             <button
                               type="button"
                               disabled={submitting}
                               onClick={() => setConfirmDecision("accept")}
+                              aria-label="Accept"
+                              title="Accept"
                               className="flex items-center gap-2 rounded-lg bg-success px-4 py-2 text-sm font-bold text-white transition-colors hover:opacity-90 disabled:opacity-50"
                             >
-                              <CheckCircle2 size={16} /> Accept
+                              <CheckCircle2 size={16} /> <span className="hidden sm:inline">Accept</span>
                             </button>
                             <button
                               type="button"
                               disabled={submitting}
                               onClick={() => setConfirmDecision("waitlist")}
+                              aria-label="Waitlist"
+                              title="Waitlist"
                               className="flex items-center gap-2 rounded-lg bg-accent px-4 py-2 text-sm font-bold text-white transition-colors hover:opacity-90 disabled:opacity-50"
                             >
-                              <Clock size={16} /> Waitlist
+                              <Clock size={16} /> <span className="hidden sm:inline">Waitlist</span>
                             </button>
                             <button
                               type="button"
                               disabled={submitting}
                               onClick={() => setConfirmDecision("reject")}
+                              aria-label="Reject"
+                              title="Reject"
                               className="flex items-center gap-2 rounded-lg bg-danger px-4 py-2 text-sm font-bold text-white transition-colors hover:opacity-90 disabled:opacity-50"
                             >
-                              <XCircle size={16} /> Reject
+                              <XCircle size={16} /> <span className="hidden sm:inline">Reject</span>
                             </button>
                             <button
                               type="button"
                               disabled={submitting}
                               onClick={() => setReviewingId(null)}
-                              className="rounded-lg border border-soft px-4 py-2 text-sm font-bold text-text2 transition-colors hover:text-textDefault"
+                              aria-label="Cancel review"
+                              title="Cancel"
+                              className="flex items-center gap-2 rounded-lg border border-soft px-4 py-2 text-sm font-bold text-text2 transition-colors hover:text-textDefault"
                             >
-                              Cancel
+                              <X size={16} /> <span className="hidden sm:inline">Cancel</span>
                             </button>
                           </div>
                         </div>
@@ -1061,9 +1114,11 @@ function ApplicationsContent() {
                             type="button"
                             disabled={deletingId === app.id}
                             onClick={() => setConfirmDelete(app)}
+                            aria-label="Delete application"
+                            title="Delete application"
                             className="inline-flex items-center gap-2 rounded-lg border border-danger/40 px-4 py-2 text-sm font-bold text-danger transition-colors hover:bg-danger/10 disabled:opacity-50"
                           >
-                            <Trash2 size={16} /> Delete application
+                            <Trash2 size={16} /> <span className="hidden sm:inline">Delete application</span>
                           </button>
                         </div>
                       )}
@@ -1105,7 +1160,6 @@ function ApplicationsContent() {
               );
             })}
           </div>
-          </>
           )}
         </>
       )}

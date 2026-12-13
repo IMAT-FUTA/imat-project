@@ -3,8 +3,11 @@
 import { useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import {
+  ArrowRight,
   CheckCircle2,
   ChevronDown,
+  ChevronsDownUp,
+  ChevronsUpDown,
   Mail,
   MailOpen,
   Reply,
@@ -24,6 +27,7 @@ import {
   sendContactReply,
 } from "./actions";
 import FilterChips from "@/components/list/FilterChips";
+import MobileFilterPanel from "@/components/ui/MobileFilterPanel";
 import ConfirmDialog from "@/components/ui/ConfirmDialog";
 import DraftResumeBanner from "@/components/ui/DraftResumeBanner";
 import EmptyState from "@/components/ui/EmptyState";
@@ -254,6 +258,17 @@ export default function ContactMessagesList({
 
   return (
     <>
+      <MobileFilterPanel
+        badge={
+          (activeFilter !== "all" ? 1 : 0) +
+          (query.trim() ? 1 : 0)
+        }
+        summary={
+          <span className="text-xs font-normal text-text3">
+            {visibleMessages.length} shown
+          </span>
+        }
+      >
       <div className="mb-4">
         <FilterChips
           chips={[
@@ -286,6 +301,7 @@ export default function ContactMessagesList({
           className="w-full rounded-lg border border-soft bg-bg p-3 pl-9 text-textDefault placeholder-text3 focus:border-primary focus:outline-none"
         />
       </div>
+      </MobileFilterPanel>
 
       {visibleMessages.length === 0 ? (
         <EmptyState
@@ -305,15 +321,15 @@ export default function ContactMessagesList({
       ) : (
       <>
       <div className="mb-4 flex flex-wrap items-center gap-2">
-        <button type="button" onClick={expandAll} className="btn btn-outline btn-sm">
-          Expand all
+        <button type="button" onClick={expandAll} aria-label="Expand all" title="Expand all" className="btn btn-outline btn-sm">
+          <ChevronsUpDown size={15} /> <span className="hidden sm:inline">Expand all</span>
         </button>
-        <button type="button" onClick={collapseAll} className="btn btn-outline btn-sm">
-          Collapse all
+        <button type="button" onClick={collapseAll} aria-label="Collapse all" title="Collapse all" className="btn btn-outline btn-sm">
+          <ChevronsDownUp size={15} /> <span className="hidden sm:inline">Collapse all</span>
         </button>
         {unreadCount > 0 && (
-          <button type="button" onClick={goToNextUnread} className="btn btn-outline btn-sm">
-            Next unread ({unreadCount}) →
+          <button type="button" onClick={goToNextUnread} aria-label={`Next unread message, ${unreadCount} unread`} title="Next unread" className="btn btn-outline btn-sm">
+            <ArrowRight size={15} /> <span className="hidden sm:inline">Next unread ({unreadCount})</span>
           </button>
         )}
         <span className="ml-auto text-xs font-mono text-text3">
@@ -427,18 +443,22 @@ export default function ContactMessagesList({
                   <div className="mt-4 flex flex-wrap gap-2">
                     <a
                       href={`mailto:${message.email}?subject=${encodeURIComponent(`Re: ${message.subject}`)}`}
+                      aria-label="Reply by email"
+                      title="Reply by email"
                       className="inline-flex items-center gap-1.5 rounded-lg border border-primary/40 bg-primary/10 px-3 py-1.5 text-xs font-semibold text-primary transition-colors hover:bg-primary/20"
                     >
-                      <Reply size={14} /> Reply by email
+                      <Reply size={14} /> <span className="hidden sm:inline">Reply by email</span>
                     </a>
                     {message.is_read ? (
                       <form action={markMessageAsUnread}>
                         <input type="hidden" name="message_id" value={message.id} />
                         <button
                           type="submit"
+                          aria-label="Mark unread"
+                          title="Mark unread"
                           className="inline-flex items-center gap-1.5 rounded-lg border border-soft px-3 py-1.5 text-xs font-semibold text-text3 transition-colors hover:border-primary/40 hover:text-primary"
                         >
-                          <Mail size={14} /> Mark unread
+                          <Mail size={14} /> <span className="hidden sm:inline">Mark unread</span>
                         </button>
                       </form>
                     ) : (
@@ -446,9 +466,11 @@ export default function ContactMessagesList({
                         <input type="hidden" name="message_id" value={message.id} />
                         <button
                           type="submit"
+                          aria-label="Mark read"
+                          title="Mark read"
                           className="inline-flex items-center gap-1.5 rounded-lg border border-soft px-3 py-1.5 text-xs font-semibold text-text3 transition-colors hover:border-primary/40 hover:text-primary"
                         >
-                          <MailOpen size={14} /> Mark read
+                          <MailOpen size={14} /> <span className="hidden sm:inline">Mark read</span>
                         </button>
                       </form>
                     )}
@@ -457,9 +479,11 @@ export default function ContactMessagesList({
                         <input type="hidden" name="message_id" value={message.id} />
                         <button
                           type="submit"
+                          aria-label="Reopen message"
+                          title="Reopen"
                           className="inline-flex items-center gap-1.5 rounded-lg border border-soft px-3 py-1.5 text-xs font-semibold text-text3 transition-colors hover:border-primary/40 hover:text-primary"
                         >
-                          <Undo2 size={14} /> Reopen
+                          <Undo2 size={14} /> <span className="hidden sm:inline">Reopen</span>
                         </button>
                       </form>
                     ) : (
@@ -467,9 +491,11 @@ export default function ContactMessagesList({
                         <input type="hidden" name="message_id" value={message.id} />
                         <button
                           type="submit"
+                          aria-label="Mark resolved"
+                          title="Mark resolved"
                           className="inline-flex items-center gap-1.5 rounded-lg border border-soft px-3 py-1.5 text-xs font-semibold text-text3 transition-colors hover:border-primary/40 hover:text-primary"
                         >
-                          <CheckCircle2 size={14} /> Mark resolved
+                          <CheckCircle2 size={14} /> <span className="hidden sm:inline">Mark resolved</span>
                         </button>
                       </form>
                     )}
@@ -477,9 +503,11 @@ export default function ContactMessagesList({
                       <button
                         type="button"
                         onClick={() => setPendingDelete(message)}
+                        aria-label="Delete message"
+                        title="Delete"
                         className="inline-flex items-center gap-1.5 rounded-lg border border-danger/30 px-3 py-1.5 text-xs font-semibold text-danger transition-colors hover:bg-danger/10"
                       >
-                        <Trash2 size={14} /> Delete
+                        <Trash2 size={14} /> <span className="hidden sm:inline">Delete</span>
                       </button>
                     )}
                   </div>

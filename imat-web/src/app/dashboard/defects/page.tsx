@@ -2,10 +2,11 @@
 
 import { Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { createSupabaseClient } from "@/lib/supabase/client";
-import { Map as MapIcon, Filter, AlertTriangle, FileText, Trash2 } from "lucide-react";
+import { Map as MapIcon, Filter, AlertTriangle, FileText, Plus, Trash2 } from "lucide-react";
 import { toast } from "react-hot-toast";
 import { ExpandableSearch } from "@/components/ExpandableSearch";
 import FilterChips from "@/components/list/FilterChips";
+import MobileFilterPanel from "@/components/ui/MobileFilterPanel";
 import ConfirmDialog from "@/components/ui/ConfirmDialog";
 import { isAdminOrOwner } from "@/lib/access";
 import Link from "next/link";
@@ -109,6 +110,17 @@ function InternalDefectsLogContent() {
     overdueOnly ||
     reporterId !== "";
   const restoredFiltersRef = useRef(false);
+  // Active-filter count for the mobile Filters badge.
+  const activeFilterCount =
+    (search !== "" ? 1 : 0) +
+    (filterSeverity !== "all" ? 1 : 0) +
+    (minSeverity !== null ? 1 : 0) +
+    (activeStatus !== "all" ? 1 : 0) +
+    (filterCategory !== "all" ? 1 : 0) +
+    (filterZone !== "all" ? 1 : 0) +
+    (mineOnly ? 1 : 0) +
+    (overdueOnly ? 1 : 0) +
+    (reporterId !== "" ? 1 : 0);
   useEffect(() => {
     if (restoredFiltersRef.current) return;
     restoredFiltersRef.current = true;
@@ -313,22 +325,22 @@ function InternalDefectsLogContent() {
   };
 
    return (
-     <div className="mx-auto max-w-7xl px-4 py-6 animate-in fade-in duration-500 sm:px-6">
+     <div className="mx-auto max-w-7xl px-4 py-4 animate-in fade-in duration-500 sm:px-6 sm:py-6">
        
-       <Breadcrumbs className="mb-8" />
+       <Breadcrumbs className="mb-3 sm:mb-8" />
        
-       <div className="mb-8 flex flex-col md:flex-row md:items-end justify-between gap-4">
+       <div className="mb-3 sm:mb-8 flex flex-col md:flex-row md:items-end justify-between gap-4">
         <div>
           <h1 className="text-2xl md:text-3xl font-bold text-textDefault mb-2 flex items-center gap-2">
              <AlertTriangle className="text-warning"/> Defect Masterlist (Internal)
           </h1>
-          <p className="text-text2">
+          <p className="hidden text-text2 sm:block">
             Secure administrative view. Contains sensitive engineering metrics, officer assignments, and direct GPS vectors.
           </p>
         </div>
         
-        <Link href="/dashboard/defects/new" className="bg-warning hover:brightness-110 text-black font-bold px-4 py-2 rounded-lg transition-colors flex items-center gap-2 text-sm">
-          + New Field Assessment
+        <Link href="/dashboard/defects/new" aria-label="New field assessment" title="New field assessment" className="bg-warning hover:brightness-110 text-black font-bold px-4 py-2 rounded-lg transition-colors flex items-center gap-2 text-sm">
+          <Plus size={16} /> <span className="hidden sm:inline">New Field Assessment</span>
         </Link>
       </div>
 
@@ -353,6 +365,14 @@ function InternalDefectsLogContent() {
             </div>
          </div>
 
+         <MobileFilterPanel
+           badge={activeFilterCount}
+           summary={
+             <span className="text-xs font-normal text-text3">
+               {filteredDefects.length} shown
+             </span>
+           }
+         >
          <div className="glass-panel mb-6 flex flex-col gap-4 rounded-xl p-4 md:flex-row md:items-center">
             <div className="flex min-w-[180px] flex-1 items-center gap-3 rounded-lg border border-soft bg-surfaceStrong px-4 py-2">
                <Filter size={18} className="text-text3" />
@@ -470,6 +490,7 @@ function InternalDefectsLogContent() {
              ariaLabel="Filter defects by status"
            />
          </div>
+         </MobileFilterPanel>
 
       {/* Desktop: table. Phones: stacked cards (same pattern as the
           applications page), with the full action as a wide button. */}
@@ -566,9 +587,11 @@ function InternalDefectsLogContent() {
                         <button
                           type="button"
                           onClick={() => setDefectToDelete(defect)}
+                          aria-label={`Delete defect ${defect.id}`}
+                          title="Delete"
                           className="inline-flex items-center gap-1 text-xs font-bold text-danger hover:underline"
                         >
-                          <Trash2 size={13} /> Delete
+                          <Trash2 size={13} /> <span className="hidden sm:inline">Delete</span>
                         </button>
                       ) : null}
                     </div>

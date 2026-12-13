@@ -5,7 +5,7 @@ import Link from "next/link";
 import { createSupabaseClient } from "@/lib/supabase/client";
 import { toast } from "react-hot-toast";
 import { Breadcrumbs } from "@/components/layout/Breadcrumbs";
-import { MapPin, Plus, Pencil, Trash2, Search } from "lucide-react";
+import { MapPin, Plus, Pencil, Trash2, Search, Check } from "lucide-react";
 import ConfirmDialog from "@/components/ui/ConfirmDialog";
 import EmptyState from "@/components/ui/EmptyState";
 
@@ -199,13 +199,13 @@ export default function CampusZonesPage() {
   }
 
   return (
-    <div className="mx-auto max-w-6xl animate-in fade-in duration-500 px-4 py-6 sm:px-6">
-      <Breadcrumbs className="mb-8" />
+    <div className="mx-auto max-w-6xl animate-in fade-in duration-500 px-4 py-4 sm:px-6 sm:py-6">
+      <Breadcrumbs className="mb-3 sm:mb-8" />
 
-      <div className="mb-8 flex flex-wrap items-start justify-between gap-4">
+      <div className="mb-3 sm:mb-8 flex flex-wrap items-start justify-between gap-4">
         <div>
           <h1 className="text-2xl md:text-3xl font-bold text-textDefault mb-2">Campus Zones</h1>
-          <p className="text-text2">
+          <p className="hidden text-text2 sm:block">
             Add, rename and remove the zones defects are filed under. A zone
             linked to defects or members cannot be deleted until those
             records move elsewhere.
@@ -217,9 +217,11 @@ export default function CampusZonesPage() {
         <button
           type="button"
           onClick={() => setShowCreate((current) => !current)}
+          aria-label={showCreate ? "Hide new zone form" : "New zone"}
+          title={showCreate ? "Hide form" : "New zone"}
           className="btn btn-primary btn-sm"
         >
-          <Plus size={15} /> {showCreate ? "Hide form" : "New zone"}
+          <Plus size={15} /> <span className="hidden sm:inline">{showCreate ? "Hide form" : "New zone"}</span>
         </button>
       </div>
 
@@ -340,17 +342,21 @@ export default function CampusZonesPage() {
                       type="button"
                       disabled={saving || deletingId === zone.id}
                       onClick={() => (isEditing ? setEditingId(null) : startEdit(zone))}
+                      aria-label={isEditing ? "Cancel edit" : `Edit zone ${zone.name}`}
+                      title={isEditing ? "Cancel edit" : "Edit"}
                       className="btn btn-outline btn-sm"
                     >
-                      <Pencil size={14} /> {isEditing ? "Cancel edit" : "Edit"}
+                      <Pencil size={14} /> <span className="hidden sm:inline">{isEditing ? "Cancel edit" : "Edit"}</span>
                     </button>
                     <button
                       type="button"
                       disabled={deletingId === zone.id}
                       onClick={() => setConfirmDelete(zone)}
+                      aria-label={`Delete zone ${zone.name}`}
+                      title="Delete"
                       className="btn btn-outline btn-sm !border-danger/40 !text-danger hover:!bg-danger/10"
                     >
-                      <Trash2 size={14} /> Delete
+                      <Trash2 size={14} /> <span className="hidden sm:inline">Delete</span>
                     </button>
                   </div>
                 </div>
@@ -394,9 +400,11 @@ export default function CampusZonesPage() {
                     <button
                       type="submit"
                       disabled={saving}
-                      className="rounded-lg bg-primary px-4 py-2 text-sm font-bold text-white transition-colors hover:brightness-110 disabled:opacity-50"
+                      aria-label="Save changes"
+                      title="Save changes"
+                      className="inline-flex items-center gap-2 rounded-lg bg-primary px-4 py-2 text-sm font-bold text-white transition-colors hover:brightness-110 disabled:opacity-50"
                     >
-                      {saving ? "Saving..." : "Save changes"}
+                      <Check size={15} /> <span className="hidden sm:inline">{saving ? "Saving..." : "Save changes"}</span>
                     </button>
                   </form>
                 )}

@@ -3,11 +3,12 @@
 import { Suspense, useCallback, useEffect, useMemo, useState } from "react";
 import { createSupabaseClient } from "@/lib/supabase/client";
 import { toast } from "react-hot-toast";
-import { Clock, Loader2, Pencil, Trash2, Search, Check, X, ShieldCheck, Trophy } from "lucide-react";
+import { Clock, Loader2, Pencil, Trash2, Search, Check, X, ShieldCheck, ShieldOff, Trophy } from "lucide-react";
 import { Breadcrumbs } from "@/components/layout/Breadcrumbs";
 import ConfirmDialog from "@/components/ui/ConfirmDialog";
 import EmptyState from "@/components/ui/EmptyState";
 import FilterChips from "@/components/list/FilterChips";
+import MobileFilterPanel from "@/components/ui/MobileFilterPanel";
 import { isAdminOrOwner } from "@/lib/access";
 import { toRoleLabel } from "@/lib/roleHierarchy";
 import { sanitizeMultilineText, sanitizePlainText, sanitizeNumericText } from "@/lib/inputSanitizer";
@@ -424,13 +425,13 @@ function VolunteerHoursContent() {
 
   return (
     <div className="mx-auto max-w-4xl animate-in fade-in duration-500 pb-20">
-      <Breadcrumbs className="mb-8" />
+      <Breadcrumbs className="mb-3 sm:mb-8" />
 
-      <div className="mb-8">
+      <div className="mb-3 sm:mb-8">
         <h1 className="text-3xl font-bold text-textDefault flex items-center gap-3">
           <Clock className="text-primary" /> Volunteer Hours
         </h1>
-        <p className="text-text2 mt-2">
+        <p className="hidden text-text2 mt-2 sm:block">
           Log the hours you put into IMAT work — site visits, assessments, advocacy, documentation and more.
         </p>
       </div>
@@ -674,11 +675,11 @@ function VolunteerHoursContent() {
                             <p className="text-xs text-warning">Saving this sends the entry back for verification.</p>
                           )}
                           <div className="flex gap-2">
-                            <button type="button" disabled={editSaving} onClick={() => void handleEditSave(log)} className="inline-flex items-center gap-1 rounded-lg bg-primary px-3 py-2 text-sm font-bold text-white hover:brightness-110 disabled:opacity-50">
-                              <Check size={14} /> Save
+                            <button type="button" disabled={editSaving} onClick={() => void handleEditSave(log)} aria-label="Save changes" title="Save changes" className="inline-flex items-center gap-1 rounded-lg bg-primary px-3 py-2 text-sm font-bold text-white hover:brightness-110 disabled:opacity-50">
+                              <Check size={14} /> <span className="hidden sm:inline">Save</span>
                             </button>
-                            <button type="button" disabled={editSaving} onClick={() => setEditingId(null)} className="inline-flex items-center gap-1 rounded-lg border border-soft px-3 py-2 text-sm font-semibold text-text2 hover:text-textDefault disabled:opacity-50">
-                              <X size={14} /> Cancel
+                            <button type="button" disabled={editSaving} onClick={() => setEditingId(null)} aria-label="Cancel editing" title="Cancel" className="inline-flex items-center gap-1 rounded-lg border border-soft px-3 py-2 text-sm font-semibold text-text2 hover:text-textDefault disabled:opacity-50">
+                              <X size={14} /> <span className="hidden sm:inline">Cancel</span>
                             </button>
                           </div>
                         </div>
@@ -714,11 +715,11 @@ function VolunteerHoursContent() {
                             </p>
                           )}
                           <div className="mt-3 flex gap-2 border-t border-soft pt-3">
-                            <button type="button" onClick={() => startEditing(log)} className="inline-flex items-center gap-1 rounded-lg border border-soft px-3 py-1.5 text-xs font-semibold text-text2 hover:border-primary hover:text-primary">
-                              <Pencil size={12} /> Edit
+                            <button type="button" onClick={() => startEditing(log)} aria-label="Edit entry" title="Edit" className="inline-flex items-center gap-1 rounded-lg border border-soft px-3 py-1.5 text-xs font-semibold text-text2 hover:border-primary hover:text-primary">
+                              <Pencil size={12} /> <span className="hidden sm:inline">Edit</span>
                             </button>
-                            <button type="button" onClick={() => setDeleteId(log.id)} className="inline-flex items-center gap-1 rounded-lg border border-danger/30 bg-danger/10 px-3 py-1.5 text-xs font-semibold text-danger hover:bg-danger/20">
-                              <Trash2 size={12} /> Delete
+                            <button type="button" onClick={() => setDeleteId(log.id)} aria-label="Delete entry" title="Delete" className="inline-flex items-center gap-1 rounded-lg border border-danger/30 bg-danger/10 px-3 py-1.5 text-xs font-semibold text-danger hover:bg-danger/20">
+                              <Trash2 size={12} /> <span className="hidden sm:inline">Delete</span>
                             </button>
                           </div>
                         </>
@@ -743,6 +744,17 @@ function VolunteerHoursContent() {
             </p>
           </div>
 
+          <MobileFilterPanel
+            badge={
+              (reviewFilter !== "all" ? 1 : 0) +
+              (reviewQuery.trim() ? 1 : 0)
+            }
+            summary={
+              <span className="text-xs font-normal text-text3">
+                {reviewedLogs.length} shown
+              </span>
+            }
+          >
           <div className="mb-4">
             <FilterChips
               chips={[
@@ -769,6 +781,7 @@ function VolunteerHoursContent() {
               />
             </div>
           )}
+          </MobileFilterPanel>
 
           {loadingLogs ? (
             <div className="glass-panel rounded-xl p-8 text-center text-text3">
@@ -829,18 +842,22 @@ function VolunteerHoursContent() {
                           type="button"
                           disabled={verifyingId === log.id}
                           onClick={() => void handleVerify(log, "unverify")}
+                          aria-label="Remove verification"
+                          title="Remove verification"
                           className="inline-flex items-center gap-1 rounded-lg border border-soft px-3 py-1.5 text-xs font-semibold text-text2 hover:border-primary hover:text-primary disabled:opacity-50"
                         >
-                          {verifyingId === log.id ? "Working…" : "Remove verification"}
+                          <ShieldOff size={12} /> <span className="hidden sm:inline">{verifyingId === log.id ? "Working…" : "Remove verification"}</span>
                         </button>
                       ) : (
                         <button
                           type="button"
                           disabled={verifyingId === log.id}
                           onClick={() => void handleVerify(log, "verify")}
+                          aria-label="Verify entry"
+                          title="Verify"
                           className="inline-flex items-center gap-1 rounded-lg bg-primary px-3 py-1.5 text-xs font-bold text-white hover:brightness-110 disabled:opacity-50"
                         >
-                          <ShieldCheck size={12} /> {verifyingId === log.id ? "Verifying…" : "Verify"}
+                          <ShieldCheck size={12} /> <span className="hidden sm:inline">{verifyingId === log.id ? "Verifying…" : "Verify"}</span>
                         </button>
                       )}
                     </div>

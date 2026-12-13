@@ -26,9 +26,11 @@ export default function DeleteAnnouncementButton({ announcementId, title, delete
       <button
         type="button"
         onClick={() => setIsOpen(true)}
+        aria-label="Delete announcement"
+        title="Delete"
         className="inline-flex items-center gap-2 rounded-lg border border-danger/40 bg-danger/10 px-4 py-2 text-sm font-semibold text-danger hover:bg-danger/20 transition-colors"
       >
-        <Trash2 size={16} /> Delete
+        <Trash2 size={16} /> <span className="hidden sm:inline">Delete</span>
       </button>
 
       {isOpen ? (

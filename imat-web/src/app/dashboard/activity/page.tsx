@@ -144,15 +144,15 @@ export default async function ActivityPage({
   }
 
    return (
-     <div className="mx-auto max-w-5xl animate-in fade-in duration-500 px-4 pb-16 pt-6 sm:px-6">
-       <Breadcrumbs className="mb-8" />
+     <div className="mx-auto max-w-5xl animate-in fade-in duration-500 px-4 pb-16 pt-4 sm:px-6 sm:pt-6">
+       <Breadcrumbs className="mb-3 sm:mb-8" />
 
-      <div className="mb-8">
+      <div className="mb-3 sm:mb-8">
         <div className="inline-flex items-center gap-2 text-primary font-mono text-sm uppercase tracking-wider bg-primary/10 px-3 py-1 rounded-full border border-primary/20 mb-4">
           <Activity size={16} /> Activity Timeline
         </div>
         <h1 className="text-2xl md:text-3xl font-bold text-textDefault mb-2">System changes and decision trail</h1>
-        <p className="text-text2">Automatic activity feed for key operational actions across defects, reports, campaigns, and wiki updates.</p>
+        <p className="hidden text-text2 sm:block">Automatic activity feed for key operational actions across defects, reports, campaigns, and wiki updates.</p>
         <p className="mt-2 text-sm text-text3">
           Showing the latest {logs.length} of {total} entries.
         </p>

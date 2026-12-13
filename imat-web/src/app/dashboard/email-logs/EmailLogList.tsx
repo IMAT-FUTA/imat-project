@@ -1,10 +1,11 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { ChevronDown, Search } from "lucide-react";
+import { ChevronDown, ChevronsDownUp, ChevronsUpDown, RotateCcw, Search } from "lucide-react";
 import { toast } from "react-hot-toast";
 import { format } from "date-fns";
 import FilterChips from "@/components/list/FilterChips";
+import MobileFilterPanel from "@/components/ui/MobileFilterPanel";
 import { retryAllFailedEmails, retryEmailLog } from "./actions";
 import { useListUrlState } from "@/lib/useListUrlState";
 
@@ -264,6 +265,18 @@ export default function EmailLogList({ logs }: { logs: EmailLogRow[] }) {
       </p>
 
       {/* Category chips — counts reflect the current search. */}
+      <MobileFilterPanel
+        badge={
+          (activeCategory !== "all" ? 1 : 0) +
+          (query.trim() ? 1 : 0) +
+          (failedOnly ? 1 : 0)
+        }
+        summary={
+          <span className="text-xs font-normal text-text3">
+            {groups.length} shown
+          </span>
+        }
+      >
       <div className="mt-6 flex flex-wrap items-center gap-3">
         <FilterChips
           chips={CATEGORIES.map((category) => ({
@@ -302,6 +315,7 @@ export default function EmailLogList({ logs }: { logs: EmailLogRow[] }) {
           className="w-full rounded-lg border border-soft bg-bg p-3 pl-9 text-textDefault placeholder-text3 focus:border-primary focus:outline-none"
         />
       </div>
+      </MobileFilterPanel>
 
       {groups.length === 0 ? (
         <div className="empty-state mt-6">
@@ -313,24 +327,30 @@ export default function EmailLogList({ logs }: { logs: EmailLogRow[] }) {
             <button
               type="button"
               onClick={expandAll}
+              aria-label="Expand all"
+              title="Expand all"
               className="btn btn-outline btn-sm"
             >
-              Expand all
+              <ChevronsUpDown size={15} /> <span className="hidden sm:inline">Expand all</span>
             </button>
             <button
               type="button"
               onClick={collapseAll}
+              aria-label="Collapse all"
+              title="Collapse all"
               className="btn btn-outline btn-sm"
             >
-              Collapse all
+              <ChevronsDownUp size={15} /> <span className="hidden sm:inline">Collapse all</span>
             </button>
             {failedEmails > 1 && (
               <form action={retryAllFailedEmails} className="inline">
                 <button
                   type="submit"
+                  aria-label={`Retry all failed, ${failedEmails} emails`}
+                  title="Retry all failed"
                   className="inline-flex items-center gap-1.5 rounded-lg border border-primary/40 bg-primary/10 px-3 py-1.5 text-xs font-semibold text-primary transition-colors hover:bg-primary/20"
                 >
-                  Retry all failed ({failedEmails})
+                  <RotateCcw size={13} /> <span className="hidden sm:inline">Retry all failed ({failedEmails})</span>
                 </button>
               </form>
             )}
@@ -461,9 +481,11 @@ export default function EmailLogList({ logs }: { logs: EmailLogRow[] }) {
                                     <input type="hidden" name="log_id" value={row.id} />
                                     <button
                                       type="submit"
+                                      aria-label="Retry send"
+                                      title="Retry send"
                                       className="inline-flex items-center gap-1.5 rounded-lg border border-primary/40 bg-primary/10 px-3 py-1.5 text-xs font-semibold text-primary transition-colors hover:bg-primary/20"
                                     >
-                                      Retry send
+                                      <RotateCcw size={13} /> <span className="hidden sm:inline">Retry send</span>
                                     </button>
                                   </form>
                                 ) : (
