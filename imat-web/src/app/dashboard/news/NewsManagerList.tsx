@@ -43,7 +43,9 @@ type ServerAction = (formData: FormData) => void | Promise<void>;
  * The manager list. Controls render only when the viewer can actually use
  * them — the server actions redirect everyone else, so showing the buttons
  * to them only looks like a hole:
- * - Set Public / Set Internal / Pin / Delete: approvers and content editors.
+ * - Set Public / Set Internal / Pin: approvers and content editors.
+ * - Delete: president, admins and owner only — the announcements RLS
+ *   DELETE policy allows no one else.
  * - Edit: approvers, content editors, and the author of an unpublished item
  *   (the editor gate lets authors edit their own drafts and pending items).
  * Everyone sees "View public page" on published items.
@@ -73,6 +75,7 @@ export default function NewsManagerList({
   items,
   isApprover,
   canManage,
+  canDelete,
   userId,
   pinningAvailable,
   toggleAnnouncementVisibility,
@@ -86,6 +89,7 @@ export default function NewsManagerList({
   items: AnnouncementRow[];
   isApprover: boolean;
   canManage: boolean;
+  canDelete: boolean;
   userId: string;
   pinningAvailable: boolean;
   toggleAnnouncementVisibility: ServerAction;
@@ -443,7 +447,7 @@ export default function NewsManagerList({
                     Members only — no public page
                   </span>
                 )}
-                {canManage && (
+                {canDelete && (
                   <DeleteAnnouncementButton
                     announcementId={item.id}
                     title={item.title}

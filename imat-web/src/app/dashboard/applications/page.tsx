@@ -4,7 +4,7 @@ import { Suspense, useEffect, useMemo, useState } from "react";
 import { createSupabaseClient } from "@/lib/supabase/client";
 import { toast } from "react-hot-toast";
 import { Breadcrumbs } from "@/components/layout/Breadcrumbs";
-import { CheckCircle2, ChevronDown, Clock, Download, Eye, Search, XCircle } from "lucide-react";
+import { CheckCircle2, ChevronDown, Clock, Download, Eye, Search, Trash2, XCircle } from "lucide-react";
 import { ROLE_DESCRIPTIONS, ROLE_LABELS } from "@/lib/roleHierarchy";
 import FilterChips from "@/components/list/FilterChips";
 import EmptyState from "@/components/ui/EmptyState";
@@ -134,6 +134,8 @@ function ApplicationsContent() {
   const [nextPending, setNextPending] = useState<{ decidedName: string; next: Application | null } | null>(null);
   const [roleDefaultNote, setRoleDefaultNote] = useState<string | null>(null);
   const [confirmDecision, setConfirmDecision] = useState<"accept" | "reject" | "waitlist" | null>(null);
+  const [confirmDelete, setConfirmDelete] = useState<Application | null>(null);
+  const [deletingId, setDeletingId] = useState<string | null>(null);
 
   // The review draft follows the open panel: the key changes with
   // reviewingId, so each application keeps its own notes.
@@ -213,6 +215,29 @@ function ApplicationsContent() {
       return new Date(b.created_at).getTime() - new Date(a.created_at).getTime();
     });
   }, [searched, activeStatus, sortMode, activeCycle]);
+
+  // Re-application history: group every loaded application by email so
+  // each card can say whether this person applied before, and what
+  // happened to the earlier application(s). Computed from the full list,
+  // so filters and search never hide the history.
+  const historyByEmail = useMemo(() => {
+    const groups = new Map<string, Application[]>();
+    for (const app of applications) {
+      const key = app.email.toLowerCase();
+      const list = groups.get(key) ?? [];
+      list.push(app);
+      groups.set(key, list);
+    }
+    for (const list of groups.values()) {
+      list.sort((a, b) => new Date(a.created_at).getTime() - new Date(b.created_at).getTime());
+    }
+    return groups;
+  }, [applications]);
+
+  const earlierApplications = (app: Application) =>
+    (historyByEmail.get(app.email.toLowerCase()) ?? []).filter(
+      (other) => other.id !== app.id && new Date(other.created_at).getTime() < new Date(app.created_at).getTime(),
+    );
 
   useEffect(() => {
     const fetchData = async () => {
@@ -508,6 +533,32 @@ function ApplicationsContent() {
     }
   };
 
+  const handleDelete = async (app: Application) => {
+    setDeletingId(app.id);
+    try {
+      const res = await fetch(`/api/applications/${app.id}`, { method: "DELETE" });
+      const payload = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        throw new Error(payload.error || "Could not delete this application.");
+      }
+      toast.success(`${app.applicant_name}'s application was deleted.`);
+      setApplications((current) => current.filter((item) => item.id !== app.id));
+      setExpandedIds((current) => {
+        const next = new Set(current);
+        next.delete(app.id);
+        return next;
+      });
+      if (reviewingId === app.id) setReviewingId(null);
+      setNextPending((current) =>
+        current && current.next?.id === app.id ? { ...current, next: null } : current
+      );
+    } catch (error) {
+      toast.error((error as Error).message || "Something went wrong. Please try again.");
+    } finally {
+      setDeletingId(null);
+    }
+  };
+
   const formatDate = (value: string) =>
     new Date(value).toLocaleDateString(undefined, {
       year: "numeric",
@@ -733,6 +784,7 @@ function ApplicationsContent() {
                 .filter((r): r is string => Boolean(r))
                 .map((role, i) => `${["1st", "2nd", "3rd"][i]}: ${ROLE_LABELS_WITH_OWNER[role] ?? role.replace(/_/g, " ")}`);
               const preferences = preferenceLabels.join(" · ");
+              const earlier = earlierApplications(app);
 
               return (
                 <article key={app.id} id={`application-${app.id}`} className="glass-panel rounded-xl overflow-hidden scroll-mt-24">
@@ -764,6 +816,15 @@ function ApplicationsContent() {
                         <span className="mt-1 block text-xs text-text3">
                           Wants: {preferenceLabels[0]}
                           {preferenceLabels.length > 1 ? ` (+${preferenceLabels.length - 1} more)` : ""}
+                        </span>
+                      )}
+                      {earlier.length > 0 && (
+                        <span className="mt-1 block text-xs text-text3">
+                          Previously applied {earlier.length === 1 ? "once" : `${earlier.length} times`} —{" "}
+                          {[...earlier]
+                            .reverse()
+                            .map((prev) => `${prev.status.replace(/_/g, " ")} ${formatDate(prev.created_at)}`)
+                            .join(" · ")}
                         </span>
                       )}
                     </span>
@@ -994,6 +1055,19 @@ function ApplicationsContent() {
                         </div>
                       )}
 
+                      {canReview && (
+                        <div className="mt-4 flex gap-3 border-t border-soft pt-4">
+                          <button
+                            type="button"
+                            disabled={deletingId === app.id}
+                            onClick={() => setConfirmDelete(app)}
+                            className="inline-flex items-center gap-2 rounded-lg border border-danger/40 px-4 py-2 text-sm font-bold text-danger transition-colors hover:bg-danger/10 disabled:opacity-50"
+                          >
+                            <Trash2 size={16} /> Delete application
+                          </button>
+                        </div>
+                      )}
+
                       <ConfirmDialog
                         open={confirmDecision !== null}
                         title={
@@ -1035,6 +1109,23 @@ function ApplicationsContent() {
           )}
         </>
       )}
+      <ConfirmDialog
+        open={confirmDelete !== null}
+        title={confirmDelete ? `Delete ${confirmDelete.applicant_name}'s application?` : "Delete this application?"}
+        description={
+          confirmDelete
+            ? `This permanently removes ${confirmDelete.applicant_name}'s application (${confirmDelete.status.replace(/_/g, " ")} ${formatDate(confirmDelete.created_at)}). This cannot be undone.`
+            : ""
+        }
+        confirmLabel="Yes, delete application"
+        busy={confirmDelete !== null && deletingId === confirmDelete.id}
+        onConfirm={() => {
+          const app = confirmDelete;
+          setConfirmDelete(null);
+          if (app) void handleDelete(app);
+        }}
+        onClose={() => setConfirmDelete(null)}
+      />
     </div>
   );
 }

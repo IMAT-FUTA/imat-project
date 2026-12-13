@@ -5,7 +5,7 @@ import { revalidatePath } from "next/cache";
 import { Megaphone, Plus } from "lucide-react";
 import { createSupabaseClient } from "@/lib/supabase/server";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
-import { canApproveContent, canEditContent, isMemberAuthor } from "@/lib/access";
+import { canApproveContent, canDeleteContent, canEditContent, isMemberAuthor } from "@/lib/access";
 import { runPublishSideEffects } from "@/lib/announcements/notify";
 import { publishDueBroadcasts } from "@/lib/announcements/scheduled";
 import { approveAnnouncement, cancelScheduledBroadcast, publishScheduledAnnouncementNow, rejectAnnouncement } from "./actions";
@@ -164,11 +164,26 @@ async function deleteAnnouncement(formData: FormData) {
     .eq("id", user.id)
     .single();
 
-  if (!canEditContent(profile?.role)) {
+  // Delete is president/admin/owner only — the announcements RLS DELETE
+  // policy allows no one else, so admitting content editors here made
+  // the button silently do nothing for advocacy_officer.
+  if (!canDeleteContent(profile?.role)) {
     redirect("/dashboard");
   }
 
-  await supabase.from("announcements").delete().eq("id", announcementId);
+  // Check the delete actually removed the row: a silent no-op (RLS
+  // drift, already-deleted row) must surface as a visible error instead
+  // of a clean redirect.
+  const { data: deleted, error: deleteError } = await supabase
+    .from("announcements")
+    .delete()
+    .eq("id", announcementId)
+    .select("id");
+
+  if (deleteError || !deleted || deleted.length === 0) {
+    redirect("/dashboard/news?deleteError=1");
+  }
+
   revalidatePath("/dashboard/news");
   redirect("/dashboard/news");
 }
@@ -217,7 +232,13 @@ async function togglePinnedAnnouncement(formData: FormData) {
   redirect("/dashboard/news");
 }
 
-export default async function DashboardNewsPage() {
+export default async function DashboardNewsPage({
+  searchParams,
+}: {
+  searchParams?: Promise<{ deleteError?: string }>;
+}) {
+  const deleteError = (await searchParams)?.deleteError === "1";
+
   const supabase = await createSupabaseClient();
 
   const {
@@ -242,6 +263,7 @@ export default async function DashboardNewsPage() {
 
   const isApprover = canApproveContent(profile?.role);
   const canManage = isApprover || canEditContent(profile?.role);
+  const canDelete = canDeleteContent(profile?.role);
 
   // Opportunistic scheduled-publish sweep: a broadcast whose time has
   // arrived goes out when an admin opens the manager, even if the cron
@@ -315,11 +337,18 @@ export default async function DashboardNewsPage() {
         </div>
       </div>
 
+      {deleteError && (
+        <p role="alert" className="mb-6 rounded-xl border border-danger/40 bg-danger/10 px-4 py-3 text-sm font-semibold text-danger">
+          That announcement could not be deleted. It may already be gone, or your role does not allow deleting announcements — only the president, admins and the owner can delete them.
+        </p>
+      )}
+
       <Suspense fallback={<SkListRows count={5} />}>
         <NewsManagerList
           items={announcements}
         isApprover={isApprover}
         canManage={canManage}
+        canDelete={canDelete}
         userId={user.id}
         pinningAvailable={pinningAvailable}
         toggleAnnouncementVisibility={toggleAnnouncementVisibility}
