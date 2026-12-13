@@ -52,5 +52,24 @@ export async function GET() {
     return rest;
   });
 
-  return NextResponse.json({ applications });
+  // Prior membership, per applicant email: the review page's history
+  // badge shows "Previously a member" for re-applications, so a member
+  // from an earlier cycle is recognised even if their old application
+  // is long gone. Keyed by lowercased email, filtered to emails that
+  // are actually in this list — nothing else about members leaks out.
+  const listedEmails = new Set(
+    (data ?? []).map((row) => String(row.email ?? "").toLowerCase()).filter(Boolean),
+  );
+  const priorMembers: Record<string, string> = {};
+  if (listedEmails.size > 0) {
+    const { data: memberRows } = await admin.from("users").select("email, status");
+    for (const row of memberRows ?? []) {
+      const key = String(row.email ?? "").toLowerCase();
+      if (listedEmails.has(key)) {
+        priorMembers[key] = String(row.status ?? "");
+      }
+    }
+  }
+
+  return NextResponse.json({ applications, priorMembers });
 }

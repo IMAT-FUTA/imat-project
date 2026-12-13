@@ -154,16 +154,22 @@ export async function POST(request: NextRequest) {
       );
     }
 
+    // Only a current member is blocked from applying again. Someone
+    // whose membership ended (inactive / graduated) is applying for a
+    // new cycle, so they go through — the review page shows them as
+    // previously a member. "pending" is blocked too: they were already
+    // accepted and only need their setup email, which the already-member
+    // modal offers; a second application would just be a duplicate.
     const { data: existingMember } = await supabase
       .from("users")
-      .select("id")
+      .select("id, status")
       .ilike("email", escapedEmail)
       .limit(1)
       .maybeSingle();
 
-    if (existingMember) {
+    if (existingMember && (existingMember.status === "active" || existingMember.status === "pending")) {
       return NextResponse.json(
-        { error: "This email already belongs to a member." },
+        { error: "This email already belongs to a member.", code: "already_member" },
         { status: 409 }
       );
     }

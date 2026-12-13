@@ -159,11 +159,15 @@ function LoginForm() {
         await supabase.auth.signOut();
         setFormError(
           <>
-            This account has been deactivated. If you think this is a mistake,{" "}
+            This account has been deactivated, so it can no longer sign in. If you think this is a mistake,{" "}
             <Link href="/about#contact" className="font-semibold underline underline-offset-2">
               contact the team
-            </Link>
-            .
+            </Link>{" "}
+            — or{" "}
+            <Link href="/apply" className="font-semibold underline underline-offset-2">
+              apply again
+            </Link>{" "}
+            for a new cycle.
           </>,
         );
         toast.error("This account has been deactivated.");
@@ -173,11 +177,11 @@ function LoginForm() {
         await supabase.auth.signOut();
         setFormError(
           <>
-            This account was marked as graduated, so it can no longer sign in. If you need access again,{" "}
-            <Link href="/about#contact" className="font-semibold underline underline-offset-2">
-              contact the team
-            </Link>
-            .
+            This account was marked as graduated, so it can no longer sign in. You can{" "}
+            <Link href="/apply" className="font-semibold underline underline-offset-2">
+              apply again
+            </Link>{" "}
+            for a new cycle.
           </>,
         );
         toast.error("This account was marked as graduated.");

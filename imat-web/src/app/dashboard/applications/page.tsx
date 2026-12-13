@@ -95,6 +95,9 @@ export default function ApplicationsPage() {
 
 function ApplicationsContent() {
   const [applications, setApplications] = useState<Application[]>([]);
+  // Prior membership by lowercased applicant email (from the API):
+  // "Previously a member" on the history badge for re-applications.
+  const [priorMembers, setPriorMembers] = useState<Record<string, string>>({});
   const [loading, setLoading] = useState(true);
   const [callerRole, setCallerRole] = useState<string | null>(null);
   const [reviewingId, setReviewingId] = useState<string | null>(null);
@@ -282,6 +285,7 @@ function ApplicationsContent() {
         toast.error(payload.error || "Could not load applications.");
       } else if (payload.applications) {
         setApplications(payload.applications as Application[]);
+        setPriorMembers((payload.priorMembers ?? {}) as Record<string, string>);
       }
       setLoading(false);
     };
@@ -864,6 +868,14 @@ function ApplicationsContent() {
                             .join(" · ")}
                         </span>
                       )}
+                      {priorMembers[app.email.toLowerCase()] ? (
+                        <span className="mt-1 block text-xs text-text3">
+                          Previously a member
+                          {priorMembers[app.email.toLowerCase()] !== "active"
+                            ? ` (${priorMembers[app.email.toLowerCase()]})`
+                            : ""}
+                        </span>
+                      ) : null}
                     </span>
                     <ChevronDown
                       size={18}

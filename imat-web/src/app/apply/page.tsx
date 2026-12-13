@@ -11,6 +11,7 @@ import { ROLE_DESCRIPTIONS } from "@/lib/roleHierarchy";
 import { createSupabaseClient } from "@/lib/supabase/client";
 import { FormSkeleton } from "@/components/ui/skeleton";
 import ApplicationStatusLookup from "@/components/apply/ApplicationStatusLookup";
+import AlreadyMemberModal from "@/components/apply/AlreadyMemberModal";
 
 const APPLY_DRAFT_STORAGE_KEY = "imat_apply_form_draft_v1";
 
@@ -140,6 +141,10 @@ export default function ApplyPage() {
   // member" panel instead of a blank application form.
   const [memberEmail, setMemberEmail] = useState<string | null>(null);
   const [sessionChecked, setSessionChecked] = useState(false);
+  // A signed-out member who submits anyway gets the already-member
+  // modal (with a way back in) instead of a bare error toast.
+  const [alreadyMemberOpen, setAlreadyMemberOpen] = useState(false);
+  const [alreadyMemberEmail, setAlreadyMemberEmail] = useState("");
 
   useEffect(() => {
     let cancelled = false;
@@ -354,6 +359,15 @@ export default function ApplyPage() {
       const responseData = await response.json().catch(() => ({}));
 
       if (!response.ok) {
+        // Already a member: open the modal with a way back in (sign in
+        // or a fresh setup email) instead of a bare error toast. Every
+        // other failure — including the pending-application 409 — keeps
+        // the toast.
+        if (responseData?.code === "already_member") {
+          setAlreadyMemberEmail(dataPayload.email);
+          setAlreadyMemberOpen(true);
+          return;
+        }
         throw new Error(responseData?.error || "Application submission failed.");
       }
 
@@ -831,6 +845,12 @@ export default function ApplyPage() {
             formRef.current?.reset();
           }}
           onClose={() => setConfirmResetOpen(false)}
+        />
+
+        <AlreadyMemberModal
+          open={alreadyMemberOpen}
+          email={alreadyMemberEmail}
+          onClose={() => setAlreadyMemberOpen(false)}
         />
 
       </form>
