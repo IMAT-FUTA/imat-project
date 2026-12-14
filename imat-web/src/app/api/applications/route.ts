@@ -78,15 +78,50 @@ export async function GET() {
       )
       .map((other) => ({ status: other.status, submittedAt: other.created_at }));
 
+  // Messages from the applicant about their own application — today
+  // only a waitlisted applicant asking to move up the waitlist. One row
+  // per request, oldest first, shown under the card. Same visibility as
+  // review notes (every signed-in member sees the list). A failed
+  // messages read must not fail the list: it falls back to empty.
+  const messagesByApplication = new Map<
+    string,
+    Array<{ id: string; kind: string; body: string; createdAt: string }>
+  >();
+  const listedIds = (data ?? []).map((row) => row.id);
+  if (listedIds.length > 0) {
+    const { data: messageRows, error: messagesError } = await admin
+      .from("application_messages")
+      .select("id, application_id, kind, body, created_at")
+      .in("application_id", listedIds)
+      .order("created_at", { ascending: true });
+
+    if (messagesError) {
+      console.error("List applications messages error.");
+    }
+
+    for (const row of messageRows ?? []) {
+      const key = String(row.application_id);
+      const list = messagesByApplication.get(key) ?? [];
+      list.push({
+        id: String(row.id),
+        kind: String(row.kind),
+        body: String(row.body),
+        createdAt: String(row.created_at),
+      });
+      messagesByApplication.set(key, list);
+    }
+  }
+
   // The exact CGPA is never collected (the form asks Yes/No only), so
   // strip the legacy numeric column from every row — reviewers included.
   // deleted_at is stripped too: every listed row has it null.
   const applications = (data ?? []).map((row) => {
     const { cgpa: _cgpa, deleted_at: _deletedAt, ...withoutCgpa } = row;
     const history = earlierHistory(row);
-    if (isReviewer) return { ...withoutCgpa, history };
+    const messages = messagesByApplication.get(row.id) ?? [];
+    if (isReviewer) return { ...withoutCgpa, history, messages };
     const { phone: _phone, referee_name: _refereeName, referee_email: _refereeEmail, ...rest } = withoutCgpa;
-    return { ...rest, history };
+    return { ...rest, history, messages };
   });
 
   // Prior membership, per applicant email: the review page's history

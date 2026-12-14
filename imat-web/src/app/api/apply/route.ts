@@ -204,8 +204,49 @@ export async function POST(request: NextRequest) {
     );
 
     if (pendingApplication) {
+      // A still-waiting application gets a proper pop-up (not a bare
+      // toast): the client opens the pending-application modal with the
+      // reference, so the applicant can quote it when asking.
       return NextResponse.json(
-        { error: "You already have an application under review." },
+        {
+          error: "You already have an application under review.",
+          code: "pending_application",
+          reference: `IMAT-${pendingApplication.id.slice(0, 8).toUpperCase()}`,
+        },
+        { status: 409 }
+      );
+    }
+
+    // A waitlisted applicant who applies again must NOT get a second
+    // application: they get the waitlist pop-up instead, with a
+    // "Request to move up the waitlist" action (POST
+    // /api/apply/waitlist-request). Rejected applicants fall through
+    // below and re-apply normally — no pop-up, no block. Same
+    // canonical comparison and soft-delete exclusion as the pending
+    // guard above.
+    const waitlistedRows: Array<{ id: string; email: string }> = [];
+    const waitlistedResults = await Promise.all(
+      guardPatterns.map((pattern) =>
+        supabase
+          .from("applications")
+          .select("id, email")
+          .ilike("email", escapeIlike(pattern))
+          .in("status", ["waitlisted"])
+          .is("deleted_at", null)
+          .limit(10)
+      )
+    );
+    for (const { data } of waitlistedResults) waitlistedRows.push(...(data ?? []));
+    const waitlistedApplication = waitlistedRows.find(
+      (row) => canonicalEmail(row.email) === canonical
+    );
+
+    if (waitlistedApplication) {
+      return NextResponse.json(
+        {
+          error: "You are on the waitlist for this application.",
+          code: "waitlisted",
+        },
         { status: 409 }
       );
     }

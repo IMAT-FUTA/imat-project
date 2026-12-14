@@ -86,6 +86,9 @@ type Application = {
   // Earlier applications for the same email, from the list API — status
   // and date only, including cards removed from the queue.
   history?: Array<{ status: string; submittedAt: string }>;
+  // Messages from the applicant about this application, from the list
+  // API — today only waitlist move-up requests, oldest first.
+  messages?: Array<{ id: string; kind: string; body: string; createdAt: string }>;
 };
 
 export default function ApplicationsPage() {
@@ -975,6 +978,17 @@ function ApplicationsContent() {
                               <span className="font-bold text-textDefault">Review notes: </span>
                               {app.review_notes}
                             </p>
+                          )}
+                          {app.messages && app.messages.length > 0 && (
+                            <div className="mt-3">
+                              <p className="text-sm font-bold text-textDefault">Messages from the applicant</p>
+                              {app.messages.map((message) => (
+                                <p key={message.id} className="mt-1 text-sm text-text2">
+                                  {message.body}{" "}
+                                  <span className="text-text3">· {formatDate(message.createdAt)}</span>
+                                </p>
+                              ))}
+                            </div>
                           )}
                         </div>
                       </div>

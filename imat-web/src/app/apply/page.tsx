@@ -12,6 +12,8 @@ import { createSupabaseClient } from "@/lib/supabase/client";
 import { FormSkeleton } from "@/components/ui/skeleton";
 import ApplicationStatusLookup from "@/components/apply/ApplicationStatusLookup";
 import AlreadyMemberModal from "@/components/apply/AlreadyMemberModal";
+import WaitlistModal from "@/components/apply/WaitlistModal";
+import PendingApplicationModal from "@/components/apply/PendingApplicationModal";
 
 const APPLY_DRAFT_STORAGE_KEY = "imat_apply_form_draft_v1";
 
@@ -145,6 +147,13 @@ export default function ApplyPage() {
   // modal (with a way back in) instead of a bare error toast.
   const [alreadyMemberOpen, setAlreadyMemberOpen] = useState(false);
   const [alreadyMemberEmail, setAlreadyMemberEmail] = useState("");
+  // A waitlisted applicant who submits again gets the waitlist modal
+  // (with a "request to move up" action) instead of a second
+  // application; a still-waiting applicant gets the pending modal.
+  const [waitlistOpen, setWaitlistOpen] = useState(false);
+  const [waitlistEmail, setWaitlistEmail] = useState("");
+  const [pendingOpen, setPendingOpen] = useState(false);
+  const [pendingReference, setPendingReference] = useState("");
 
   useEffect(() => {
     let cancelled = false;
@@ -360,12 +369,24 @@ export default function ApplyPage() {
 
       if (!response.ok) {
         // Already a member: open the modal with a way back in (sign in
-        // or a fresh setup email) instead of a bare error toast. Every
-        // other failure — including the pending-application 409 — keeps
-        // the toast.
+        // or a fresh setup email) instead of a bare error toast.
+        // Waitlisted: open the waitlist modal with the move-up request
+        // instead of creating a second application. Still waiting:
+        // open the pending modal instead of a small error toast.
+        // Every other failure keeps the toast.
         if (responseData?.code === "already_member") {
           setAlreadyMemberEmail(dataPayload.email);
           setAlreadyMemberOpen(true);
+          return;
+        }
+        if (responseData?.code === "waitlisted") {
+          setWaitlistEmail(dataPayload.email);
+          setWaitlistOpen(true);
+          return;
+        }
+        if (responseData?.code === "pending_application") {
+          setPendingReference(typeof responseData?.reference === "string" ? responseData.reference : "");
+          setPendingOpen(true);
           return;
         }
         throw new Error(responseData?.error || "Application submission failed.");
@@ -851,6 +872,18 @@ export default function ApplyPage() {
           open={alreadyMemberOpen}
           email={alreadyMemberEmail}
           onClose={() => setAlreadyMemberOpen(false)}
+        />
+
+        <WaitlistModal
+          open={waitlistOpen}
+          email={waitlistEmail}
+          onClose={() => setWaitlistOpen(false)}
+        />
+
+        <PendingApplicationModal
+          open={pendingOpen}
+          reference={pendingReference}
+          onClose={() => setPendingOpen(false)}
         />
 
       </form>

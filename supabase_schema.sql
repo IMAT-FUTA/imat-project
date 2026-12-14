@@ -218,6 +218,23 @@ CREATE TABLE IF NOT EXISTS applications (
 );
 
 
+-- 4b. APPLICATION MESSAGES (20261213): messages from an applicant about
+-- their own application — today only a waitlisted applicant asking to
+-- move up the waitlist. One row per request, shown under the application
+-- card on the dashboard. Written only by the service-role API; RLS is
+-- enabled with no public policy (see the RLS section below).
+CREATE TABLE IF NOT EXISTS application_messages (
+  id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+  application_id UUID NOT NULL REFERENCES applications(id) ON DELETE CASCADE,
+  kind TEXT NOT NULL DEFAULT 'waitlist_request',
+  body TEXT NOT NULL,
+  created_at TIMESTAMPTZ DEFAULT now()
+);
+
+CREATE INDEX IF NOT EXISTS application_messages_application_created_idx
+  ON application_messages (application_id, created_at);
+
+
 -- 5. DEFECTS
 CREATE TABLE IF NOT EXISTS defects (
   id TEXT PRIMARY KEY DEFAULT 'DEF-' || UPPER(SUBSTR(MD5(RANDOM()::TEXT), 1, 6)),
@@ -875,6 +892,7 @@ ALTER TABLE push_subscriptions ENABLE ROW LEVEL SECURITY;
 ALTER TABLE notifications ENABLE ROW LEVEL SECURITY;
 ALTER TABLE site_social_links ENABLE ROW LEVEL SECURITY;
 ALTER TABLE applications ENABLE ROW LEVEL SECURITY;
+ALTER TABLE application_messages ENABLE ROW LEVEL SECURITY;
 ALTER TABLE intake_cycles ENABLE ROW LEVEL SECURITY;
 ALTER TABLE contact_messages ENABLE ROW LEVEL SECURITY;
 ALTER TABLE wiki_pages FORCE ROW LEVEL SECURITY;
