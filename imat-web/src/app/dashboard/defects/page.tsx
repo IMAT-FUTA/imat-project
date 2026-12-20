@@ -325,7 +325,7 @@ function InternalDefectsLogContent() {
   };
 
    return (
-     <div className="mx-auto max-w-7xl px-4 py-4 animate-in fade-in duration-500 sm:px-6 sm:py-6">
+     <div className="mx-auto w-full px-4 py-4 animate-in fade-in duration-500 sm:px-6 sm:py-6">
        
        <Breadcrumbs className="mb-3 sm:mb-8" />
        
@@ -495,23 +495,23 @@ function InternalDefectsLogContent() {
       {/* Desktop: table. Phones: stacked cards (same pattern as the
           applications page), with the full action as a wide button. */}
       <div className="glass-panel hidden overflow-x-auto rounded-xl md:block">
-        <table className="w-full text-left border-collapse min-w-[820px]">
+        <table className="w-full text-left border-collapse min-w-[680px]">
           <thead>
             <tr className="bg-bg border-b border-soft font-mono text-[10px] uppercase text-text3 tracking-wider">
-              <th className="p-4 font-medium">Tracking ID / Title</th>
-              <th className="p-4 font-medium">Category</th>
-              <th className="p-4 font-medium">Recorded Severity</th>
-              <th className="p-4 font-medium">FUTA Zone</th>
-              <th className="p-4 font-medium">Field Officer</th>
-              <th className="p-4 font-medium">GPS Vector</th>
-              <th className="p-4 font-medium">Status</th>
-              <th className="p-4 font-medium text-right">Actions</th>
+              <th className="p-3 font-medium">Tracking ID / Title</th>
+              <th className="p-3 font-medium">Category</th>
+              <th className="p-3 font-medium">Recorded Severity</th>
+              <th className="p-3 font-medium">FUTA Zone</th>
+              <th className="p-3 font-medium">Field Officer</th>
+              <th className="p-3 font-medium">GPS Vector</th>
+              <th className="p-3 font-medium">Status</th>
+              <th className="p-3 font-medium text-right">Actions</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-borderDark/50 text-sm text-textDefault">
             {loading ? (
               <tr>
-                <td colSpan={8} className="p-4">
+                <td colSpan={8} className="p-3">
                   <div className="space-y-3" aria-hidden="true">
                     {Array.from({ length: 5 }).map((_, i) => (
                       <Sk key={i} className="h-10 w-full" />
@@ -532,24 +532,30 @@ function InternalDefectsLogContent() {
             ) : (
               filteredDefects.map(defect => (
                 <tr key={defect.id} className="hover:bg-bg/50 transition-colors">
-                  <td className="p-4">
+                  <td className="p-3">
                     <div className="font-mono text-xs text-text3 mb-1">{defect.id}</div>
-                    <div className="font-medium max-w-[320px] truncate" title={defect.title}>{defect.title}</div>
+                    <div className="font-medium max-w-[200px] truncate" title={defect.title}>{defect.title}</div>
                     <div className="text-[10px] text-text3 mt-1 uppercase" title={new Date(defect.created_at).toLocaleString()}>
                       {formatDistanceToNow(new Date(defect.created_at))} ago
                     </div>
                   </td>
-                  <td className="p-4 text-text2">{boardCategory(defect.category) ?? "General"}</td>
-                  <td className="p-4">
+                  <td className="p-3 text-text2">{boardCategory(defect.category) ?? "General"}</td>
+                  <td className="p-3">
                     {getSeverityBadge(defect.severity)}
                   </td>
-                  <td className="p-4 text-text2 max-w-[220px] truncate" title={defect.campus_zones?.name || "Unmapped"}>
+                  <td className="p-3 text-text2 max-w-[140px] truncate" title={defect.campus_zones?.name || "Unmapped"}>
                     {defect.campus_zones?.name || "Unmapped"}
                   </td>
-                  <td className="p-4 text-text2">
-                    {defect.assignee?.full_name || <span className="text-text3 italic text-xs">Unassigned</span>}
+                  <td className="p-3 text-text2">
+                    {defect.assignee?.full_name ? (
+                      <span className="block max-w-[120px] truncate" title={defect.assignee.full_name}>
+                        {defect.assignee.full_name}
+                      </span>
+                    ) : (
+                      <span className="text-text3 italic text-xs">Unassigned</span>
+                    )}
                   </td>
-                  <td className="p-4">
+                  <td className="p-3">
                     {defect.location_lat && defect.location_lng ? (
                        <DirectionsButton
                          lat={defect.location_lat}
@@ -560,10 +566,10 @@ function InternalDefectsLogContent() {
                          <MapIcon size={12}/> Directions
                        </DirectionsButton>
                     ) : (
-                       <span className="text-text3 font-mono text-xs">Location not recorded</span>
+                       <span className="text-text3 font-mono text-xs" title="Location not recorded">Not recorded</span>
                     )}
                   </td>
-                  <td className="p-4">
+                  <td className="p-3">
                     <div className="flex flex-wrap items-center gap-1">
                       <span className={`badge ${STATUS_BADGE[defect.status] ?? "badge-neutral"}`}>
                         {STATUS_LABEL[defect.status] ?? defect.status.replace(/_/g, " ")}
@@ -578,10 +584,10 @@ function InternalDefectsLogContent() {
                       )}
                     </div>
                   </td>
-                  <td className="p-4 text-right">
+                  <td className="p-3 text-right">
                     <div className="flex items-center justify-end gap-3">
                       <Link href={`/dashboard/defects/${defect.id}`} className="text-xs text-text2 hover:text-primary underline flex items-center justify-end gap-1">
-                         <FileText size={14}/> Open details
+                         <FileText size={14}/> Details
                       </Link>
                       {isAdminOrOwner(viewerRole) ? (
                         <button

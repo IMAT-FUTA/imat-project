@@ -510,7 +510,7 @@ export default function ApprovalsList({
                 {expanded && (
                   <div className="mt-5 space-y-5 border-t border-soft pt-5">
                     <ExpandedContent item={item} />
-                    <div className="sticky bottom-3 space-y-3 rounded-xl border border-warning/40 bg-warning/5 p-4 shadow-lg shadow-black/10">
+                    <div className="space-y-3 rounded-xl border border-warning/40 bg-warning/5 p-4">
                       <p className="text-sm font-semibold text-textDefault">
                         Waiting for your approval — approving publishes this item.
                       </p>

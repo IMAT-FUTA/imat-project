@@ -163,9 +163,12 @@ export default async function WikiIndexPage({
           </span>
         }
       >
-      <form method="get" className="mb-4 sm:mb-6 flex flex-col gap-3 sm:flex-row sm:items-center">
+      {/* Search on its own row, then category / status / sort / Search on a
+          wrapping row: one packed row squeezes the search field down to a
+          sliver over the category select and clips the Search button. */}
+      <form method="get" className="mb-4 sm:mb-6 space-y-3">
         {mineOnly && <input type="hidden" name="mine" value="1" />}
-        <div className="relative flex-1">
+        <div className="relative">
           <Search size={16} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-text3" />
           <input
             type="search"
@@ -176,6 +179,7 @@ export default async function WikiIndexPage({
             className="w-full rounded-lg border border-soft bg-bg2 py-2.5 pl-9 pr-3 text-sm text-textDefault placeholder:text-text3 focus:border-primary focus:outline-none"
           />
         </div>
+        <div className="flex flex-wrap items-center gap-3">
         <select
           name="category"
           defaultValue={category}
@@ -215,6 +219,7 @@ export default async function WikiIndexPage({
             Clear
           </Link>
         )}
+        </div>
       </form>
       </MobileFilterPanel>
 
