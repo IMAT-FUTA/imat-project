@@ -61,14 +61,31 @@ export default function DashboardShell({
   const [loading, setLoading] = useState(true);
   const [hasSession, setHasSession] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
-  // Desktop sidebar: a collapsed icon rail by default. Hovering the rail
-  // expands it so the names show; the toggle pins it open. The only time
-  // it opens on its own is right after sign-in (the login page sets the
-  // session flag) — so a new member sees the labels, and the toggle, once
-  // before it settles to the rail. The pinned choice persists per device.
+  // Desktop sidebar: a collapsed icon rail by default. The toggle pins it
+  // open; the choice persists per device, so the sidebar stays exactly
+  // how the member left it. Hovering an icon in the rail shows a small
+  // label popup next to it — the sidebar itself never opens on hover.
+  // The only time it opens on its own is right after sign-in (the login
+  // page sets the session flag) — so a new member sees the labels, and
+  // the toggle, once before it settles to the rail.
   const [sidebarPinned, setSidebarPinned] = useState(false);
-  const [sidebarHovered, setSidebarHovered] = useState(false);
-  const sidebarExpanded = sidebarPinned || sidebarHovered;
+  const sidebarExpanded = sidebarPinned;
+  // Floating label next to the hovered rail icon: { label, centreY }.
+  const [hoveredNav, setHoveredNav] = useState<{ label: string; centreY: number } | null>(null);
+
+  // Hover props for a rail item: show its name in the floating popup
+  // while the rail is collapsed; nothing when the sidebar is open (the
+  // names are already visible inline).
+  const navTipProps = (label: string) =>
+    sidebarExpanded
+      ? {}
+      : {
+          onMouseEnter: (e: React.MouseEvent<HTMLElement>) => {
+            const rect = e.currentTarget.getBoundingClientRect();
+            setHoveredNav({ label, centreY: rect.top + rect.height / 2 });
+          },
+          onMouseLeave: () => setHoveredNav(null),
+        };
 
   useEffect(() => {
     try {
@@ -426,8 +443,6 @@ export default function DashboardShell({
     <div className="min-h-screen flex flex-col md:h-dvh md:flex-row md:overflow-hidden">
       <OfflineBanner />
       <aside
-        onMouseEnter={() => setSidebarHovered(true)}
-        onMouseLeave={() => setSidebarHovered(false)}
         className={`hidden flex-col overflow-x-hidden border-r border-borderDark bg-surfaceStrong text-textDefault transition-all duration-200 ease-in-out md:sticky md:top-0 md:flex md:h-dvh md:shrink-0 ${sidebarExpanded ? "w-72" : "w-16"}`}
       >
          <div className={`flex border-b border-borderDark ${sidebarExpanded ? "items-center gap-3 p-6" : "flex-col items-center gap-3 p-4"}`}>
@@ -459,13 +474,16 @@ export default function DashboardShell({
               {sidebarPinned ? <PanelLeftClose size={18} /> : <PanelLeftOpen size={18} />}
             </button>
          </div>
-         <nav className={`scrollbar-thin min-h-0 flex-grow space-y-2 overflow-y-auto overflow-x-hidden ${sidebarExpanded ? "p-4" : "p-2"}`}>
+         <nav
+           onScroll={() => setHoveredNav(null)}
+           className={`scrollbar-thin min-h-0 flex-grow space-y-2 overflow-y-auto overflow-x-hidden ${sidebarExpanded ? "p-4" : "p-2"}`}
+         >
             {navItems.map((item) => (
               <Link
                 key={item.href}
                 href={item.href}
                 aria-current={isActiveNavItem(item.href) ? "page" : undefined}
-                title={item.label}
+                {...navTipProps(item.label)}
                 className={navItemClassName(item.href, item.classes, sidebarExpanded)}
               >
                 <item.icon size={18} className="shrink-0" />
@@ -479,14 +497,14 @@ export default function DashboardShell({
             ) : null}
 
             {['admin', 'owner', 'field_officer', 'technical_officer'].includes(profile?.role || '') && (
-              <Link href="/dashboard/defects/new" title="New Assessment" className={`flex items-center gap-3 rounded-md py-3 text-sm font-bold text-warning transition-colors hover:bg-warning/10 hover:text-warning ${sidebarExpanded ? "px-4" : "justify-center px-2"}`}>
+              <Link href="/dashboard/defects/new" {...navTipProps("New Assessment")} className={`flex items-center gap-3 rounded-md py-3 text-sm font-bold text-warning transition-colors hover:bg-warning/10 hover:text-warning ${sidebarExpanded ? "px-4" : "justify-center px-2"}`}>
                  <Plus size={18} className="shrink-0" />
                  {sidebarExpanded ? <span className="whitespace-nowrap">New Assessment</span> : null}
                </Link>
             )}
 
             {isMemberAuthor(profile?.role) && (
-               <Link href="/dashboard/campaigns/new" title="Broadcast & Campaigns" className={`flex items-center gap-3 rounded-md py-3 text-sm font-medium text-text2 transition-colors hover:bg-bg3 hover:text-textDefault ${sidebarExpanded ? "px-4" : "justify-center px-2"}`}>
+               <Link href="/dashboard/campaigns/new" {...navTipProps("Broadcast & Campaigns")} className={`flex items-center gap-3 rounded-md py-3 text-sm font-medium text-text2 transition-colors hover:bg-bg3 hover:text-textDefault ${sidebarExpanded ? "px-4" : "justify-center px-2"}`}>
                  <Megaphone size={18} className="shrink-0" />
                  {sidebarExpanded ? <span className="whitespace-nowrap">Broadcast & Campaigns</span> : null}
                </Link>
@@ -496,22 +514,22 @@ export default function DashboardShell({
               <div className="px-4 pb-1 pt-2 font-mono text-[10px] uppercase tracking-wider text-text3">Public Portal</div>
             ) : null}
 
-            <Link href="/issues" aria-current={isActiveNavItem("/issues") ? "page" : undefined} title="Issue Tracker" className={portalLinkClassName("/issues", sidebarExpanded)}>
+            <Link href="/issues" aria-current={isActiveNavItem("/issues") ? "page" : undefined} {...navTipProps("Issue Tracker")} className={portalLinkClassName("/issues", sidebarExpanded)}>
               <Map size={18} className="shrink-0" /> {sidebarExpanded ? <span className="whitespace-nowrap">Issue Tracker</span> : null}
             </Link>
-            <Link href="/map" aria-current={isActiveNavItem("/map") ? "page" : undefined} title="Campus Map" className={portalLinkClassName("/map", sidebarExpanded)}>
+            <Link href="/map" aria-current={isActiveNavItem("/map") ? "page" : undefined} {...navTipProps("Campus Map")} className={portalLinkClassName("/map", sidebarExpanded)}>
               <MapPin size={18} className="shrink-0" /> {sidebarExpanded ? <span className="whitespace-nowrap">Campus Map</span> : null}
             </Link>
-            <Link href="/evidence" aria-current={isActiveNavItem("/evidence") ? "page" : undefined} title="Evidence Gallery" className={portalLinkClassName("/evidence", sidebarExpanded)}>
+            <Link href="/evidence" aria-current={isActiveNavItem("/evidence") ? "page" : undefined} {...navTipProps("Evidence Gallery")} className={portalLinkClassName("/evidence", sidebarExpanded)}>
               <FileText size={18} className="shrink-0" /> {sidebarExpanded ? <span className="whitespace-nowrap">Evidence Gallery</span> : null}
             </Link>
-            <Link href="/newsroom" aria-current={isActiveNavItem("/newsroom") ? "page" : undefined} title="Newsroom" className={portalLinkClassName("/newsroom", sidebarExpanded)}>
+            <Link href="/newsroom" aria-current={isActiveNavItem("/newsroom") ? "page" : undefined} {...navTipProps("Newsroom")} className={portalLinkClassName("/newsroom", sidebarExpanded)}>
               <Megaphone size={18} className="shrink-0" /> {sidebarExpanded ? <span className="whitespace-nowrap">Newsroom</span> : null}
             </Link>
 
          </nav>
          <div className="border-t border-borderDark bg-bg2 p-4 text-sm text-text3">
-            <button onClick={handleLogout} title="Sign Out" className={`flex w-full items-center gap-3 rounded-md py-3 text-left font-medium transition-colors hover:bg-danger/10 hover:text-danger ${sidebarExpanded ? "px-4" : "justify-center px-2"}`}>
+            <button onClick={handleLogout} {...navTipProps("Sign Out")} className={`flex w-full items-center gap-3 rounded-md py-3 text-left font-medium transition-colors hover:bg-danger/10 hover:text-danger ${sidebarExpanded ? "px-4" : "justify-center px-2"}`}>
               <LogOut size={18} className="shrink-0" /> {sidebarExpanded ? <span className="whitespace-nowrap">Sign Out</span> : null}
             </button>
          </div>
@@ -614,6 +632,15 @@ export default function DashboardShell({
           {children}
         </div>
       </main>
+      {hoveredNav ? (
+        <div
+          aria-hidden="true"
+          className="pointer-events-none fixed left-[72px] z-50 -translate-y-1/2 whitespace-nowrap rounded-md border border-borderDark bg-surfaceStrong px-3 py-2 text-sm font-bold text-textDefault shadow-xl"
+          style={{ top: hoveredNav.centreY }}
+        >
+          {hoveredNav.label}
+        </div>
+      ) : null}
     </div>
   );
 }
