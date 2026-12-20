@@ -4,12 +4,15 @@ import { createSupabaseClient } from "@/lib/supabase/server";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 import { isAdminOrOwner } from "@/lib/access";
 import { enforceRateLimit } from "@/lib/serverRateLimit";
+import { isInPast, otherOpenCycleError } from "@/lib/intakeCycles";
 
 // Intake-cycle management (owner/admin only). The table existed with zero
 // UI: cycles can now be opened, closed and tracked. "Open" is the
 // is_active flag; the dates describe the window. Slots filled counts
-// applications linked to the cycle — today the public form does not
-// attach a cycle, so counts start at 0 and grow once cycles are in use.
+// applications linked to the cycle — the public form attaches the open
+// cycle, so counts grow as applications come in. Members belong to a
+// cycle too (users.intake_cycle_id), so a cycle is also the cohort for
+// send-off and handover.
 const createSchema = z.object({
   name: z.string().trim().min(1).max(120),
   open_date: z.string().datetime({ offset: true }),
@@ -79,10 +82,30 @@ export async function GET() {
       if (cycleId) filled.set(cycleId, (filled.get(cycleId) ?? 0) + 1);
     }
 
+    // Members per cycle, in one read — the roster lives on the users
+    // row (intake_cycle_id), so the page can group without more calls.
+    const { data: members, error: membersError } = await admin
+      .from("users")
+      .select("id, full_name, role, status, level, intake_cycle_id")
+      .order("full_name");
+
+    if (membersError) {
+      console.error("List intake cycles: failed to load members.");
+      return NextResponse.json({ error: "Could not load intake cycles." }, { status: 500 });
+    }
+
     return NextResponse.json({
       cycles: (cycles ?? []).map((cycle) => ({
         ...cycle,
         applications_count: filled.get(cycle.id) ?? 0,
+      })),
+      members: (members ?? []).map((member) => ({
+        id: member.id,
+        full_name: member.full_name,
+        role: member.role,
+        status: member.status,
+        level: member.level,
+        intake_cycle_id: member.intake_cycle_id,
       })),
     });
   } catch {
@@ -123,6 +146,20 @@ export async function POST(request: NextRequest) {
     );
   }
 
+  // A cycle window cannot start in the past or end in the past.
+  if (isInPast(parsed.data.open_date)) {
+    return NextResponse.json(
+      { error: "The open date cannot be in the past." },
+      { status: 400 }
+    );
+  }
+  if (isInPast(parsed.data.close_date)) {
+    return NextResponse.json(
+      { error: "The close date cannot be in the past." },
+      { status: 400 }
+    );
+  }
+
   const auth = await requireManager();
   if ("error" in auth) {
     return NextResponse.json({ error: auth.error }, { status: auth.status });
@@ -130,6 +167,13 @@ export async function POST(request: NextRequest) {
 
   try {
     const admin = createSupabaseAdminClient();
+
+    // One open application window at a time.
+    const openError = await otherOpenCycleError(admin);
+    if (openError) {
+      return NextResponse.json({ error: openError }, { status: 400 });
+    }
+
     const { data, error } = await admin
       .from("intake_cycles")
       .insert({

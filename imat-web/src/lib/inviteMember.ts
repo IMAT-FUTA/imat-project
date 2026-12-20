@@ -43,6 +43,10 @@ export type InviteMemberInput = {
   phone?: string | null;
   level?: number | null;
   cgpa?: number | null;
+  /** Intake cycle the new member joins (application accepts only):
+   * the application's cycle when it has one, else the open cycle.
+   * Left out when there is no cycle to join. */
+  intakeCycleId?: string | null;
 };
 
 export type InviteMemberResult =
@@ -115,7 +119,9 @@ export async function inviteMember(
   const memberStatus = existingRow?.status ?? "pending";
 
   // Upsert so a retried accept reuses the member row instead of failing
-  // on the primary key / email uniqueness.
+  // on the primary key / email uniqueness. intake_cycle_id is only set
+  // when a cycle was resolved — an undefined value is left out of the
+  // payload, so a retry never clears a cycle the member already has.
   const { error: upsertError } = await admin.from("users").upsert(
     {
       id: authUserId,
@@ -127,6 +133,7 @@ export async function inviteMember(
       cgpa: input.cgpa ?? null,
       role,
       status: memberStatus,
+      ...(input.intakeCycleId ? { intake_cycle_id: input.intakeCycleId } : {}),
     },
     { onConflict: "id" }
   );

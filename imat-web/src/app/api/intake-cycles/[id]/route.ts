@@ -4,6 +4,7 @@ import { createSupabaseClient } from "@/lib/supabase/server";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 import { isAdminOrOwner } from "@/lib/access";
 import { enforceRateLimit } from "@/lib/serverRateLimit";
+import { isInPast, otherOpenCycleError } from "@/lib/intakeCycles";
 
 // Edit an intake cycle, or open/close it (is_active). Closing a cycle
 // stops nothing retroactively — applications already linked stay linked.
@@ -91,7 +92,7 @@ export async function PATCH(
 
     const { data: existing, error: existingError } = await admin
       .from("intake_cycles")
-      .select("id, open_date, close_date")
+      .select("id, open_date, close_date, is_active")
       .eq("id", cycleId)
       .single();
 
@@ -106,6 +107,36 @@ export async function PATCH(
         { error: "The close date must be after the open date." },
         { status: 400 }
       );
+    }
+
+    // A date that actually moves cannot move into the past. Dates left
+    // alone keep whatever they already are, so editing a live cycle's
+    // name or slots never trips on its own dates.
+    const openMoved =
+      parsed.data.open_date !== undefined &&
+      new Date(parsed.data.open_date).getTime() !== new Date(existing.open_date).getTime();
+    const closeMoved =
+      parsed.data.close_date !== undefined &&
+      new Date(parsed.data.close_date).getTime() !== new Date(existing.close_date).getTime();
+    if (openMoved && isInPast(parsed.data.open_date as string)) {
+      return NextResponse.json(
+        { error: "The open date cannot be in the past." },
+        { status: 400 }
+      );
+    }
+    if (closeMoved && isInPast(parsed.data.close_date as string)) {
+      return NextResponse.json(
+        { error: "The close date cannot be in the past." },
+        { status: 400 }
+      );
+    }
+
+    // Reopening is opening a window: only one cycle can be open.
+    if (parsed.data.is_active === true && existing.is_active === false) {
+      const openError = await otherOpenCycleError(admin, cycleId);
+      if (openError) {
+        return NextResponse.json({ error: openError }, { status: 400 });
+      }
     }
 
     const { data, error } = await admin

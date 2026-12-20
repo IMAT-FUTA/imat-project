@@ -21,6 +21,15 @@ type Cycle = {
   applications_count: number;
 };
 
+type Member = {
+  id: string;
+  full_name: string;
+  role: string;
+  status: string;
+  level: number | null;
+  intake_cycle_id: string | null;
+};
+
 const toInputValue = (iso: string) => {
   const d = new Date(iso);
   const pad = (n: number) => String(n).padStart(2, "0");
@@ -38,10 +47,16 @@ const formatDateTime = (iso: string) =>
 
 export default function IntakeCyclesPage() {
   const [cycles, setCycles] = useState<Cycle[]>([]);
+  const [members, setMembers] = useState<Member[]>([]);
   const [loading, setLoading] = useState(true);
   const [callerRole, setCallerRole] = useState<string | null>(null);
   const [showCreate, setShowCreate] = useState(false);
   const [saving, setSaving] = useState(false);
+
+  // Manage-members modal (one cycle at a time).
+  const [managingCycle, setManagingCycle] = useState<Cycle | null>(null);
+  const [pickedIds, setPickedIds] = useState<Set<string>>(new Set());
+  const [savingMembers, setSavingMembers] = useState(false);
 
   // Create form.
   const [name, setName] = useState("");
@@ -79,13 +94,24 @@ export default function IntakeCyclesPage() {
       const payload = await res.json().catch(() => ({}));
       if (!res.ok) {
         toast.error(payload.error || "Could not load intake cycles.");
-      } else if (payload.cycles) {
-        setCycles(payload.cycles as Cycle[]);
+      } else {
+        if (payload.cycles) setCycles(payload.cycles as Cycle[]);
+        if (payload.members) setMembers(payload.members as Member[]);
       }
       setLoading(false);
     };
     void fetchData();
   }, [supabase]);
+
+  // Escape closes the manage-members modal.
+  useEffect(() => {
+    if (!managingCycle) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") closeManageMembers();
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [managingCycle]);
 
   const handleCreate = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -185,6 +211,89 @@ export default function IntakeCyclesPage() {
     }
   };
 
+  // Members without a cycle, and the cycle a member is in (if any).
+  // Applicant rows are not members yet and never appear in the picker.
+  const assignableMembers = members.filter((member) => member.role !== "applicant");
+  const unassignedMembers = assignableMembers.filter((member) => !member.intake_cycle_id);
+  const cycleNameById = new Map(cycles.map((cycle) => [cycle.id, cycle.name]));
+  const membersInCycle = (cycleId: string) =>
+    assignableMembers.filter((member) => member.intake_cycle_id === cycleId);
+
+  const openManageMembers = (cycle: Cycle) => {
+    setManagingCycle(cycle);
+    setPickedIds(new Set(membersInCycle(cycle.id).map((member) => member.id)));
+  };
+
+  const closeManageMembers = () => {
+    setManagingCycle(null);
+    setPickedIds(new Set());
+  };
+
+  const togglePicked = (memberId: string) => {
+    setPickedIds((current) => {
+      const next = new Set(current);
+      if (next.has(memberId)) next.delete(memberId);
+      else next.add(memberId);
+      return next;
+    });
+  };
+
+  const handleSaveMembers = async () => {
+    if (!managingCycle) return;
+    setSavingMembers(true);
+    try {
+      const res = await fetch(`/api/intake-cycles/${managingCycle.id}/members`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ member_ids: Array.from(pickedIds) }),
+      });
+      const payload = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(payload.error || "Could not update the members.");
+      // The roster comes back for this cycle; everyone else's cycle
+      // is unchanged, so only rows touching this cycle move.
+      const rosterIds = new Set((payload.members as Member[]).map((member) => member.id));
+      setMembers((current) =>
+        current.map((member) => {
+          if (rosterIds.has(member.id)) {
+            return (payload.members as Member[]).find((row) => row.id === member.id) ?? member;
+          }
+          if (member.intake_cycle_id === managingCycle.id) {
+            return { ...member, intake_cycle_id: null };
+          }
+          return member;
+        })
+      );
+      toast.success(`"${managingCycle.name}" roster updated.`);
+      closeManageMembers();
+    } catch (error) {
+      toast.error((error as Error).message || "Something went wrong. Please try again.");
+    } finally {
+      setSavingMembers(false);
+    }
+  };
+
+  // One checkbox row for the manage-members modal. A plain function
+  // returning JSX (not a component), so toggling never remounts it.
+  const memberRow = (member: Member, note?: string) => (
+    <label
+      key={member.id}
+      className="flex cursor-pointer items-center gap-3 rounded-lg border border-soft bg-bg px-3 py-2 text-sm text-textDefault hover:border-primary"
+    >
+      <input
+        type="checkbox"
+        checked={pickedIds.has(member.id)}
+        onChange={() => togglePicked(member.id)}
+        className="h-4 w-4 shrink-0 accent-primary"
+      />
+      <span className="min-w-0 flex-1 truncate">
+        {member.full_name}
+        {member.level ? ` · ${member.level}L` : ""}
+        {member.status !== "active" ? ` (${member.status})` : ""}
+      </span>
+      {note ? <span className="shrink-0 text-xs text-text3">{note}</span> : null}
+    </label>
+  );
+
   if (loading) {
     return (
       <div className="mx-auto max-w-6xl animate-in fade-in duration-500 px-4 py-6 sm:px-6">
@@ -235,6 +344,31 @@ export default function IntakeCyclesPage() {
         </button>
       </div>
 
+      {unassignedMembers.length > 0 && (
+        <div className="glass-panel mb-8 rounded-xl p-5">
+          <h2 className="text-sm font-bold text-textDefault">
+            {unassignedMembers.length} member{unassignedMembers.length === 1 ? "" : "s"} not in any cycle yet
+          </h2>
+          <p className="mt-1 text-sm text-text2">
+            {unassignedMembers.map((member) => member.full_name).join(", ")}
+          </p>
+          {cycles.length > 0 ? (
+            <button
+              type="button"
+              onClick={() => {
+                const open = cycles.find((cycle) => cycle.is_active) ?? cycles[0];
+                if (open) openManageMembers(open);
+              }}
+              className="btn btn-primary btn-sm mt-3"
+            >
+              Assign them to a cycle
+            </button>
+          ) : (
+            <p className="mt-2 text-sm text-text3">Create a cycle first, then assign them.</p>
+          )}
+        </div>
+      )}
+
       {showCreate && (
         <form onSubmit={handleCreate} className="glass-panel mb-8 rounded-xl p-5">
           <h2 className="mb-4 text-sm font-bold uppercase tracking-wider text-textDefault">
@@ -268,6 +402,7 @@ export default function IntakeCyclesPage() {
               <input
                 type="datetime-local"
                 value={openDate}
+                min={toInputValue(new Date().toISOString())}
                 onChange={(e) => setOpenDate(e.target.value)}
                 className="mt-1 w-full rounded-lg border border-borderDark bg-surfaceStrong p-3 text-sm font-normal text-textDefault focus:border-primary focus:outline-none"
               />
@@ -277,6 +412,7 @@ export default function IntakeCyclesPage() {
               <input
                 type="datetime-local"
                 value={closeDate}
+                min={toInputValue(new Date().toISOString())}
                 onChange={(e) => setCloseDate(e.target.value)}
                 className="mt-1 w-full rounded-lg border border-borderDark bg-surfaceStrong p-3 text-sm font-normal text-textDefault focus:border-primary focus:outline-none"
               />
@@ -349,6 +485,37 @@ export default function IntakeCyclesPage() {
                     </p>
                     <div className="mt-2 h-2 w-full max-w-xs overflow-hidden rounded-full bg-bg3" role="progressbar" aria-valuenow={fillPct} aria-valuemin={0} aria-valuemax={100} aria-label={`${cycle.name} slots filled`}>
                       <div className="h-full rounded-full bg-primary transition-all" style={{ width: `${fillPct}%` }} />
+                    </div>
+                    <div className="mt-3">
+                      <p className="text-sm text-text2">
+                        Members:{" "}
+                        <span className="font-bold text-textDefault">
+                          {membersInCycle(cycle.id).length}
+                        </span>
+                      </p>
+                      {membersInCycle(cycle.id).length > 0 ? (
+                        <ul className="mt-1.5 flex flex-wrap gap-1.5">
+                          {membersInCycle(cycle.id).map((member) => (
+                            <li
+                              key={member.id}
+                              className="rounded-full border border-soft bg-bg px-2.5 py-1 text-xs font-semibold text-textDefault"
+                            >
+                              {member.full_name}
+                              {member.level ? ` · ${member.level}L` : ""}
+                              {member.status !== "active" ? ` (${member.status})` : ""}
+                            </li>
+                          ))}
+                        </ul>
+                      ) : (
+                        <p className="mt-1 text-sm text-text3">No members in this cycle yet.</p>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => openManageMembers(cycle)}
+                        className="btn btn-outline btn-sm mt-2"
+                      >
+                        Manage members
+                      </button>
                     </div>
                   </div>
                   <div className="flex flex-wrap gap-2">
@@ -427,6 +594,91 @@ export default function IntakeCyclesPage() {
               </article>
             );
           })}
+        </div>
+      )}
+
+      {managingCycle && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-sm"
+          onClick={(event) => {
+            if (event.target === event.currentTarget) closeManageMembers();
+          }}
+        >
+          <div
+            className="w-full max-w-md rounded-xl bg-surfaceStrong p-5 shadow-xl"
+            role="dialog"
+            aria-modal="true"
+            aria-label={`Members in ${managingCycle.name}`}
+          >
+            <h2 className="text-base font-bold text-textDefault">
+              Members in &ldquo;{managingCycle.name}&rdquo;
+            </h2>
+            <p className="mt-1 text-sm text-text2">
+              Tick the members in this cycle. Unticking one takes them out
+              of it — they go back to no cycle, their member record stays.
+            </p>
+            <div className="mt-4 max-h-[50vh] space-y-1 overflow-y-auto pr-1">
+              {(() => {
+                const inCycle = assignableMembers.filter(
+                  (member) => member.intake_cycle_id === managingCycle.id
+                );
+                const noCycle = assignableMembers.filter((member) => !member.intake_cycle_id);
+                const other = assignableMembers.filter(
+                  (member) =>
+                    member.intake_cycle_id && member.intake_cycle_id !== managingCycle.id
+                );
+                return (
+                  <>
+                    {noCycle.length > 0 && (
+                      <>
+                        <p className="pt-1 text-xs font-bold uppercase tracking-wider text-text3">
+                          No cycle yet
+                        </p>
+                        {noCycle.map((member) => memberRow(member))}
+                      </>
+                    )}
+                    {inCycle.length > 0 && (
+                      <>
+                        <p className="pt-2 text-xs font-bold uppercase tracking-wider text-text3">
+                          In this cycle
+                        </p>
+                        {inCycle.map((member) => memberRow(member))}
+                      </>
+                    )}
+                    {other.length > 0 && (
+                      <>
+                        <p className="pt-2 text-xs font-bold uppercase tracking-wider text-text3">
+                          In another cycle
+                        </p>
+                        {other.map((member) =>
+                          memberRow(
+                            member,
+                            cycleNameById.get(member.intake_cycle_id ?? "") ?? ""
+                          )
+                        )}
+                      </>
+                    )}
+                    {assignableMembers.length === 0 && (
+                      <p className="text-sm text-text3">No members yet.</p>
+                    )}
+                  </>
+                );
+              })()}
+            </div>
+            <div className="mt-4 flex justify-end gap-2">
+              <button type="button" onClick={closeManageMembers} className="btn btn-outline btn-sm">
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={() => void handleSaveMembers()}
+                disabled={savingMembers}
+                className="btn btn-primary btn-sm"
+              >
+                {savingMembers ? "Saving..." : "Save members"}
+              </button>
+            </div>
+          </div>
         </div>
       )}
 

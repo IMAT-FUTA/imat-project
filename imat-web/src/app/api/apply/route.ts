@@ -293,6 +293,24 @@ export async function POST(request: NextRequest) {
       day: "2-digit",
     }).format(new Date());
 
+    // The application joins the open intake cycle when there is one,
+    // so "slots filled" is real and an accepted applicant lands in
+    // that cycle as a member. No open cycle means no attachment — and
+    // a failed lookup must never fail the application itself.
+    let openCycleId: string | null = null;
+    try {
+      const { data: openCycle } = await supabase
+        .from("intake_cycles")
+        .select("id")
+        .eq("is_active", true)
+        .order("created_at", { ascending: false })
+        .limit(1)
+        .maybeSingle();
+      openCycleId = openCycle?.id ?? null;
+    } catch {
+      openCycleId = null;
+    }
+
     const payloadForAppsScript = {
       fullName: parsed.data.fullName,
       matricNumber: parsed.data.matricNumber,
@@ -364,6 +382,7 @@ export async function POST(request: NextRequest) {
         motivation_statement: parsed.data.motivation,
         cv_url: "",
         status: "submitted",
+        ...(openCycleId ? { cycle_id: openCycleId } : {}),
       },
     ])
       .select("id")

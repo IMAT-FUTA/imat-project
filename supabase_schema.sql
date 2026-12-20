@@ -167,6 +167,14 @@ CREATE TABLE IF NOT EXISTS intake_cycles (
   created_at TIMESTAMPTZ DEFAULT now()
 );
 
+-- Member cohorts (20261220): a member belongs to an intake cycle so a
+-- cycle can group its set for send-off and handover. The column lives
+-- here, after the cycles table, because it references it.
+ALTER TABLE users
+ADD COLUMN IF NOT EXISTS intake_cycle_id UUID REFERENCES intake_cycles(id) ON DELETE SET NULL;
+
+CREATE INDEX IF NOT EXISTS users_intake_cycle_id_idx ON users(intake_cycle_id);
+
 
 -- 4. APPLICATIONS
 CREATE TABLE IF NOT EXISTS applications (

@@ -5,6 +5,7 @@ import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 import { canReviewApplications } from "@/lib/access";
 import { canAssignRole, normalizeRolePreference } from "@/lib/roleHierarchy";
 import { inviteMember } from "@/lib/inviteMember";
+import { findOpenCycle } from "@/lib/intakeCycles";
 import { sanitizePlainText } from "@/lib/inputSanitizer";
 import { enforceRateLimit } from "@/lib/serverRateLimit";
 
@@ -121,7 +122,7 @@ export async function POST(
     const { data: application, error: applicationError } = await admin
       .from("applications")
       .select(
-        "id, applicant_name, email, matric_no, phone, level, status, role_preference_1, role_preference_2, role_preference_3"
+        "id, applicant_name, email, matric_no, phone, level, status, cycle_id, role_preference_1, role_preference_2, role_preference_3"
       )
       .eq("id", applicationId)
       .single();
@@ -152,6 +153,19 @@ export async function POST(
     const roleDiffers =
       preferredRoles.length > 0 && !preferredRoles.includes(role);
 
+    // The new member joins a cycle: the application's own cycle when
+    // it has one, else the currently open cycle. No cycle anywhere
+    // means no assignment — resolving it must never fail the accept.
+    let intakeCycleId: string | undefined;
+    try {
+      intakeCycleId =
+        (application as { cycle_id?: string | null }).cycle_id ??
+        (await findOpenCycle(admin))?.id ??
+        undefined;
+    } catch {
+      intakeCycleId = undefined;
+    }
+
     // Shared accept steps (auth user, member row, invite link, acceptance
     // mail) — the same helper the direct invite route uses.
     const result = await inviteMember(admin, {
@@ -162,6 +176,7 @@ export async function POST(
       matricNo: application.matric_no,
       phone: application.phone,
       level: application.level,
+      intakeCycleId,
     });
 
     if (!result.ok) {
