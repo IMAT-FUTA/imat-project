@@ -211,6 +211,14 @@ function LoginForm() {
       }
 
       toast.success("Login successful!");
+      // First view after sign-in opens the sidebar wide, so a new member
+      // sees the labels — and the collapse toggle — before it settles to
+      // the collapsed icon rail. The shell reads and clears this flag.
+      try {
+        window.sessionStorage.setItem("imat:sidebar-intro", "1");
+      } catch {
+        // Storage unavailable — the sidebar just stays collapsed.
+      }
       // Back to where the user was going (or the dashboard by default).
       window.location.assign(next);
     } catch (error) {

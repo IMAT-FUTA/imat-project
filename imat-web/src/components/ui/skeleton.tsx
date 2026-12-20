@@ -422,39 +422,34 @@ export function DashboardHomeSkeleton() {
    itself is still deciding between sidebar and top bar, so the
    skeleton mirrors the shell layout, not a page — a sidebar-shaped
    skeleton + content blocks for members, a plain content skeleton
-   under the already-rendered Navbar for visitors. No visible text:
+   under the already-rendered Navbar for visitors. The sidebar shape is
+   the collapsed icon rail (the shell's default); the post-login wide
+   sidebar animates open from it. No visible text:
    "Loading…" lives only in the aria-label. */
 
 export function DashboardShellSkeleton() {
   return (
     <div role="status" aria-label="Loading…" className="min-h-screen flex flex-col md:h-dvh md:flex-row md:overflow-hidden">
-      <aside className="hidden w-72 flex-col border-r border-borderDark bg-surfaceStrong md:sticky md:top-0 md:flex md:h-dvh md:shrink-0" aria-hidden="true">
-        <div className="flex items-center gap-3 border-b border-borderDark p-6">
+      <aside className="hidden w-16 flex-col border-r border-borderDark bg-surfaceStrong md:sticky md:top-0 md:flex md:h-dvh md:shrink-0" aria-hidden="true">
+        <div className="flex flex-col items-center gap-3 border-b border-borderDark p-4">
           <Sk className="h-10 w-10 shrink-0 rounded-lg" />
-          <div className="min-w-0 flex-1">
-            <SkLine w="w-24" />
-            <SkLine w="w-16" className="mt-2" />
-          </div>
+          <Sk className="h-8 w-8 shrink-0 rounded-md" />
         </div>
-        <div className="min-h-0 flex-grow space-y-2 overflow-hidden p-4">
+        <div className="min-h-0 flex-grow space-y-2 overflow-hidden p-2">
           {Array.from({ length: 10 }).map((_, i) => (
-            <div key={i} className="flex items-center gap-3 rounded-lg px-4 py-3">
+            <div key={i} className="flex items-center justify-center rounded-lg px-2 py-3">
               <Sk className="h-[18px] w-[18px] shrink-0 rounded" />
-              <SkLine w={i % 3 === 0 ? "w-28" : i % 3 === 1 ? "w-36" : "w-24"} />
             </div>
           ))}
-          <SkLine w="w-24" className="px-4 pb-1 pt-2" />
           {Array.from({ length: 4 }).map((_, i) => (
-            <div key={i} className="flex items-center gap-3 rounded-lg px-4 py-3">
+            <div key={i} className="flex items-center justify-center rounded-lg px-2 py-3">
               <Sk className="h-[18px] w-[18px] shrink-0 rounded" />
-              <SkLine w={i % 2 === 0 ? "w-32" : "w-24"} />
             </div>
           ))}
         </div>
         <div className="border-t border-borderDark bg-bg2 p-4">
-          <div className="flex items-center gap-3 rounded-md px-4 py-3">
+          <div className="flex items-center justify-center rounded-md px-2 py-3">
             <Sk className="h-[18px] w-[18px] shrink-0 rounded" />
-            <SkLine w="w-20" />
           </div>
         </div>
       </aside>

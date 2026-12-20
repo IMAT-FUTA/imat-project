@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createSupabaseClient } from "@/lib/supabase/client";
 import { usePathname, useRouter } from "next/navigation";
 import Link from "next/link";
-import { LayoutDashboard, Users, Map, MapPin, BookOpen, LogOut, FileText, BarChart2, Megaphone, Activity, Menu, X, User, Share2, ClipboardList, Mail, Clock, UserPlus, ClipboardCheck, CalendarDays, Home } from "lucide-react";
+import { LayoutDashboard, Users, Map, MapPin, BookOpen, LogOut, FileText, BarChart2, Megaphone, Activity, Menu, X, User, Share2, ClipboardList, Mail, Clock, UserPlus, ClipboardCheck, CalendarDays, Home, PanelLeftClose, PanelLeftOpen, Plus } from "lucide-react";
 import Image from "next/image";
 import optimizeCloudinaryUrl from "@/lib/cloudinary";
 import { toast } from "react-hot-toast";
@@ -61,6 +61,41 @@ export default function DashboardShell({
   const [loading, setLoading] = useState(true);
   const [hasSession, setHasSession] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
+  // Desktop sidebar: a collapsed icon rail by default. Hovering the rail
+  // expands it so the names show; the toggle pins it open. The only time
+  // it opens on its own is right after sign-in (the login page sets the
+  // session flag) — so a new member sees the labels, and the toggle, once
+  // before it settles to the rail. The pinned choice persists per device.
+  const [sidebarPinned, setSidebarPinned] = useState(false);
+  const [sidebarHovered, setSidebarHovered] = useState(false);
+  const sidebarExpanded = sidebarPinned || sidebarHovered;
+
+  useEffect(() => {
+    try {
+      const intro = window.sessionStorage.getItem("imat:sidebar-intro");
+      if (intro) {
+        window.sessionStorage.removeItem("imat:sidebar-intro");
+        setSidebarPinned(true);
+        window.localStorage.setItem("imat:sidebar-expanded", "1");
+        return;
+      }
+      setSidebarPinned(window.localStorage.getItem("imat:sidebar-expanded") === "1");
+    } catch {
+      // Storage unavailable — the sidebar just stays collapsed.
+    }
+  }, []);
+
+  const toggleSidebar = useCallback(() => {
+    setSidebarPinned((current) => {
+      const next = !current;
+      try {
+        window.localStorage.setItem("imat:sidebar-expanded", next ? "1" : "0");
+      } catch {
+        // Storage unavailable — the toggle still works for this visit.
+      }
+      return next;
+    });
+  }, []);
   const [pendingCounts, setPendingCounts] = useState({ news: 0, evidence: 0, wiki: 0, reports: 0 });
   // The four "waiting on you" queues that had no count anywhere:
   // submitted applications, unread contact messages, failed email sends,
@@ -324,21 +359,38 @@ export default function DashboardShell({
     return pathname === href || pathname.startsWith(`${href}/`);
   };
 
-  const navItemClassName = (itemHref: string, baseClasses: string) => {
+  // `expanded` is the desktop sidebar state (pinned or hovered); the
+  // phone slide-over always passes true, so its labels never collapse.
+  const navItemClassName = (itemHref: string, baseClasses: string, expanded: boolean) => {
     const active = isActiveNavItem(itemHref);
     const activeClasses = active
       ? "bg-accent/12 text-accent ring-1 ring-accent/35"
       : baseClasses;
 
-    return `flex items-center gap-3 rounded-lg px-4 py-3 text-sm font-bold transition-colors ${activeClasses}`;
+    return `relative flex items-center gap-3 rounded-lg py-3 text-sm font-bold transition-colors ${expanded ? "px-4" : "justify-center px-2"} ${activeClasses}`;
   };
+
+  // Count badge: inline after the label when expanded; a small badge on
+  // the icon's corner when the rail is collapsed.
+  const navBadge = (badge: number | undefined, expanded: boolean) =>
+    badge ? (
+      <span
+        className={
+          expanded
+            ? "ml-auto inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-warning px-1.5 text-[11px] font-bold text-black"
+            : "absolute right-1 top-1 inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-warning px-1 text-[10px] font-bold text-black"
+        }
+      >
+        {badge}
+      </span>
+    ) : null;
 
   // The Public Portal links are plain links, not navItems — give them the
   // same active treatment so the current page is highlighted when a member
   // is on a sidebar-linked public page.
-  const portalLinkClassName = (href: string) => {
+  const portalLinkClassName = (href: string, expanded: boolean) => {
     const active = isActiveNavItem(href);
-    return `flex items-center gap-3 rounded-md px-4 py-3 text-sm font-medium transition-colors ${
+    return `relative flex items-center gap-3 rounded-md py-3 text-sm font-medium transition-colors ${expanded ? "px-4" : "justify-center px-2"} ${
       active
         ? "bg-accent/12 text-accent ring-1 ring-accent/35"
         : "text-text2 hover:bg-bg3 hover:text-textDefault"
@@ -373,9 +425,13 @@ export default function DashboardShell({
   return (
     <div className="min-h-screen flex flex-col md:h-dvh md:flex-row md:overflow-hidden">
       <OfflineBanner />
-      <aside className="hidden w-72 flex-col border-r border-borderDark bg-surfaceStrong text-textDefault md:sticky md:top-0 md:flex md:h-dvh md:shrink-0">
-         <div className="flex items-center gap-3 border-b border-borderDark p-6">
-            <span className="relative inline-flex h-10 w-10 items-center justify-center rounded-lg border border-borderDark bg-bg2 shadow-[0_10px_24px_rgba(0,0,0,0.35)]">
+      <aside
+        onMouseEnter={() => setSidebarHovered(true)}
+        onMouseLeave={() => setSidebarHovered(false)}
+        className={`hidden flex-col overflow-x-hidden border-r border-borderDark bg-surfaceStrong text-textDefault transition-all duration-200 ease-in-out md:sticky md:top-0 md:flex md:h-dvh md:shrink-0 ${sidebarExpanded ? "w-72" : "w-16"}`}
+      >
+         <div className={`flex border-b border-borderDark ${sidebarExpanded ? "items-center gap-3 p-6" : "flex-col items-center gap-3 p-4"}`}>
+            <span className="relative inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-borderDark bg-bg2 shadow-[0_10px_24px_rgba(0,0,0,0.35)]">
               <Image
                 src="/images/logo.png"
                 alt="IMAT"
@@ -386,59 +442,77 @@ export default function DashboardShell({
                 className="rounded-xl object-contain"
               />
             </span>
-            <div>
-              <div className="font-bold tracking-tight text-textDefault">IMAT Portal</div>
-              <div className="truncate font-mono text-[10px] uppercase tracking-[0.16em] text-text3">{profile?.role.replace("_", " ")}</div>
-            </div>
+            {sidebarExpanded ? (
+              <div className="min-w-0 flex-1">
+                <div className="whitespace-nowrap font-bold tracking-tight text-textDefault">IMAT Portal</div>
+                <div className="truncate font-mono text-[10px] uppercase tracking-[0.16em] text-text3">{profile?.role.replace("_", " ")}</div>
+              </div>
+            ) : null}
+            <button
+              type="button"
+              onClick={toggleSidebar}
+              aria-label={sidebarPinned ? "Collapse sidebar" : "Expand sidebar"}
+              aria-expanded={sidebarPinned}
+              title={sidebarPinned ? "Collapse sidebar" : "Expand sidebar"}
+              className="btn-ghost btn-sm shrink-0 !px-2"
+            >
+              {sidebarPinned ? <PanelLeftClose size={18} /> : <PanelLeftOpen size={18} />}
+            </button>
          </div>
-         <nav className="scrollbar-thin min-h-0 flex-grow space-y-2 overflow-y-auto p-4">
+         <nav className={`scrollbar-thin min-h-0 flex-grow space-y-2 overflow-y-auto overflow-x-hidden ${sidebarExpanded ? "p-4" : "p-2"}`}>
             {navItems.map((item) => (
               <Link
                 key={item.href}
                 href={item.href}
                 aria-current={isActiveNavItem(item.href) ? "page" : undefined}
-                className={navItemClassName(item.href, item.classes)}
+                title={item.label}
+                className={navItemClassName(item.href, item.classes, sidebarExpanded)}
               >
-                <item.icon size={18} /> {item.label}
-                {"badge" in item && item.badge ? (
-                  <span className="ml-auto inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-warning px-1.5 text-[11px] font-bold text-black">{item.badge}</span>
-                ) : null}
+                <item.icon size={18} className="shrink-0" />
+                {sidebarExpanded ? <span className="whitespace-nowrap">{item.label}</span> : null}
+                {"badge" in item ? navBadge(item.badge, sidebarExpanded) : null}
               </Link>
             ))}
 
-            <div className="px-4 pb-1 pt-2 font-mono text-[10px] uppercase tracking-wider text-text3">Field Operations</div>
+            {sidebarExpanded ? (
+              <div className="px-4 pb-1 pt-2 font-mono text-[10px] uppercase tracking-wider text-text3">Field Operations</div>
+            ) : null}
 
             {['admin', 'owner', 'field_officer', 'technical_officer'].includes(profile?.role || '') && (
-              <Link href="/dashboard/defects/new" className="flex items-center gap-3 rounded-md px-4 py-3 text-sm font-bold text-warning transition-colors hover:bg-warning/10 hover:text-warning">
-                 + New Assessment
+              <Link href="/dashboard/defects/new" title="New Assessment" className={`flex items-center gap-3 rounded-md py-3 text-sm font-bold text-warning transition-colors hover:bg-warning/10 hover:text-warning ${sidebarExpanded ? "px-4" : "justify-center px-2"}`}>
+                 <Plus size={18} className="shrink-0" />
+                 {sidebarExpanded ? <span className="whitespace-nowrap">New Assessment</span> : null}
                </Link>
             )}
 
             {isMemberAuthor(profile?.role) && (
-               <Link href="/dashboard/campaigns/new" className="flex items-center gap-3 rounded-md px-4 py-3 text-sm font-medium text-text2 transition-colors hover:bg-bg3 hover:text-textDefault">
-                 <Megaphone size={18} /> Broadcast & Campaigns
+               <Link href="/dashboard/campaigns/new" title="Broadcast & Campaigns" className={`flex items-center gap-3 rounded-md py-3 text-sm font-medium text-text2 transition-colors hover:bg-bg3 hover:text-textDefault ${sidebarExpanded ? "px-4" : "justify-center px-2"}`}>
+                 <Megaphone size={18} className="shrink-0" />
+                 {sidebarExpanded ? <span className="whitespace-nowrap">Broadcast & Campaigns</span> : null}
                </Link>
             )}
 
-            <div className="px-4 pb-1 pt-2 font-mono text-[10px] uppercase tracking-wider text-text3">Public Portal</div>
+            {sidebarExpanded ? (
+              <div className="px-4 pb-1 pt-2 font-mono text-[10px] uppercase tracking-wider text-text3">Public Portal</div>
+            ) : null}
 
-            <Link href="/issues" aria-current={isActiveNavItem("/issues") ? "page" : undefined} className={portalLinkClassName("/issues")}>
-              <Map size={18} /> Issue Tracker
+            <Link href="/issues" aria-current={isActiveNavItem("/issues") ? "page" : undefined} title="Issue Tracker" className={portalLinkClassName("/issues", sidebarExpanded)}>
+              <Map size={18} className="shrink-0" /> {sidebarExpanded ? <span className="whitespace-nowrap">Issue Tracker</span> : null}
             </Link>
-            <Link href="/map" aria-current={isActiveNavItem("/map") ? "page" : undefined} className={portalLinkClassName("/map")}>
-              <MapPin size={18} /> Campus Map
+            <Link href="/map" aria-current={isActiveNavItem("/map") ? "page" : undefined} title="Campus Map" className={portalLinkClassName("/map", sidebarExpanded)}>
+              <MapPin size={18} className="shrink-0" /> {sidebarExpanded ? <span className="whitespace-nowrap">Campus Map</span> : null}
             </Link>
-            <Link href="/evidence" aria-current={isActiveNavItem("/evidence") ? "page" : undefined} className={portalLinkClassName("/evidence")}>
-              <FileText size={18} /> Evidence Gallery
+            <Link href="/evidence" aria-current={isActiveNavItem("/evidence") ? "page" : undefined} title="Evidence Gallery" className={portalLinkClassName("/evidence", sidebarExpanded)}>
+              <FileText size={18} className="shrink-0" /> {sidebarExpanded ? <span className="whitespace-nowrap">Evidence Gallery</span> : null}
             </Link>
-            <Link href="/newsroom" aria-current={isActiveNavItem("/newsroom") ? "page" : undefined} className={portalLinkClassName("/newsroom")}>
-              <Megaphone size={18} /> Newsroom
+            <Link href="/newsroom" aria-current={isActiveNavItem("/newsroom") ? "page" : undefined} title="Newsroom" className={portalLinkClassName("/newsroom", sidebarExpanded)}>
+              <Megaphone size={18} className="shrink-0" /> {sidebarExpanded ? <span className="whitespace-nowrap">Newsroom</span> : null}
             </Link>
 
          </nav>
          <div className="border-t border-borderDark bg-bg2 p-4 text-sm text-text3">
-            <button onClick={handleLogout} className="flex w-full items-center gap-3 rounded-md px-4 py-3 text-left font-medium transition-colors hover:bg-danger/10 hover:text-danger">
-              <LogOut size={18} /> Sign Out
+            <button onClick={handleLogout} title="Sign Out" className={`flex w-full items-center gap-3 rounded-md py-3 text-left font-medium transition-colors hover:bg-danger/10 hover:text-danger ${sidebarExpanded ? "px-4" : "justify-center px-2"}`}>
+              <LogOut size={18} className="shrink-0" /> {sidebarExpanded ? <span className="whitespace-nowrap">Sign Out</span> : null}
             </button>
          </div>
       </aside>
@@ -499,12 +573,10 @@ export default function DashboardShell({
                       href={item.href}
                       onClick={() => setMenuOpen(false)}
                       aria-current={isActiveNavItem(item.href) ? "page" : undefined}
-                      className={navItemClassName(item.href, item.classes)}
+                      className={navItemClassName(item.href, item.classes, true)}
                     >
                       <item.icon size={18} /> {item.label}
-                      {"badge" in item && item.badge ? (
-                        <span className="ml-auto inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-warning px-1.5 text-[11px] font-bold text-black">{item.badge}</span>
-                      ) : null}
+                      {"badge" in item ? navBadge(item.badge, true) : null}
                     </Link>
                   ))}
                   {['admin', 'owner', 'field_officer', 'technical_officer'].includes(profile?.role || '') && (
@@ -518,16 +590,16 @@ export default function DashboardShell({
                     </Link>
                   )}
                   <div className="px-4 pb-1 pt-2 font-mono text-[10px] uppercase tracking-wider text-text3">Public Portal</div>
-                  <Link href="/issues" onClick={() => setMenuOpen(false)} aria-current={isActiveNavItem("/issues") ? "page" : undefined} className={portalLinkClassName("/issues")}>
+                  <Link href="/issues" onClick={() => setMenuOpen(false)} aria-current={isActiveNavItem("/issues") ? "page" : undefined} className={portalLinkClassName("/issues", true)}>
                     <Map size={18} /> Issue Tracker
                   </Link>
-                  <Link href="/map" onClick={() => setMenuOpen(false)} aria-current={isActiveNavItem("/map") ? "page" : undefined} className={portalLinkClassName("/map")}>
+                  <Link href="/map" onClick={() => setMenuOpen(false)} aria-current={isActiveNavItem("/map") ? "page" : undefined} className={portalLinkClassName("/map", true)}>
                     <MapPin size={18} /> Campus Map
                   </Link>
-                  <Link href="/evidence" onClick={() => setMenuOpen(false)} aria-current={isActiveNavItem("/evidence") ? "page" : undefined} className={portalLinkClassName("/evidence")}>
+                  <Link href="/evidence" onClick={() => setMenuOpen(false)} aria-current={isActiveNavItem("/evidence") ? "page" : undefined} className={portalLinkClassName("/evidence", true)}>
                     <FileText size={18} /> Evidence Gallery
                   </Link>
-                  <Link href="/newsroom" onClick={() => setMenuOpen(false)} aria-current={isActiveNavItem("/newsroom") ? "page" : undefined} className={portalLinkClassName("/newsroom")}>
+                  <Link href="/newsroom" onClick={() => setMenuOpen(false)} aria-current={isActiveNavItem("/newsroom") ? "page" : undefined} className={portalLinkClassName("/newsroom", true)}>
                     <Megaphone size={18} /> Newsroom
                   </Link>
                   <button onClick={handleLogout} className="flex w-full items-center gap-3 rounded-md px-4 py-3 text-left text-sm font-medium text-text2 transition-colors hover:bg-danger/10 hover:text-danger">
